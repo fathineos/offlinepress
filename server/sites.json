@@ -5,6 +5,8 @@
   {"id": "tovima", "name": "Το Βήμα", "url": "https://www.tovima.gr", "feed": "https://www.tovima.gr/feed/", "lang": "el", "short": "Το Βήμα"},
   {"id": "naftemporiki", "name": "Ναυτεμπορική", "url": "https://www.naftemporiki.gr", "feed": "https://www.naftemporiki.gr/feed/", "lang": "el", "short": "Ναυτεμπορική"},
   {"id": "lifo", "name": "LiFO", "url": "https://www.lifo.gr", "feed": "https://www.lifo.gr/rss.xml", "lang": "el"},
+  {"id": "infowar", "name": "Info-War", "url": "https://info-war.gr", "feed": "https://info-war.gr/feed/", "lang": "el"},
+  {"id": "avgi", "name": "Η Αυγή", "short": "Αυγή", "url": "https://www.avgi.gr", "feed": "https://www.avgi.gr/rss.xml", "lang": "el"},
   {"id": "bbc", "name": "BBC News", "url": "https://www.bbc.com/news", "feed": "https://feeds.bbci.co.uk/news/rss.xml", "lang": "en"},
   {"id": "arstechnica", "name": "Ars Technica", "url": "https://arstechnica.com", "feed": "https://feeds.arstechnica.com/arstechnica/index", "lang": "en", "contentSelector": ".post-content"}
 ]

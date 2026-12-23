@@ -47,7 +47,7 @@ async function fetchSite(site) {
       }, site);
       if (!art) throw new Error('no readable content');
       const published = Date.parse(it.isoDate || it.pubDate) || Date.now();
-      q.insertArticle.run(hash(it.link), site.id, finalUrl, art.title || it.title || finalUrl, art.byline,
+      q.insertArticle.run(hash(it.link), site.id, finalUrl, (it.title || "").trim() || art.title || finalUrl, art.byline,
         art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
       added++;
     } catch (e) {
