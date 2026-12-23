@@ -2,6 +2,10 @@
  * Depends on db.js. */
 (function () {
   const IMAGE_CACHE = 'op-images';
+  // Cache Storage (and service workers) only exist on HTTPS or localhost.
+  // Over plain HTTP articles are still saved; images just aren't kept offline.
+  const hasCache = typeof caches !== 'undefined';
+  const openCache = () => (hasCache ? caches.open(IMAGE_CACHE) : Promise.resolve(null));
   const IMG_RE = /<img[^>]+src="(\/img\/[a-f0-9]+)"/g;
 
   function imagesOf(article) {
@@ -69,8 +73,8 @@
       result.added = newArticles.length;
 
       // Images: fetch everything the new articles reference into Cache Storage.
-      const cache = await caches.open(IMAGE_CACHE);
-      const wanted = [...new Set(newArticles.flatMap(imagesOf))];
+      const cache = await openCache();
+      const wanted = cache ? [...new Set(newArticles.flatMap(imagesOf))] : [];
       let n = 0;
       await mapLimit(wanted, 6, async (url) => {
         if (!(await cache.match(url))) {
@@ -93,19 +97,19 @@
     const removed = await OPDB.deleteWhere((a) => !a.starred && a.fetchedAt < cutoff);
     if (removed.length) {
       const keep = new Set((await OPDB.listArticles()).map((a) => a.image));
-      const cache = await caches.open(IMAGE_CACHE);
-      for (const url of removed.flatMap(imagesOf)) if (!keep.has(url)) await cache.delete(url);
+      const cache = await openCache();
+      if (cache) for (const url of removed.flatMap(imagesOf)) if (!keep.has(url)) await cache.delete(url);
     }
     return removed.length;
   }
 
   async function removeSite(siteId) {
     const removed = await OPDB.deleteWhere((a) => a.siteId === siteId && !a.starred);
-    const cache = await caches.open(IMAGE_CACHE);
-    for (const url of removed.flatMap(imagesOf)) await cache.delete(url);
+    const cache = await openCache();
+    if (cache) for (const url of removed.flatMap(imagesOf)) await cache.delete(url);
     await OPDB.setMeta('cursor:' + siteId, 0);
     return removed.length;
   }
 
-  self.OPSync = { run, prune, removeSite, connection, imagesOf, IMAGE_CACHE, get running() { return !!running; } };
+  self.OPSync = { run, prune, removeSite, connection, imagesOf, IMAGE_CACHE, hasCache, get running() { return !!running; } };
 })();

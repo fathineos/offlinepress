@@ -310,6 +310,10 @@ async function renderSites() {
 
   const conn = OPSync.connection();
   $view.replaceChildren(
+    isSecureContext ? '' : h('div', { class: 'notice' },
+      h('strong', {}, 'Limited offline mode. '),
+      'This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline. ',
+      'Article text is still saved. Open it over HTTPS for full offline reading.'),
     h('h2', { class: 'section-title' }, 'Sites'),
     h('p', { class: 'hint' }, 'Articles from the sites you turn on are downloaded to this device with their images.'),
     h('div', { class: 'panel' }, siteRows),
@@ -334,7 +338,7 @@ async function renderSites() {
         onclick: async () => {
           if (!confirm('Delete all downloaded articles and images from this device? Your site choices are kept.')) return;
           await OPDB.clearAll();
-          await caches.delete(OPSync.IMAGE_CACHE);
+          if (OPSync.hasCache) await caches.delete(OPSync.IMAGE_CACHE);
           toast('Offline data deleted');
           render();
         },
