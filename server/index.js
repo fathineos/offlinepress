@@ -1,0 +1,117 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { config } from './config.js';
+import { q } from './db.js';
+import { fetchAll, loadSites } from './fetcher.js';
+import { getImage } from './images.js';
+import { log } from './util.js';
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
+};
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization' };
+
+function send(req, res, status, body, headers = {}) {
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  const h = { 'content-type': 'application/json; charset=utf-8', ...headers };
+  const compressible = /json|text|javascript|svg|manifest/.test(h['content-type']);
+  if (compressible && buf.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    buf = zlib.gzipSync(buf);
+    h['content-encoding'] = 'gzip';
+    h.vary = 'accept-encoding';
+  }
+  h['content-length'] = buf.length;
+  res.writeHead(status, h);
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+
+function apiSites(req, res) {
+  const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
+  const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
+  const sites = loadSites().map((s) => ({
+    id: s.id, name: s.name, short: s.short || null, url: s.url, lang: s.lang,
+    articles: counts[s.id]?.n || 0,
+    latest: counts[s.id]?.latest || null,
+    lastError: status[s.id]?.last_error || null,
+  }));
+  send(req, res, 200, { sites, serverTime: Date.now() }, CORS);
+}
+
+const PAGE = 200;
+
+function apiArticles(req, res, url) {
+  const site = url.searchParams.get('site');
+  const since = Number(url.searchParams.get('since') || 0);
+  if (!site || !loadSites().some((s) => s.id === site)) return send(req, res, 400, { error: 'unknown site' }, CORS);
+  const rows = q.articlesSince.all(site, since, PAGE + 1);
+  const more = rows.length > PAGE;
+  const articles = rows.slice(0, PAGE).map((r) => ({
+    id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
+    content: r.content, image: r.image, lang: r.lang, wordCount: r.word_count,
+    publishedAt: r.published_at, fetchedAt: r.fetched_at,
+  }));
+  send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
+}
+
+async function apiFetch(req, res) {
+  if (process.env.ADMIN_TOKEN && req.headers.authorization !== `Bearer ${process.env.ADMIN_TOKEN}`) {
+    return send(req, res, 401, { error: 'unauthorized' }, CORS);
+  }
+  fetchAll().catch((e) => log('fetch error', e));
+  send(req, res, 202, { started: true }, CORS);
+}
+
+async function serveImage(req, res, h) {
+  const img = await getImage(h);
+  if (!img) return send(req, res, 404, { error: 'not found' }, CORS);
+  const buf = fs.readFileSync(img.file);
+  send(req, res, 200, buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
+}
+
+function serveStatic(req, res, pathname) {
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const file = path.resolve(config.publicDir, rel);
+  if (!file.startsWith(config.publicDir + path.sep)) return send(req, res, 403, 'forbidden', { 'content-type': 'text/plain' });
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) return send(req, res, 404, 'not found', { 'content-type': 'text/plain' });
+    const ext = path.extname(file);
+    // The service worker handles offline caching; always revalidate here so
+    // deploys show up immediately.
+    send(req, res, 200, fs.readFileSync(file), {
+      'content-type': TYPES[ext] || 'application/octet-stream',
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+    });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  try {
+    if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
+    if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
+    if (url.pathname === '/api/sites') return apiSites(req, res);
+    if (url.pathname === '/api/articles') return apiArticles(req, res, url);
+    if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
+    const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
+    if (m) return await serveImage(req, res, m[1]);
+    return serveStatic(req, res, url.pathname);
+  } catch (e) {
+    log('request error', req.url, e);
+    if (!res.headersSent) send(req, res, 500, { error: 'internal error' });
+  }
+});
+
+server.listen(config.port, config.host, () => {
+  log(`OfflinePress on http://${config.host}:${config.port}`);
+  if (config.fetchIntervalMin > 0) {
+    fetchAll().catch((e) => log('fetch error', e));
+    setInterval(() => fetchAll().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);
+  }
+});
