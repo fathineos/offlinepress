@@ -6,7 +6,7 @@
   // Over plain HTTP articles are still saved; images just aren't kept offline.
   const hasCache = typeof caches !== 'undefined';
   const openCache = () => (hasCache ? caches.open(IMAGE_CACHE) : Promise.resolve(null));
-  const IMG_RE = /<img[^>]+src="(\/img\/[a-f0-9]+)"/g;
+  const IMG_RE = /<img[^>]+src="(\/?img\/[a-f0-9]+)"/g;
 
   function imagesOf(article) {
     const urls = new Set();
@@ -46,7 +46,7 @@
 
       // Refresh the site catalog so it's available offline.
       try {
-        const r = await fetch('/api/sites', { cache: 'no-store' });
+        const r = await fetch('api/sites', { cache: 'no-store' });
         if (r.ok) await OPDB.setMeta('catalog', (await r.json()).sites);
       } catch (e) { /* offline: keep the old catalog */ }
 
@@ -58,7 +58,7 @@
           // Don't pull more history than we'd keep anyway.
           cursor = Math.max(cursor, Date.now() - settings.keepDays * 86400e3);
           for (;;) {
-            const r = await fetch(`/api/articles?site=${encodeURIComponent(siteId)}&since=${cursor}`, { cache: 'no-store' });
+            const r = await fetch(`api/articles?site=${encodeURIComponent(siteId)}&since=${cursor}`, { cache: 'no-store' });
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const page = await r.json();
             newArticles.push(...(await OPDB.addArticles(page.articles)));

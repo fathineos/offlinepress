@@ -56,7 +56,7 @@ export function proxyImage(absUrl) {
   if (!absUrl || !/^https?:\/\//i.test(absUrl)) return null;
   const h = hash(absUrl);
   q.putImage.run(h, absUrl, Date.now());
-  return `/img/${h}`;
+  return `img/${h}`;
 }
 
 const textLen = (el) => el.textContent.replace(/\s+/g, ' ').trim().length;
@@ -101,6 +101,9 @@ function rewriteContent(html, baseUrl, title) {
   });
   const frag = new JSDOM(`<body>${clean}</body>`, { url: baseUrl, virtualConsole: quiet }).window.document;
   for (const img of frag.querySelectorAll('img')) {
+    // An empty src resolves to the page itself (efsyn galleries do this).
+    const raw = (img.getAttribute('src') || '').trim();
+    if (!raw || img.src === baseUrl) { img.remove(); continue; }
     const p = proxyImage(img.src);
     if (p) { img.setAttribute('src', p); img.setAttribute('loading', 'lazy'); }
     else img.remove();
