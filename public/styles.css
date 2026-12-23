@@ -146,3 +146,8 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
   background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 10px; font-size: .9rem;
   box-shadow: 0 6px 24px #0004; z-index: 20; max-width: calc(100% - 32px);
 }
+
+.notice {
+  margin-top: 16px; padding: 12px 14px; border-radius: 12px; font-size: .875rem;
+  background: color-mix(in srgb, var(--accent) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
