@@ -1,10 +1,13 @@
 /* OfflinePress service worker: offline app shell, image cache, periodic sync. */
-importScripts('/js/db.js', '/js/sync.js');
+importScripts('js/db.js', 'js/sync.js');
 
-const SHELL_CACHE = 'op-shell-v1';
+// The app can live under a sub-path (e.g. /news/); everything is relative to it.
+const BASE = new URL('./', self.location).pathname;
+
+const SHELL_CACHE = 'op-shell-v2';
 const SHELL = [
-  '/', '/index.html', '/styles.css', '/js/db.js', '/js/sync.js', '/js/app.js',
-  '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+  './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -23,14 +26,14 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/api/')) return; // always network
+  if (url.pathname.startsWith(BASE + 'api/')) return; // always network
 
-  if (url.pathname.startsWith('/img/')) {
+  if (url.pathname.startsWith(BASE + 'img/')) {
     e.respondWith(imageFirst(e.request));
     return;
   }
   // App shell: answer from cache immediately, refresh it in the background.
-  e.respondWith(staleWhileRevalidate(e.request.mode === 'navigate' ? '/index.html' : e.request, e));
+  e.respondWith(staleWhileRevalidate(e.request.mode === 'navigate' ? 'index.html' : e.request, e));
 });
 
 async function imageFirst(req) {

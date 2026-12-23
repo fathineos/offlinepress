@@ -50,9 +50,11 @@ function apiArticles(req, res, url) {
   if (!site || !loadSites().some((s) => s.id === site)) return send(req, res, 400, { error: 'unknown site' }, CORS);
   const rows = q.articlesSince.all(site, since, PAGE + 1);
   const more = rows.length > PAGE;
+  // Image paths are relative to the app; older rows stored them as /img/...
+  const rel = (s) => s && s.replaceAll('src="/img/', 'src="img/');
   const articles = rows.slice(0, PAGE).map((r) => ({
     id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
-    content: r.content, image: r.image, lang: r.lang, wordCount: r.word_count,
+    content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
     publishedAt: r.published_at, fetchedAt: r.fetched_at,
   }));
   send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
@@ -73,16 +75,19 @@ async function serveImage(req, res, h) {
   send(req, res, 200, buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
 }
 
-function serveStatic(req, res, pathname) {
+function serveStatic(req, res, pathname, prefix) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.resolve(config.publicDir, rel);
   if (!file.startsWith(config.publicDir + path.sep)) return send(req, res, 403, 'forbidden', { 'content-type': 'text/plain' });
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(req, res, 404, 'not found', { 'content-type': 'text/plain' });
     const ext = path.extname(file);
+    let body = fs.readFileSync(file);
+    // All client URLs are relative; <base> anchors them to wherever the app is mounted.
+    if (ext === '.html') body = Buffer.from(body.toString().replace('<head>', `<head>\n  <base href="${prefix}/">`));
     // The service worker handles offline caching; always revalidate here so
     // deploys show up immediately.
-    send(req, res, 200, fs.readFileSync(file), {
+    send(req, res, 200, body, {
       'content-type': TYPES[ext] || 'application/octet-stream',
       'cache-control': 'no-cache',
       'x-content-type-options': 'nosniff',
@@ -92,6 +97,13 @@ function serveStatic(req, res, pathname) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  let prefix = '';
+  const base = config.basePath;
+  if (base && (url.pathname === base || url.pathname.startsWith(base + '/'))) {
+    if (url.pathname === base) { res.writeHead(301, { location: base + '/' + url.search }); return res.end(); }
+    prefix = base;
+    url.pathname = url.pathname.slice(base.length);
+  }
   try {
     if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
@@ -101,7 +113,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1]);
-    return serveStatic(req, res, url.pathname);
+    return serveStatic(req, res, url.pathname, prefix);
   } catch (e) {
     log('request error', req.url, e);
     if (!res.headersSent) send(req, res, 500, { error: 'internal error' });

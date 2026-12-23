@@ -11,6 +11,9 @@ export const config = {
   dataDir: path.resolve(process.env.DATA_DIR || path.join(root, 'data')),
   sitesFile: path.resolve(process.env.SITES_FILE || path.join(root, 'server', 'sites.json')),
   publicDir: path.join(root, 'public'),
+  // Optional sub-path the app is also served under, e.g. /news behind a proxy
+  // that keeps the prefix. The app keeps working at / too.
+  basePath: (process.env.BASE_PATH || '').replace(/\/+$/, '').replace(/^(?=[^/])/, '/'),
   // How often the built-in scheduler fetches feeds (minutes). 0 disables it.
   fetchIntervalMin: num(process.env.FETCH_INTERVAL_MIN, 30),
   // Articles older than this are dropped from the server.

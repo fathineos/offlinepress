@@ -276,7 +276,7 @@ function svg(d) {
 async function renderSites() {
   if (navigator.onLine) {
     try {
-      const r = await fetch('/api/sites', { cache: 'no-store' });
+      const r = await fetch('api/sites', { cache: 'no-store' });
       if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); }
     } catch { /* use cached catalog */ }
   }
@@ -372,14 +372,14 @@ async function registerPeriodicSync() {
 }
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').then(() => { if (settings.sites.length) registerPeriodicSync(); });
+  navigator.serviceWorker.register('sw.js').then(() => { if (settings.sites.length) registerPeriodicSync(); });
 }
 
 /* ---------- boot ---------- */
 
 applyAppearance();
 if (!catalog.length && navigator.onLine) {
-  try { const r = await fetch('/api/sites'); if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); } } catch {}
+  try { const r = await fetch('api/sites'); if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); } } catch {}
 }
 await render();
 renderStatus();
