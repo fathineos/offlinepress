@@ -1,0 +1,109 @@
+# OfflinePress
+
+Pick news sites, sync their articles to your phone, and read them later with no network.
+
+You install it as a **PWA** (an installable website). On Android, open it in Chrome and use
+*Add to Home screen*. It needs a small **server** because the browser can't fetch
+efsyn.gr and other sites directly (CORS blocks it).
+
+```
+ news sites ──RSS + HTML──▶  server  ──clean JSON + images──▶  PWA on your phone
+                             (Node)                            (IndexedDB + Cache Storage)
+```
+
+## How it works
+
+**Server** (`server/`)
+- Every `FETCH_INTERVAL_MIN` minutes it reads each feed in `server/sites.json`, downloads new
+  articles, and extracts the readable text with Mozilla Readability.
+- It sanitises the HTML with DOMPurify, strips related-article and promo blocks, and stores the
+  result in SQLite (`data/offlinepress.db`). This uses Node's built-in `node:sqlite`, so there is
+  no native module to build.
+- It rewrites article images to `/img/<hash>`. The first request downloads an image and caches
+  it on disk. Only image URLs found in articles can be fetched, so the proxy can't reach
+  arbitrary hosts.
+- It deletes articles after `RETENTION_DAYS`.
+
+**PWA** (`public/`)
+- On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
+  (using a per-site cursor) into IndexedDB, then downloads every image those articles use into
+  Cache Storage.
+- The service worker serves the app shell and images from the cache, so it all works in
+  airplane mode.
+- **Sync timing:** it syncs when the app opens, if the last sync is over 15 minutes old. With
+  *Only on Wi-Fi* on, it skips syncing on mobile data. Only Chrome on Android can tell Wi-Fi
+  from mobile data; other browsers sync whenever they're online.
+  When the app is installed, Chrome on Android also does a **periodic background sync**
+  (at most every 6 hours, as Chrome allows). Articles can then be ready before your commute
+  even if you didn't open the app.
+- Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
+  "next unread", text size and dark mode.
+- It asks the browser for persistent storage, so Android won't clear your offline articles
+  when space runs low.
+
+## Run it
+
+Requires Node 22.13 or later (Node 24 recommended).
+
+```sh
+npm install
+npm start                 # http://localhost:8080 , fetches immediately and then every 30 min
+```
+
+To run a single fetch (for cron or CI), use `npm run fetch`.
+
+### Use it on your phone
+
+A service worker only runs on **HTTPS** (or `localhost`), so the server must have HTTPS before
+the app can install and work offline. Easy options:
+
+- a small VPS with [Caddy](https://caddyserver.com) in front (`reverse_proxy localhost:8080`),
+  which gets a certificate automatically
+- a home server exposed with Cloudflare Tunnel or Tailscale Funnel
+
+```sh
+docker build -t offlinepress .
+docker run -d -p 8080:8080 -v offlinepress-data:/data --name offlinepress offlinepress
+```
+
+Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn on some sites.
+
+## Configuration (environment variables)
+
+| Variable | Default | |
+|---|---|---|
+| `PORT` / `HOST` | `8080` / `0.0.0.0` | |
+| `DATA_DIR` | `./data` | SQLite database and image cache |
+| `FETCH_INTERVAL_MIN` | `30` | `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
+| `RETENTION_DAYS` | `7` | how long the server keeps articles |
+| `MAX_ITEMS_PER_FEED` | `30` | newest feed items checked on each run |
+| `FETCH_CONCURRENCY` | `4` | parallel article downloads per site |
+| `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>` |
+
+## Adding a site
+
+Add an entry to `server/sites.json`:
+
+```json
+{ "id": "mysite", "name": "My Site", "short": "MS", "url": "https://example.com",
+  "feed": "https://example.com/rss", "lang": "el" }
+```
+
+If the site splits its article body into several blocks and Readability keeps only one,
+add a `"contentSelector"` (see the Ars Technica entry). Some sites, like Kathimerini, block
+automated requests (HTTP 403). They are left out for that reason.
+
+## API
+
+- `GET /api/sites`: the catalog, with article counts and the last fetch error
+- `GET /api/articles?site=<id>&since=<fetchedAt ms>`: up to 200 articles fetched after
+  `since`, plus `more` and `cursor` for paging
+- `GET /img/<hash>`: a proxied, cached image
+- `POST /api/fetch`: starts a fetch run
+
+## Later
+
+- Wrap it as a native Android app with Capacitor. This would also give reliable background
+  sync and true Wi-Fi detection.
+- Let users add their own RSS feeds from the app.
+- Full-text search across saved articles.

@@ -1,0 +1,68 @@
+/* OfflinePress service worker: offline app shell, image cache, periodic sync. */
+importScripts('/js/db.js', '/js/sync.js');
+
+const SHELL_CACHE = 'op-shell-v1';
+const SHELL = [
+  '/', '/index.html', '/styles.css', '/js/db.js', '/js/sync.js', '/js/app.js',
+  '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith('op-shell-') && key !== SHELL_CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.startsWith('/api/')) return; // always network
+
+  if (url.pathname.startsWith('/img/')) {
+    e.respondWith(imageFirst(e.request));
+    return;
+  }
+  // App shell: answer from cache immediately, refresh it in the background.
+  e.respondWith(staleWhileRevalidate(e.request.mode === 'navigate' ? '/index.html' : e.request, e));
+});
+
+async function imageFirst(req) {
+  const cache = await caches.open(OPSync.IMAGE_CACHE);
+  const hit = await cache.match(req.url);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req);
+    if (res.ok) cache.put(req.url, res.clone());
+    return res;
+  } catch {
+    return new Response('', { status: 504 });
+  }
+}
+
+async function staleWhileRevalidate(req, event) {
+  const cache = await caches.open(SHELL_CACHE);
+  const hit = await cache.match(req);
+  const update = fetch(req).then((res) => {
+    if (res.ok) cache.put(req, res.clone());
+    return res;
+  }).catch(() => null);
+  if (hit) { event.waitUntil(update); return hit; }
+  return (await update) || new Response('Offline', { status: 503 });
+}
+
+// Chrome on Android, installed app: sync in the background (e.g. overnight on Wi-Fi).
+self.addEventListener('periodicsync', (e) => {
+  if (e.tag !== 'op-sync') return;
+  e.waitUntil((async () => {
+    const s = await OPDB.getSettings();
+    if (s.wifiOnly && OPSync.connection() === 'cellular') return;
+    await OPSync.run();
+  })());
+});

@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import Parser from 'rss-parser';
+import { config } from './config.js';
+import { q } from './db.js';
+import { extractArticle } from './extract.js';
+import { fetchWithTimeout, hash, mapLimit, log } from './util.js';
+import { pruneImageCache } from './images.js';
+
+const parser = new Parser({
+  customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
+});
+
+export function loadSites() {
+  return JSON.parse(fs.readFileSync(config.sitesFile, 'utf8'));
+}
+
+function itemImage(item) {
+  return item.enclosure?.type?.startsWith('image') ? item.enclosure.url
+    : item.mediaContent?.[0]?.$?.url || item.mediaThumbnail?.$?.url || null;
+}
+
+const RETRY_LIMIT = 3;
+
+async function fetchSite(site) {
+  const started = Date.now();
+  const res = await fetchWithTimeout(site.feed, { headers: { accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5' } });
+  if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
+  const feed = await parser.parseString(await res.text());
+
+  const items = feed.items
+    .filter((it) => it.link)
+    .slice(0, config.maxItemsPerFeed)
+    .filter((it) => {
+      if (q.hasArticle.get(hash(it.link))) return false;
+      const f = q.getFailure.get(it.link);
+      return !f || f.attempts < RETRY_LIMIT;
+    });
+
+  let added = 0;
+  await mapLimit(items, config.concurrency, async (it) => {
+    try {
+      const r = await fetchWithTimeout(it.link, { headers: { accept: 'text/html,application/xhtml+xml' } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const finalUrl = r.url || it.link;
+      const art = extractArticle(await r.text(), finalUrl, {
+        title: it.title, creator: it.creator, contentSnippet: it.contentSnippet, image: itemImage(it),
+      }, site);
+      if (!art) throw new Error('no readable content');
+      const published = Date.parse(it.isoDate || it.pubDate) || Date.now();
+      q.insertArticle.run(hash(it.link), site.id, finalUrl, art.title || it.title || finalUrl, art.byline,
+        art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
+      added++;
+    } catch (e) {
+      q.putFailure.run(it.link, Date.now());
+      log(`  [${site.id}] skip ${it.link}: ${e.message}`);
+    }
+  });
+
+  q.setStatus.run(site.id, started, Date.now(), null, added);
+  return added;
+}
+
+let running = null;
+
+/** Fetch every site in the catalog. Concurrent calls share one run. */
+export function fetchAll() {
+  if (running) return running;
+  running = (async () => {
+    const sites = loadSites();
+    log(`fetch: ${sites.length} sites`);
+    for (const site of sites) {
+      try {
+        const n = await fetchSite(site);
+        log(`  [${site.id}] +${n}`);
+      } catch (e) {
+        q.setStatus.run(site.id, Date.now(), null, e.message, 0);
+        log(`  [${site.id}] FAILED: ${e.message}`);
+      }
+    }
+    const cutoff = Date.now() - config.retentionDays * 86400e3;
+    const { changes } = q.pruneArticles.run(cutoff);
+    q.pruneFailures.run(cutoff);
+    q.pruneImages.run(cutoff);
+    pruneImageCache(cutoff);
+    log(`fetch: done, pruned ${changes} old articles`);
+  })().finally(() => { running = null; });
+  return running;
+}
