@@ -41,6 +41,7 @@
     autoSync: true,     // sync when the app opens
     wifiOnly: true,     // ...but only on Wi-Fi (where the browser can tell)
     keepDays: 7,
+    downloadMedia: true, // video/audio from YouTube sources
     fontScale: 1,
     theme: 'auto',
   };
@@ -70,6 +71,10 @@
       return all
         .map(({ content, ...rest }) => rest)
         .sort((a, b) => b.publishedAt - a.publishedAt);
+    },
+    /** Every stored article, content included. */
+    allArticles() {
+      return tx('articles', 'readonly', (s) => done(s.getAll()));
     },
     /** Insert articles that aren't stored yet; returns the ones added. */
     addArticles(list) {

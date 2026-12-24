@@ -93,12 +93,37 @@ If the site splits its article body into several blocks and Readability keeps on
 add a `"contentSelector"` (see the Ars Technica entry). Some sites, like Kathimerini, block
 automated requests (HTTP 403). They are left out for that reason.
 
+## YouTube channels (video/audio offline)
+
+A site with `"type": "youtube"` is a YouTube channel. The server reads the channel's RSS feed,
+downloads the newest episodes with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (included in the
+Docker image, along with ffmpeg; it updates itself daily), and serves them with Range support.
+The app caches each file offline, plays it in the reader, and remembers where you stopped.
+
+```json
+{ "id": "zaraleaks", "name": "Zaraleaks TV (YouTube)", "url": "https://www.youtube.com/@zaraleaksTV",
+  "feed": "https://www.youtube.com/feeds/videos.xml?channel_id=UC4Ka-Tb6QVAm4K56pHXWtBg",
+  "lang": "el", "type": "youtube", "media": "video", "maxItems": 3 }
+```
+
+- `media`: `"video"` (H.264 360p, about 100 MB per hour) or `"audio"` (AAC, about 23 MB per hour)
+- `maxItems`: the newest N episodes within `RETENTION_DAYS`. Shorts (under 90 seconds) and
+  live or upcoming streams are skipped.
+- On the phone, *Download videos* can be switched off, and with *Only on Wi-Fi* on, downloads
+  wait for Wi-Fi even when you sync by hand.
+- To get a channel's id, run `yt-dlp --print channel_id --playlist-items 1 https://www.youtube.com/@handle/videos`.
+
+Downloading from YouTube goes against YouTube's terms of service, and the videos belong to their
+creators. Keep this for personal use, and don't expose the server publicly (for example with
+Tailscale Funnel) while it holds downloaded videos.
+
 ## API
 
 - `GET /api/sites`: the catalog, with article counts and the last fetch error
 - `GET /api/articles?site=<id>&since=<fetchedAt ms>`: up to 200 articles fetched after
   `since`, plus `more` and `cursor` for paging
 - `GET /img/<hash>`: a proxied, cached image
+- `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run
 
 ## Later

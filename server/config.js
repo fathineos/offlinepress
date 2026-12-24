@@ -22,6 +22,7 @@ export const config = {
   maxItemsPerFeed: num(process.env.MAX_ITEMS_PER_FEED, 30),
   concurrency: num(process.env.FETCH_CONCURRENCY, 4),
   requestTimeoutMs: num(process.env.REQUEST_TIMEOUT_MS, 20000),
+  ytdlp: process.env.YTDLP || 'yt-dlp',
   maxImageBytes: num(process.env.MAX_IMAGE_BYTES, 4 * 1024 * 1024),
   userAgent: process.env.USER_AGENT ||
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 OfflinePress/0.1',

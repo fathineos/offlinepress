@@ -2,10 +2,11 @@
  * Depends on db.js. */
 (function () {
   const IMAGE_CACHE = 'op-images';
+  const MEDIA_CACHE = 'op-media';
   // Cache Storage (and service workers) only exist on HTTPS or localhost.
-  // Over plain HTTP articles are still saved; images just aren't kept offline.
+  // Over plain HTTP articles are still saved; images/media just aren't kept offline.
   const hasCache = typeof caches !== 'undefined';
-  const openCache = () => (hasCache ? caches.open(IMAGE_CACHE) : Promise.resolve(null));
+  const open = (name) => (hasCache ? caches.open(name) : Promise.resolve(null));
   const IMG_RE = /<img[^>]+src="(\/?img\/[a-f0-9]+)"/g;
 
   function imagesOf(article) {
@@ -14,6 +15,9 @@
     for (const m of (article.content || '').matchAll(IMG_RE)) urls.add(m[1]);
     return [...urls];
   }
+
+  /** "img/<hash>" / "media/<file>" for any form of the URL (relative, absolute, /prefixed). */
+  const fileKey = (url) => (/(img|media)\/[\w.]+$/.exec(url) || [url])[0];
 
   async function mapLimit(items, n, fn) {
     let i = 0;
@@ -32,17 +36,31 @@
     return c.type === 'none' ? 'offline' : 'unknown';
   }
 
+  /** Stream a big file into the cache, reporting bytes as they arrive. */
+  async function cacheWithProgress(cache, url, onBytes) {
+    const r = await fetch(url);
+    if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+    let got = 0;
+    const counted = r.body.pipeThrough(new TransformStream({
+      transform(chunk, ctl) { got += chunk.byteLength; onBytes(got); ctl.enqueue(chunk); },
+    }));
+    const headers = new Headers();
+    for (const h of ['content-type', 'content-length']) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
+    await cache.put(url, new Response(counted, { status: 200, headers }));
+  }
+
   let running = null;
 
   /**
-   * Pull new articles for every selected site, cache their images and drop
-   * expired ones. `onProgress({ phase, done, total, site })` reports progress.
+   * Pull new articles for every selected site, cache their images and media,
+   * and drop expired or deselected ones. `onProgress({ phase, done, total, site })`
+   * reports progress.
    */
   function run({ onProgress = () => {} } = {}) {
     if (running) return running;
     running = (async () => {
       const settings = await OPDB.getSettings();
-      const result = { added: 0, images: 0, removed: 0, errors: [] };
+      const result = { added: 0, images: 0, media: 0, mediaSkipped: 0, removed: 0, errors: [] };
 
       // Refresh the site catalog so it's available offline.
       try {
@@ -73,43 +91,96 @@
       result.added = newArticles.length;
 
       // Images: fetch everything the new articles reference into Cache Storage.
-      const cache = await openCache();
-      const wanted = cache ? [...new Set(newArticles.flatMap(imagesOf))] : [];
+      const images = await open(IMAGE_CACHE);
+      const wanted = images ? [...new Set(newArticles.flatMap(imagesOf))] : [];
       let n = 0;
       await mapLimit(wanted, 6, async (url) => {
-        if (!(await cache.match(url))) {
+        if (!(await images.match(url))) {
           const r = await fetch(url);
-          if (r.ok) { await cache.put(url, r); result.images++; }
+          if (r.ok) { await images.put(url, r); result.images++; }
         }
         onProgress({ phase: 'images', done: ++n, total: wanted.length });
       });
 
-      result.removed = await prune(settings);
+      // Video/audio: any stored article whose file isn't cached yet (new ones,
+      // and ones skipped earlier on mobile data). One at a time, newest first.
+      const media = await open(MEDIA_CACHE);
+      if (media && settings.downloadMedia) {
+        const pending = [];
+        for (const a of await OPDB.listArticles()) {
+          if (a.media && settings.sites.includes(a.siteId) && !(await media.match(a.media.url))) pending.push(a);
+        }
+        if (settings.wifiOnly && connection() === 'cellular') {
+          result.mediaSkipped = pending.length;
+        } else {
+          for (const [i, a] of pending.entries()) {
+            const total = a.media.bytes || 0;
+            onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title });
+            try {
+              await cacheWithProgress(media, a.media.url, (bytes) =>
+                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: total, title: a.title }));
+              result.media++;
+            } catch (e) {
+              result.errors.push(`media ${a.id}: ${e.message}`);
+            }
+          }
+        }
+      }
+
+      result.removed = (await prune(settings)) + (await removeDeselected(settings));
+      await collectGarbage();
       await OPDB.setMeta('lastSync', { at: Date.now(), ...result });
       return result;
     })().finally(() => { running = null; });
     return running;
   }
 
-  /** Drop articles past the retention window (saved ones are kept) and their images. */
+  /** Drop articles past the retention window (kept ones stay). Files go in collectGarbage. */
   async function prune(settings) {
     const cutoff = Date.now() - settings.keepDays * 86400e3;
-    const removed = await OPDB.deleteWhere((a) => !a.starred && a.fetchedAt < cutoff);
-    if (removed.length) {
-      const keep = new Set((await OPDB.listArticles()).map((a) => a.image));
-      const cache = await openCache();
-      if (cache) for (const url of removed.flatMap(imagesOf)) if (!keep.has(url)) await cache.delete(url);
-    }
-    return removed.length;
+    return (await OPDB.deleteWhere((a) => !a.starred && a.fetchedAt < cutoff)).length;
   }
 
+  /** Drop articles of sites that are no longer turned on (kept ones stay). */
+  async function removeDeselected(settings) {
+    const on = new Set(settings.sites);
+    return (await OPDB.deleteWhere((a) => !a.starred && !on.has(a.siteId))).length;
+  }
+
+  /** Delete cached images and media that no stored article uses any more. */
+  async function collectGarbage() {
+    if (!hasCache) return 0;
+    const used = new Set();
+    for (const a of await OPDB.allArticles()) {
+      for (const u of imagesOf(a)) used.add(fileKey(u));
+      if (a.media) used.add(fileKey(a.media.url));
+    }
+    let n = 0;
+    for (const name of [IMAGE_CACHE, MEDIA_CACHE]) {
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        if (!used.has(fileKey(new URL(req.url).pathname))) { await cache.delete(req); n++; }
+      }
+    }
+    return n;
+  }
+
+  /** A site was turned off: remove its articles, images and media now. */
   async function removeSite(siteId) {
     const removed = await OPDB.deleteWhere((a) => a.siteId === siteId && !a.starred);
-    const cache = await openCache();
-    if (cache) for (const url of removed.flatMap(imagesOf)) await cache.delete(url);
     await OPDB.setMeta('cursor:' + siteId, 0);
+    await collectGarbage();
     return removed.length;
   }
 
-  self.OPSync = { run, prune, removeSite, connection, imagesOf, IMAGE_CACHE, hasCache, get running() { return !!running; } };
+  async function clearFiles() {
+    if (!hasCache) return;
+    await caches.delete(IMAGE_CACHE);
+    await caches.delete(MEDIA_CACHE);
+  }
+
+  self.OPSync = {
+    run, prune, removeSite, collectGarbage, clearFiles, connection, imagesOf,
+    IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; },
+  };
 })();

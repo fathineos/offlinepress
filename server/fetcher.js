@@ -5,6 +5,7 @@ import { q } from './db.js';
 import { extractArticle } from './extract.js';
 import { fetchWithTimeout, hash, mapLimit, log } from './util.js';
 import { pruneImageCache } from './images.js';
+import { fetchYouTubeSite, pruneMedia } from './youtube.js';
 
 const parser = new Parser({
   customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
@@ -73,7 +74,7 @@ export function fetchAll() {
     log(`fetch: ${sites.length} sites`);
     for (const site of sites) {
       try {
-        const n = await fetchSite(site);
+        const n = site.type === 'youtube' ? await fetchYouTubeSite(site) : await fetchSite(site);
         log(`  [${site.id}] +${n}`);
       } catch (e) {
         q.setStatus.run(site.id, Date.now(), null, e.message, 0);
@@ -85,6 +86,7 @@ export function fetchAll() {
     q.pruneFailures.run(cutoff);
     q.pruneImages.run(cutoff);
     pruneImageCache(cutoff);
+    pruneMedia();
     log(`fetch: done, pruned ${changes} old articles`);
   })().finally(() => { running = null; });
   return running;

@@ -1,0 +1,132 @@
+// YouTube channels as sources: the channel's RSS feed lists new videos and
+// yt-dlp downloads them (video or audio only) so they can be watched offline.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import Parser from 'rss-parser';
+import createDOMPurify from 'dompurify';
+import { JSDOM } from 'jsdom';
+import { config } from './config.js';
+import { q } from './db.js';
+import { proxyImage } from './extract.js';
+import { fetchWithTimeout, hash, log } from './util.js';
+
+export const mediaDir = path.join(config.dataDir, 'media');
+fs.mkdirSync(mediaDir, { recursive: true });
+
+const DOMPurify = createDOMPurify(new JSDOM('').window);
+const parser = new Parser({
+  customFields: { item: [['yt:videoId', 'videoId'], ['media:group', 'mediaGroup']] },
+});
+
+// 360p video + low-bitrate AAC merged to mp4 (~100 MB/hour); the progressive
+// 360p stream as fallback. Audio-only is HE-AAC (~23 MB/hour).
+const FORMATS = {
+  // H.264 only: every phone decodes it in hardware (AV1/VP9 often not).
+  video: 'bv[height<=360][vcodec^=avc1][protocol=https]+ba[ext=m4a][abr<=70]/bv[height<=360][vcodec^=avc1][protocol=https]+ba[ext=m4a]/18',
+  audio: 'ba[ext=m4a][abr<=70]/ba[ext=m4a]',
+};
+const MIN_SECONDS = 90; // skip Shorts
+const RETRY_LIMIT = 3;
+
+function run(cmd, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+    p.on('close', (code) => {
+      clearTimeout(t);
+      if (code === 0) resolve(out);
+      else reject(new Error((err.trim().split('\n').filter((l) => /ERROR/.test(l)).pop() || err.trim().split('\n').pop() || `exit ${code}`).slice(0, 300)));
+    });
+  });
+}
+
+const ytdlp = (args, timeoutMs) => run(config.ytdlp, ['--js-runtimes', 'node', '--no-progress', '--no-playlist', ...args], timeoutMs);
+
+let lastUpdate = 0;
+/** The standalone yt-dlp binary can update itself; YouTube changes often. */
+async function maybeUpdate() {
+  if (Date.now() - lastUpdate < 86400e3) return;
+  lastUpdate = Date.now();
+  try { log('yt-dlp: ' + (await run(config.ytdlp, ['-U'], 120e3)).trim().split('\n').pop()); }
+  catch (e) { log('yt-dlp update failed: ' + e.message); }
+}
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** Plain-text YouTube description → safe HTML paragraphs with links. */
+function descriptionHtml(text) {
+  const html = text.trim().split(/\n{2,}/).map((para) =>
+    '<p>' + esc(para).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`).replace(/\n/g, '<br>') + '</p>',
+  ).join('');
+  return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
+}
+
+export async function fetchYouTubeSite(site) {
+  const res = await fetchWithTimeout(site.feed);
+  if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
+  const feed = await parser.parseString(await res.text());
+  const kind = site.media === 'audio' ? 'audio' : 'video';
+  const maxAge = config.retentionDays * 86400e3;
+
+  const items = feed.items
+    .filter((it) => it.link && Date.now() - (Date.parse(it.isoDate || it.pubDate) || 0) < maxAge)
+    .slice(0, site.maxItems || 3)
+    .filter((it) => {
+      if (q.hasArticle.get(hash(it.link))) return false;
+      const f = q.getFailure.get(it.link);
+      return !f || f.attempts < RETRY_LIMIT;
+    });
+  if (items.length) await maybeUpdate();
+
+  let added = 0;
+  for (const it of items) { // one at a time: these are big downloads
+    const id = hash(it.link);
+    try {
+      const info = JSON.parse(await ytdlp(['-J', it.link], 120e3));
+      if (info.live_status === 'is_upcoming' || info.live_status === 'is_live') {
+        log(`  [${site.id}] ${it.link}: live/upcoming, later`);
+        continue; // not a failure: try again next run
+      }
+      if ((info.duration || 0) < MIN_SECONDS) { q.markDead.run(it.link, Date.now()); continue; }
+
+      const ext = kind === 'video' ? 'mp4' : 'm4a';
+      const file = path.join(mediaDir, `${id}.${ext}`);
+      const t0 = Date.now();
+      await ytdlp(['-f', FORMATS[kind], ...(kind === 'video' ? ['--merge-output-format', 'mp4'] : []),
+        '-o', path.join(mediaDir, `${id}.%(ext)s`), it.link], 45 * 60e3);
+      if (!fs.existsSync(file)) throw new Error('download produced no ' + ext);
+      const bytes = fs.statSync(file).size;
+
+      const thumb = info.thumbnails?.filter((t) => t.url && /\.(jpg|webp)/.test(t.url) && (t.width || 0) <= 1280).sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url
+        || it.mediaGroup?.['media:thumbnail']?.[0]?.$?.url;
+      const description = info.description || '';
+      q.insertMediaArticle.run(id, site.id, it.link, info.title || it.title, info.channel || site.name,
+        description.replace(/\s+/g, ' ').trim().slice(0, 300) || null, descriptionHtml(description),
+        proxyImage(thumb), site.lang || null, description.split(/\s+/).filter(Boolean).length,
+        (info.timestamp ? info.timestamp * 1000 : Date.parse(it.isoDate)) || Date.now(), Date.now(),
+        `media/${id}.${ext}`, kind === 'video' ? 'video/mp4' : 'audio/mp4', bytes, Math.round(info.duration || 0));
+      added++;
+      log(`  [${site.id}] ${kind} ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${info.title}`);
+    } catch (e) {
+      q.putFailure.run(it.link, Date.now());
+      for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
+      log(`  [${site.id}] skip ${it.link}: ${e.message}`);
+    }
+  }
+  return added;
+}
+
+/** Delete media files no stored article points to (pruned rows, partial downloads). */
+export function pruneMedia() {
+  const keep = new Set(q.mediaFiles.all().map((r) => path.basename(r.media_url)));
+  let n = 0;
+  for (const f of fs.readdirSync(mediaDir)) {
+    if (!keep.has(f)) { fs.rmSync(path.join(mediaDir, f), { force: true, recursive: true }); n++; }
+  }
+  return n;
+}
