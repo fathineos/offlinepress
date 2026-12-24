@@ -7,6 +7,7 @@
   {"id": "lifo", "name": "LiFO", "url": "https://www.lifo.gr", "feed": "https://www.lifo.gr/rss.xml", "lang": "el"},
   {"id": "infowar", "name": "Info-War", "url": "https://info-war.gr", "feed": "https://info-war.gr/feed/", "lang": "el"},
   {"id": "avgi", "name": "Η Αυγή", "short": "Αυγή", "url": "https://www.avgi.gr", "feed": "https://www.avgi.gr/rss.xml", "lang": "el"},
+  {"id": "reportersunited", "name": "Reporters United", "short": "Reporters United", "url": "https://www.reportersunited.gr", "feed": "https://www.reportersunited.gr/feed/", "lang": "el"},
   {"id": "bbc", "name": "BBC News", "url": "https://www.bbc.com/news", "feed": "https://feeds.bbci.co.uk/news/rss.xml", "lang": "en"},
   {"id": "arstechnica", "name": "Ars Technica", "url": "https://arstechnica.com", "feed": "https://feeds.arstechnica.com/arstechnica/index", "lang": "en", "contentSelector": ".post-content"},
   {"id": "sportday", "name": "Sportday", "url": "https://www.sportday.gr", "feed": "https://www.sportday.gr/feed", "lang": "el"},
