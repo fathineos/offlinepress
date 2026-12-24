@@ -26,6 +26,13 @@ const FORMATS = {
   video: 'bv[height<=360][vcodec^=avc1][protocol=https]+ba[ext=m4a][abr<=70]/bv[height<=360][vcodec^=avc1][protocol=https]+ba[ext=m4a]/18',
   audio: 'ba[ext=m4a][abr<=70]/ba[ext=m4a]',
 };
+// Data saver versions, re-encoded here from the download: 240p at 15 fps and
+// mono 32 kbps audio, about 35 MB/hour for a talk show instead of ~100.
+const LOW = {
+  video: ['-vf', 'scale=-2:240,fps=15', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-profile:v', 'main',
+    '-c:a', 'aac', '-b:a', '32k', '-ac', '1', '-movflags', '+faststart'],
+  audio: ['-vn', '-c:a', 'aac', '-b:a', '32k', '-ac', '1', '-movflags', '+faststart'],
+};
 const MIN_SECONDS = 90; // skip Shorts
 const RETRY_LIMIT = 3;
 
@@ -54,6 +61,38 @@ async function maybeUpdate() {
   lastUpdate = Date.now();
   try { log('yt-dlp: ' + (await run(config.ytdlp, ['-U'], 120e3)).trim().split('\n').pop()); }
   catch (e) { log('yt-dlp update failed: ' + e.message); }
+}
+
+/** "media/<id>.mp4" → "<id>.low.mp4": the data saver version's file name. */
+export const lowName = (name) => path.basename(name).replace(/\.(mp4|m4a)$/, '.low.$1');
+
+/** Make the data saver version of a downloaded file; returns its size. */
+async function makeLow(file) {
+  const out = path.join(mediaDir, lowName(file));
+  if (fs.existsSync(out)) return fs.statSync(out).size;
+  const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
+  const t0 = Date.now();
+  try {
+    await run('nice', ['-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', file, '-threads', '4',
+      ...LOW[file.endsWith('.m4a') ? 'audio' : 'video'], tmp], 60 * 60e3);
+    fs.renameSync(tmp, out);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  const bytes = fs.statSync(out).size;
+  log(`  data saver version ${(bytes / 1048576).toFixed(0)} MB (from ${(fs.statSync(file).size / 1048576).toFixed(0)}) in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  return bytes;
+}
+
+/** Data saver versions for stored videos that don't have one yet (older downloads). */
+export async function makeMissingLow() {
+  for (const { media_url } of q.mediaFiles.all()) {
+    const file = path.join(mediaDir, path.basename(media_url));
+    if (fs.existsSync(file) && !fs.existsSync(path.join(mediaDir, lowName(file)))) {
+      try { await makeLow(file); } catch (e) { log(`data saver version of ${media_url} failed: ${e.message}`); }
+    }
+  }
 }
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -101,6 +140,9 @@ export async function fetchYouTubeSite(site) {
         '-o', path.join(mediaDir, `${id}.%(ext)s`), it.link], 45 * 60e3);
       if (!fs.existsSync(file)) throw new Error('download produced no ' + ext);
       const bytes = fs.statSync(file).size;
+      // Before the article is published, so phones in data saver mode find it ready.
+      // If it fails the full version still goes out; makeMissingLow retries later.
+      try { await makeLow(file); } catch (e) { log(`  [${site.id}] data saver version failed: ${e.message}`); }
 
       const thumb = info.thumbnails?.filter((t) => t.url && /\.(jpg|webp)/.test(t.url) && (t.width || 0) <= 1280).sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url
         || it.mediaGroup?.['media:thumbnail']?.[0]?.$?.url;
@@ -123,7 +165,7 @@ export async function fetchYouTubeSite(site) {
 
 /** Delete media files no stored article points to (pruned rows, partial downloads). */
 export function pruneMedia() {
-  const keep = new Set(q.mediaFiles.all().map((r) => path.basename(r.media_url)));
+  const keep = new Set(q.mediaFiles.all().flatMap((r) => [path.basename(r.media_url), lowName(r.media_url)]));
   let n = 0;
   for (const f of fs.readdirSync(mediaDir)) {
     if (!keep.has(f)) { fs.rmSync(path.join(mediaDir, f), { force: true, recursive: true }); n++; }

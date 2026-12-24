@@ -4,7 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '5'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '7'; // keep in step with SHELL_CACHE in sw.js
 const AUTO_SYNC_AFTER_MS = 15 * 60e3;
 const WORDS_PER_MIN = 220;
 
@@ -295,15 +295,16 @@ async function renderArticle(id) {
 /** "Saved for offline" line under the player, or a Download button. */
 function offlineStatus(a) {
   const box = h('div', { class: 'offline-status' });
-  const size = mb(a.media.bytes);
   const show = async () => {
+    const size = mb(OPSync.mediaSize(a, settings));
     if (!OPSync.hasCache) {
       box.replaceChildren('Videos can only be saved for offline when the app is opened over HTTPS.');
       return;
     }
-    if (await OPSync.isMediaCached(a)) {
+    const saved = await OPSync.cachedMediaBytes(a);
+    if (saved) {
       box.className = 'offline-status ok';
-      box.replaceChildren(`✓ Saved on this device (${size}) — plays without internet`);
+      box.replaceChildren(`✓ Saved on this device (${mb(saved)}) — plays without internet`);
       return;
     }
     box.className = 'offline-status';
@@ -312,7 +313,7 @@ function offlineStatus(a) {
       if (!navigator.onLine) { toast('Connect to the internet to download'); return; }
       btn.disabled = true;
       try {
-        await OPSync.downloadMedia(a, (bytes) => { btn.textContent = `Downloading… ${mb(bytes)} of ${size}`; });
+        await OPSync.downloadMedia(a, (bytes, total) => { btn.textContent = `Downloading… ${mb(bytes)} of ${total ? mb(total) : size}`; });
         toast('Saved — this video now plays offline');
       } catch (e) {
         toast('Download failed: ' + e.message, 6000);
@@ -407,6 +408,7 @@ async function renderSites() {
     h('div', { class: 'panel' },
       toggle('autoSync', 'Sync when the app opens'),
       toggle('downloadMedia', 'Download videos', 'About 100 MB per hour of video. With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
+      toggle('dataSaver', 'Data saver', 'Lower-quality images (about ¼ of the size) and videos (240p, about ⅓). Applies to what downloads from now on'),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
       select('keepDays', 'Keep articles for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings))),
 

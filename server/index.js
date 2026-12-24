@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { q } from './db.js';
 import { fetchAll, loadSites } from './fetcher.js';
 import { getImage } from './images.js';
-import { mediaDir } from './youtube.js';
+import { lowName, mediaDir } from './youtube.js';
 import { log } from './util.js';
 
 const TYPES = {
@@ -57,7 +57,7 @@ function apiArticles(req, res, url) {
     id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
     content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
     publishedAt: r.published_at, fetchedAt: r.fetched_at,
-    media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, duration: r.duration } : null,
+    media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, lowBytes: lowBytes(r.media_url), duration: r.duration } : null,
   }));
   send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
 }
@@ -70,13 +70,21 @@ async function apiFetch(req, res) {
   send(req, res, 202, { started: true }, CORS);
 }
 
+/** Size of a video's data saver version, or null while it isn't made yet. */
+function lowBytes(mediaUrl) {
+  try { return fs.statSync(path.join(mediaDir, lowName(mediaUrl))).size; } catch { return null; }
+}
+
 /** Video/audio files, with Range support so players can seek. */
-function serveMedia(req, res, name) {
-  const file = path.join(mediaDir, name);
+function serveMedia(req, res, name, quality) {
+  // ?q=low: the data saver version, or the full one while that isn't made yet.
+  const low = quality === 'low' && fs.existsSync(path.join(mediaDir, lowName(name)));
+  const file = path.join(mediaDir, low ? lowName(name) : name);
   let st;
   try { st = fs.statSync(file); } catch { return send(req, res, 404, { error: 'not found' }, CORS); }
   const type = name.endsWith('.mp4') ? 'video/mp4' : 'audio/mp4';
-  const headers = { ...CORS, 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable' };
+  const fallback = quality === 'low' && !low; // may change once the low version exists: don't cache it
+  const headers = { ...CORS, 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': fallback ? 'no-cache' : 'public, max-age=31536000, immutable' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   let start = 0, end = st.size - 1, status = 200;
   if (m && (m[1] || m[2])) {
@@ -91,13 +99,13 @@ function serveMedia(req, res, name) {
   }
   headers['content-length'] = end - start + 1;
   res.writeHead(status, headers);
-  log(`media ${name} ${status} ${req.headers.range || 'full'} (${Math.round((end - start + 1) / 1048576)} MB) ${(req.headers['user-agent'] || '').match(/Android [\d.]+|iPhone|Windows|Linux x86_64/)?.[0] || ''}`);
+  log(`media ${name}${low ? ' (low)' : ''} ${status} ${req.headers.range || 'full'} (${Math.round((end - start + 1) / 1048576)} MB) ${(req.headers['user-agent'] || '').match(/Android [\d.]+|iPhone|Windows|Linux x86_64/)?.[0] || ''}`);
   if (req.method === 'HEAD') return res.end();
   fs.createReadStream(file, { start, end }).pipe(res);
 }
 
-async function serveImage(req, res, h) {
-  const img = await getImage(h);
+async function serveImage(req, res, h, quality) {
+  const img = await getImage(h, quality === 'low' ? 'low' : 'high');
   if (!img) return send(req, res, 404, { error: 'not found' }, CORS);
   const buf = fs.readFileSync(img.file);
   send(req, res, 200, buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
@@ -140,9 +148,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a))$/);
-    if (mm) return serveMedia(req, res, mm[1]);
+    if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
-    if (m) return await serveImage(req, res, m[1]);
+    if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
     return serveStatic(req, res, url.pathname, prefix);
   } catch (e) {
     log('request error', req.url, e);
