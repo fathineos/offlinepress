@@ -195,8 +195,10 @@
 
   /** Drop articles past the retention window (kept ones stay). Files go in collectGarbage. */
   async function prune(settings) {
-    const cutoff = Date.now() - settings.keepDays * 86400e3;
-    return (await OPDB.deleteWhere((a) => !a.starred && a.fetchedAt < cutoff)).length;
+    // A site can ask to keep its items longer (a fortnightly podcast keeps ~30 days).
+    const siteDays = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.keepDays || 0]));
+    const cutoff = (a) => Date.now() - Math.max(settings.keepDays, siteDays[a.siteId] || 0) * 86400e3;
+    return (await OPDB.deleteWhere((a) => !a.starred && a.fetchedAt < cutoff(a))).length;
   }
 
   /** Drop articles of sites that are no longer turned on (kept ones stay). */

@@ -63,18 +63,18 @@ async function maybeUpdate() {
   catch (e) { log('yt-dlp update failed: ' + e.message); }
 }
 
-/** "media/<id>.mp4" → "<id>.low.mp4": the data saver version's file name. */
-export const lowName = (name) => path.basename(name).replace(/\.(mp4|m4a)$/, '.low.$1');
+/** "media/<id>.mp4" → "<id>.low.mp4" (audio: "<id>.low.m4a"): the data saver version's file name. */
+export const lowName = (name) => path.basename(name).replace(/\.(mp4|m4a|mp3)$/, (_, ext) => ext === 'mp4' ? '.low.mp4' : '.low.m4a');
 
 /** Make the data saver version of a downloaded file; returns its size. */
-async function makeLow(file) {
+export async function makeLow(file) {
   const out = path.join(mediaDir, lowName(file));
   if (fs.existsSync(out)) return fs.statSync(out).size;
   const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
   const t0 = Date.now();
   try {
     await run('nice', ['-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', file, '-threads', '4',
-      ...LOW[file.endsWith('.m4a') ? 'audio' : 'video'], tmp], 60 * 60e3);
+      ...LOW[file.endsWith('.mp4') ? 'video' : 'audio'], tmp], 60 * 60e3);
     fs.renameSync(tmp, out);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
@@ -110,7 +110,7 @@ export async function fetchYouTubeSite(site) {
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
   const feed = await parser.parseString(await res.text());
   const kind = site.media === 'audio' ? 'audio' : 'video';
-  const maxAge = config.retentionDays * 86400e3;
+  const maxAge = (site.keepDays || config.retentionDays) * 86400e3;
 
   const items = feed.items
     .filter((it) => it.link && Date.now() - (Date.parse(it.isoDate || it.pubDate) || 0) < maxAge)
