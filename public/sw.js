@@ -5,7 +5,7 @@ importScripts('js/db.js', 'js/sync.js');
 const BASE = new URL('./', self.location).pathname;
 
 // Bump with APP_VERSION in js/app.js on every client change.
-const SHELL_CACHE = 'op-shell-v5';
+const SHELL_CACHE = 'op-shell-v7';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -30,10 +30,12 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith(BASE + 'api/')) return; // always network
 
   if (url.pathname.startsWith(BASE + 'media/')) {
+    if (url.search) return; // a download asking for a given quality: straight to the network
     e.respondWith(mediaFromCache(e.request));
     return;
   }
   if (url.pathname.startsWith(BASE + 'img/')) {
+    if (url.search) return; // sync asking for a given quality: straight to the network
     e.respondWith(imageFirst(e.request));
     return;
   }
@@ -46,7 +48,7 @@ async function imageFirst(req) {
   const hit = await cache.match(req.url);
   if (hit) return hit;
   try {
-    const res = await fetch(req);
+    const res = await fetch(OPSync.withQuality(req.url, await OPDB.getSettings()));
     if (res.ok) cache.put(req.url, res.clone());
     return res;
   } catch {
@@ -62,7 +64,12 @@ async function imageFirst(req) {
 async function mediaFromCache(req) {
   const cache = await caches.open(OPSync.MEDIA_CACHE);
   const hit = await cache.match(req.url);
-  if (!hit) return fetch(req);
+  if (!hit) {
+    // Not downloaded: stream it, in the small version in data saver mode.
+    const settings = await OPDB.getSettings();
+    if (!settings.dataSaver) return fetch(req);
+    return fetch(OPSync.withQuality(req.url, settings), { headers: req.headers });
+  }
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
   if (!range) return hit;
   const blob = await hit.blob();

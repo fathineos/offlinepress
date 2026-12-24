@@ -22,6 +22,11 @@ efsyn.gr and other sites directly (CORS blocks it).
 - It rewrites article images to `/img/<hash>`. The first request downloads an image and caches
   it on disk. Only image URLs found in articles can be fetched, so the proxy can't reach
   arbitrary hosts.
+- Phones never get the original image. With [sharp](https://sharp.pixelplumbing.com/) the
+  server makes two WebP versions, each on first request: **high** (at most 1080 px wide,
+  quality 70, about 85% smaller than the original and no visible difference on a phone) and
+  **low** (480 px, quality 40, about 96% smaller), used by the app's *Data saver* setting.
+  Animated images, and ones that wouldn't get smaller, are served as they are.
 - It deletes articles after `RETENTION_DAYS`.
 
 **PWA** (`public/`)
@@ -100,6 +105,11 @@ downloads the newest episodes with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (i
 Docker image, along with ffmpeg; it updates itself daily), and serves them with Range support.
 The app caches each file offline, plays it in the reader, and remembers where you stopped.
 
+Right after each download the server also makes a **data saver version** with ffmpeg (240p
+at 15 fps, mono 32 kbps audio; about 35 MB per hour of a talk show instead of ~100, and about
+2 minutes of encoding per hour of video). Phones with *Data saver* on download that one
+(`/media/<file>?q=low`). Videos downloaded before this existed get one on the next fetch.
+
 ```json
 { "id": "zaraleaks", "name": "Zaraleaks TV (YouTube)", "url": "https://www.youtube.com/@zaraleaksTV",
   "feed": "https://www.youtube.com/feeds/videos.xml?channel_id=UC4Ka-Tb6QVAm4K56pHXWtBg",
@@ -122,7 +132,7 @@ Tailscale Funnel) while it holds downloaded videos.
 - `GET /api/sites`: the catalog, with article counts and the last fetch error
 - `GET /api/articles?site=<id>&since=<fetchedAt ms>`: up to 200 articles fetched after
   `since`, plus `more` and `cursor` for paging
-- `GET /img/<hash>`: a proxied, cached image
+- `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run
 

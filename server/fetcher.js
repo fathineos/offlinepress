@@ -5,7 +5,7 @@ import { q } from './db.js';
 import { extractArticle } from './extract.js';
 import { fetchWithTimeout, hash, mapLimit, log } from './util.js';
 import { pruneImageCache } from './images.js';
-import { fetchYouTubeSite, pruneMedia } from './youtube.js';
+import { fetchYouTubeSite, makeMissingLow, pruneMedia } from './youtube.js';
 
 const parser = new Parser({
   customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
@@ -81,6 +81,7 @@ export function fetchAll() {
         log(`  [${site.id}] FAILED: ${e.message}`);
       }
     }
+    await makeMissingLow();
     const cutoff = Date.now() - config.retentionDays * 86400e3;
     const { changes } = q.pruneArticles.run(cutoff);
     q.pruneFailures.run(cutoff);

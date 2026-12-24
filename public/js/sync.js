@@ -16,6 +16,12 @@
     return [...urls];
   }
 
+  /** The URL to download an image or video from: the small version in data saver mode. */
+  const withQuality = (url, settings) => settings.dataSaver ? url + '?q=low' : url;
+
+  /** Expected download size of an article's video/audio with these settings. */
+  const mediaSize = (a, settings) => (settings.dataSaver && a.media.lowBytes) || a.media.bytes || 0;
+
   /** "img/<hash>" / "media/<file>" for any form of the URL (relative, absolute, /prefixed). */
   const fileKey = (url) => (/(img|media)\/[\w.]+$/.exec(url) || [url])[0];
 
@@ -36,17 +42,20 @@
     return c.type === 'none' ? 'offline' : 'unknown';
   }
 
-  /** Stream a big file into the cache, reporting bytes as they arrive. */
-  async function cacheWithProgress(cache, url, onBytes) {
-    const r = await fetch(url);
+  /**
+   * Stream a big file from `from` into the cache under `url`, reporting
+   * (bytes so far, total bytes) as they arrive.
+   */
+  async function cacheWithProgress(cache, url, onBytes, from = url) {
+    const r = await fetch(from);
     if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+    const expected = Number(r.headers.get('content-length') || 0);
     let got = 0;
     const counted = r.body.pipeThrough(new TransformStream({
-      transform(chunk, ctl) { got += chunk.byteLength; onBytes(got); ctl.enqueue(chunk); },
+      transform(chunk, ctl) { got += chunk.byteLength; onBytes(got, expected); ctl.enqueue(chunk); },
     }));
     const headers = new Headers();
     for (const h of ['content-type', 'content-length']) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
-    const expected = Number(r.headers.get('content-length') || 0);
     try {
       await cache.put(url, new Response(counted, { status: 200, headers }));
     } catch (e) {
@@ -65,6 +74,13 @@
     return !!(await (await caches.open(MEDIA_CACHE)).match(a.media.url));
   }
 
+  /** Size of the stored copy of this article's video/audio, or 0 if there's none. */
+  async function cachedMediaBytes(a) {
+    if (!a.media || !hasCache) return 0;
+    const hit = await (await caches.open(MEDIA_CACHE)).match(a.media.url);
+    return hit ? Number(hit.headers.get('content-length')) || (await hit.blob()).size : 0;
+  }
+
   /** Articles of turned-on sites whose video/audio isn't stored yet, newest first. */
   async function pendingMedia(settings) {
     if (!hasCache) return [];
@@ -78,12 +94,16 @@
 
   const downloading = new Map(); // article id -> promise, so the reader and sync don't fetch twice
 
-  /** Download one article's video/audio into the cache. */
+  /**
+   * Download one article's video/audio into the cache (the small version in
+   * data saver mode, stored under the plain URL so the player finds it).
+   */
   function downloadMedia(a, onBytes = () => {}) {
     if (downloading.has(a.id)) return downloading.get(a.id);
     const p = (async () => {
       navigator.storage?.persist?.();
-      await cacheWithProgress(await caches.open(MEDIA_CACHE), a.media.url, onBytes);
+      const settings = await OPDB.getSettings();
+      await cacheWithProgress(await caches.open(MEDIA_CACHE), a.media.url, onBytes, withQuality(a.media.url, settings));
     })().finally(() => downloading.delete(a.id));
     downloading.set(a.id, p);
     return p;
@@ -136,7 +156,8 @@
       let n = 0;
       await mapLimit(wanted, 6, async (url) => {
         if (!(await images.match(url))) {
-          const r = await fetch(url);
+          // Stored under the plain URL whatever the quality, so articles find it.
+          const r = await fetch(withQuality(url, settings));
           if (r.ok) { await images.put(url, r); result.images++; }
         }
         onProgress({ phase: 'images', done: ++n, total: wanted.length });
@@ -150,11 +171,11 @@
           result.mediaSkipped = pending.length;
         } else {
           for (const [i, a] of pending.entries()) {
-            const total = a.media.bytes || 0;
+            const total = mediaSize(a, settings);
             onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title });
             try {
-              await downloadMedia(a, (bytes) =>
-                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: total, title: a.title }));
+              await downloadMedia(a, (bytes, size) =>
+                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: size || total, title: a.title }));
               result.media++;
             } catch (e) {
               result.errors.push(`media ${a.id}: ${e.message}`);
@@ -217,7 +238,7 @@
   }
 
   self.OPSync = {
-    run, prune, removeSite, collectGarbage, clearFiles, connection, imagesOf,
+    run, prune, removeSite, withQuality, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
     isMediaCached, pendingMedia, downloadMedia,
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; },
   };

@@ -42,6 +42,7 @@
     wifiOnly: true,     // ...but only on Wi-Fi (where the browser can tell)
     keepDays: 7,
     downloadMedia: true, // video/audio from YouTube sources
+    dataSaver: false,   // smaller, lower-quality images
     fontScale: 1,
     theme: 'auto',
   };
