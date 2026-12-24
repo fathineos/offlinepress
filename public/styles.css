@@ -52,14 +52,24 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 .icon-btn:hover { background: var(--faint); }
 .icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-btn.on svg { fill: var(--accent); stroke: var(--accent); }
-#sync-btn.spinning svg { animation: spin 1s linear infinite; }
+/* While syncing, the sync button becomes a stop button: a square in a spinning ring. */
+#sync-btn { position: relative; }
+#sync-btn .stop-icon { display: none; }
+#sync-btn.spinning { background: var(--faint); }
+#sync-btn.spinning svg { display: none; }
+#sync-btn.spinning .stop-icon { display: grid; place-items: center; width: 22px; height: 22px; }
+#sync-btn .ring { position: absolute; inset: 7px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--accent); animation: spin 1s linear infinite; }
+#sync-btn .sq { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
+#sync-btn.stopping .ring { animation-duration: .4s; opacity: .5; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #sync-btn.spinning svg { animation: none; opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { #sync-btn .ring { animation: none; border-color: var(--accent); opacity: .5; } }
 
 .status {
   max-width: 760px; margin: 0 auto; padding: 6px 16px 0;
   font-size: .8rem; color: var(--muted); min-height: 1.6em;
 }
+.status .progress-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.status .progress-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .bar-progress { height: 3px; background: var(--faint); border-radius: 2px; margin-top: 4px; overflow: hidden; }
 .status .bar-progress i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .status.offline::before { content: "● "; color: var(--accent); }

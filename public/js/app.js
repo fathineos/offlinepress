@@ -4,8 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '11'; // keep in step with SHELL_CACHE in sw.js
-const AUTO_SYNC_AFTER_MS = 15 * 60e3;
+const APP_VERSION = '15'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -84,9 +83,12 @@ function applyAppearance() {
 /* ---------- status line ---------- */
 
 async function renderStatus() {
-  $status.replaceChildren();
-  $status.classList.toggle('offline', !navigator.onLine);
+  $status.classList.toggle('offline', !navigator.onLine && !progress);
   $syncBtn.classList.toggle('spinning', !!progress);
+  if (!progress) $syncBtn.classList.remove('stopping');
+  const tip = progress ? 'Stop sync' : 'Sync now';
+  $syncBtn.setAttribute('aria-label', tip);
+  $syncBtn.title = tip;
   if (progress) {
     let pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
     let label = `Syncing ${siteName(progress.site)}…`;
@@ -95,10 +97,17 @@ async function renderStatus() {
       pct = progress.size ? Math.min(100, Math.round((progress.bytes / progress.size) * 100)) : 0;
       label = `Downloading ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}`;
     }
-    $status.append(label, h('div', { class: 'bar-progress' }, h('i', {})));
-    $status.querySelector('i').style.width = (progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';
+    // Built once per sync and updated in place (no flicker while it counts).
+    if (!$status.querySelector('.progress-label')) {
+      $status.replaceChildren(
+        h('div', { class: 'progress-row' }, h('span', { class: 'progress-label' })),
+        h('div', { class: 'bar-progress' }, h('i', {})));
+    }
+    $status.querySelector('.progress-label').textContent = label;
+    $status.querySelector('.bar-progress i').style.width = (progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';
     return;
   }
+  $status.replaceChildren();
   const last = await OPDB.getMeta('lastSync', null);
   const parts = [];
   if (!navigator.onLine) parts.push('Offline — reading saved articles');
@@ -124,6 +133,11 @@ async function sync({ manual = false } = {}) {
       },
     });
     catalog = await OPDB.getMeta('catalog', catalog);
+    settings = await OPDB.getSettings(); // sync may have turned off sites the server dropped
+    if (r.stopped) {
+      toast(r.added ? `Sync stopped · ${r.added} new article${r.added === 1 ? '' : 's'} kept` : 'Sync stopped');
+      return;
+    }
     const bits = [];
     if (r.added) bits.push(`${r.added} new article${r.added === 1 ? '' : 's'}`);
     if (r.media) bits.push(`${r.media} video${r.media === 1 ? '' : 's'}`);
@@ -140,20 +154,15 @@ async function sync({ manual = false } = {}) {
   }
 }
 
-async function maybeAutoSync() {
-  if (!settings.autoSync || !settings.sites.length) return;
-  const conn = OPSync.connection();
-  if (conn === 'offline' || (settings.wifiOnly && conn === 'cellular')) return;
-  const last = await OPDB.getMeta('lastSync', null);
-  // Also sync right away when videos are still waiting to be downloaded.
-  const waiting = settings.downloadMedia && (await OPSync.pendingMedia(settings)).length;
-  if (!last || Date.now() - last.at > AUTO_SYNC_AFTER_MS || waiting) sync();
-}
-
-$syncBtn.addEventListener('click', () => sync({ manual: true }));
-window.addEventListener('online', () => { renderStatus(); maybeAutoSync(); });
+// Syncing only ever starts from a button: nothing downloads behind your back.
+// The same button stops a running sync.
+$syncBtn.addEventListener('click', () => {
+  if (OPSync.running) { $syncBtn.classList.add('stopping'); OPSync.stop(); }
+  else sync({ manual: true });
+});
+window.addEventListener('online', renderStatus);
 window.addEventListener('offline', renderStatus);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderStatus(); maybeAutoSync(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderStatus(); });
 
 /* ---------- routing ---------- */
 
@@ -432,7 +441,6 @@ async function renderSites() {
 
     h('h2', { class: 'section-title' }, 'Syncing'),
     h('div', { class: 'panel' },
-      toggle('autoSync', 'Sync when the app opens'),
       toggle('downloadMedia', 'Download videos and podcasts', 'About 100 MB per hour of video, 50 MB per hour of podcast (a third or less with Data saver). With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
       toggle('dataSaver', 'Data saver', 'Lower-quality images (about ¼ of the size) and videos (240p, about ⅓). Applies to what downloads from now on'),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
@@ -441,8 +449,7 @@ async function renderSites() {
         // Fewer: free the space now. More: fetch the older ones.
         const n = await OPSync.prune(settings);
         await OPSync.collectGarbage();
-        if (n) toast(`Removed ${n} older episode${n === 1 ? '' : 's'}`);
-        else if (navigator.onLine) sync();
+        toast(n ? `Removed ${n} older episode${n === 1 ? '' : 's'}` : 'Press sync to download the older episodes');
       })),
 
     h('h2', { class: 'section-title' }, 'Reading'),
@@ -473,9 +480,8 @@ async function toggleSite(id, on) {
   if (on) {
     // Ask the browser not to evict our data under storage pressure.
     navigator.storage?.persist?.();
-    registerPeriodicSync();
     clearTimeout(toggleSite.t);
-    toggleSite.t = setTimeout(() => sync(), 1200); // debounce while ticking several sites
+    toggleSite.t = setTimeout(() => toast('Press sync to download'), 800); // once while ticking several sites
   } else {
     const n = await OPSync.removeSite(id);
     if (n) toast(`Removed ${n} article${n === 1 ? '' : 's'} from ${siteName(id)}`);
@@ -484,18 +490,11 @@ async function toggleSite(id, on) {
 
 /* ---------- service worker & background sync ---------- */
 
-async function registerPeriodicSync() {
-  try {
-    const reg = await navigator.serviceWorker?.ready;
-    if (!reg?.periodicSync) return;
-    const { state } = await navigator.permissions.query({ name: 'periodic-background-sync' });
-    if (state === 'granted') await reg.periodicSync.register('op-sync', { minInterval: 6 * 3600e3 });
-  } catch { /* unsupported: syncing on open still works */ }
-}
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    .then((reg) => { reg.update().catch(() => {}); if (settings.sites.length) registerPeriodicSync(); });
+    // Older versions registered background sync: take it back.
+    .then((reg) => { reg.update().catch(() => {}); reg.periodicSync?.unregister('op-sync').catch(() => {}); });
   // A new version took over: reload into it, unless something is playing.
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
@@ -517,4 +516,3 @@ if (!catalog.length && navigator.onLine) {
 await render();
 renderStatus();
 setInterval(renderStatus, 60e3);
-maybeAutoSync();

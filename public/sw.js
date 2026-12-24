@@ -1,11 +1,11 @@
-/* OfflinePress service worker: offline app shell, image cache, periodic sync. */
+/* OfflinePress service worker: offline app shell, image and media cache. */
 importScripts('js/db.js', 'js/sync.js');
 
 // The app can live under a sub-path (e.g. /news/); everything is relative to it.
 const BASE = new URL('./', self.location).pathname;
 
 // Bump with APP_VERSION in js/app.js on every client change.
-const SHELL_CACHE = 'op-shell-v11';
+const SHELL_CACHE = 'op-shell-v15';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -111,12 +111,3 @@ async function networkFirst(req, event) {
   try { return await net; } catch { return new Response('Offline', { status: 503 }); }
 }
 
-// Chrome on Android, installed app: sync in the background (e.g. overnight on Wi-Fi).
-self.addEventListener('periodicsync', (e) => {
-  if (e.tag !== 'op-sync') return;
-  e.waitUntil((async () => {
-    const s = await OPDB.getSettings();
-    if (s.wifiOnly && OPSync.connection() === 'cellular') return;
-    await OPSync.run();
-  })());
-});
