@@ -27,8 +27,10 @@ efsyn.gr and other sites directly (CORS blocks it).
   quality 70, about 85% smaller than the original and no visible difference on a phone) and
   **low** (480 px, quality 40, about 96% smaller), used by the app's *Data saver* setting.
   Animated images, and ones that wouldn't get smaller, are served as they are.
-- It deletes articles after `RETENTION_DAYS`, or after the site's own `"keepDays"` if it has one.
-  The app keeps a site's articles for at least that long too.
+- It deletes news articles after `RETENTION_DAYS`, or after the site's own `"keepDays"` if it
+  has one (the app keeps them at least that long too). Podcasts and video channels keep their
+  newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
+  On the phone, *Keep podcast and video episodes* chooses how many of those to keep (default 2).
 
 **PWA** (`public/`)
 - On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
@@ -81,7 +83,8 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
 | `DATA_DIR` | `./data` | SQLite database and image cache |
 | `FETCH_INTERVAL_MIN` | `30` | `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
-| `RETENTION_DAYS` | `7` | how long the server keeps articles |
+| `RETENTION_DAYS` | `7` | how long the server keeps news articles |
+| `EPISODES_PER_SHOW` | `5` | newest episodes the server keeps per podcast/video channel (the most a phone can ask for) |
 | `MAX_ITEMS_PER_FEED` | `30` | newest feed items checked on each run |
 | `FETCH_CONCURRENCY` | `4` | parallel article downloads per site |
 | `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>` |
@@ -114,12 +117,12 @@ at 15 fps, mono 32 kbps audio; about 35 MB per hour of a talk show instead of ~1
 ```json
 { "id": "zaraleaks", "name": "Zaraleaks TV (YouTube)", "url": "https://www.youtube.com/@zaraleaksTV",
   "feed": "https://www.youtube.com/feeds/videos.xml?channel_id=UC4Ka-Tb6QVAm4K56pHXWtBg",
-  "lang": "el", "type": "youtube", "media": "video", "maxItems": 3 }
+  "lang": "el", "type": "youtube", "media": "video" }
 ```
 
 - `media`: `"video"` (H.264 360p, about 100 MB per hour) or `"audio"` (AAC, about 23 MB per hour)
-- `maxItems`: the newest N episodes within `RETENTION_DAYS`. Shorts (under 90 seconds) and
-  live or upcoming streams are skipped.
+- Works with a channel's or a playlist's feed (`?playlist_id=…`).
+- Shorts (under 90 seconds) and live or upcoming streams are skipped.
 - On the phone, *Download videos* can be switched off, and with *Only on Wi-Fi* on, downloads
   wait for Wi-Fi even when you sync by hand.
 - To get a channel's id, run `yt-dlp --print channel_id --playlist-items 1 https://www.youtube.com/@handle/videos`.
@@ -137,11 +140,10 @@ version (mono 32 kbps AAC, about a quarter of the size). Episode notes become th
 ```json
 { "id": "mexrithanatou", "name": "Μέχρι Θανάτου (podcast)", "short": "Μέχρι Θανάτου",
   "url": "https://www.mexrithanatou.gr", "feed": "https://anchor.fm/s/115152eec/podcast/rss",
-  "lang": "el", "type": "podcast", "maxItems": 2, "keepDays": 30 }
+  "lang": "el", "type": "podcast" }
 ```
 
-- `maxItems`: the newest N episodes (default 2) published within `keepDays`.
-- `keepDays`: for shows that publish less than weekly, so there's always an episode to play.
+- `maxItems` (optional, podcasts and YouTube): keep fewer than `EPISODES_PER_SHOW` on the server.
 - To find a show's feed, look it up in Apple's directory:
   `https://itunes.apple.com/search?media=podcast&term=<name>` (the `feedUrl` field).
 

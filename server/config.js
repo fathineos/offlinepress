@@ -18,6 +18,9 @@ export const config = {
   fetchIntervalMin: num(process.env.FETCH_INTERVAL_MIN, 30),
   // Articles older than this are dropped from the server.
   retentionDays: num(process.env.RETENTION_DAYS, 7),
+  // Podcasts and video channels: the server keeps each show's newest N episodes
+  // however old (phones choose how many of them to keep, up to this).
+  episodesPerShow: num(process.env.EPISODES_PER_SHOW, 5),
   // Newest N feed items considered per site on each run.
   maxItemsPerFeed: num(process.env.MAX_ITEMS_PER_FEED, 30),
   concurrency: num(process.env.FETCH_CONCURRENCY, 4),

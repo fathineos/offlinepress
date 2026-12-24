@@ -87,11 +87,17 @@ export function fetchAll() {
     // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
     // fortnightly podcast); images and failures follow the longest of them.
     const day = 86400e3;
+    // Podcasts and video channels keep their newest N episodes instead.
     let changes = 0;
-    for (const site of sites) changes += q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
+    for (const site of sites) {
+      changes += site.type === 'youtube' || site.type === 'podcast'
+        ? q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow).changes
+        : q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
+    }
+    changes += q.pruneRemovedSites.run(JSON.stringify(sites.map((s) => s.id))).changes;
+    q.touchMediaImages.run(Date.now());
     const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
     const cutoff = Date.now() - longest * day;
-    changes += q.pruneArticles.run(cutoff).changes; // sites no longer in sites.json
     q.pruneFailures.run(cutoff);
     q.pruneImages.run(cutoff);
     pruneImageCache(cutoff);

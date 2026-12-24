@@ -4,7 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '9'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '10'; // keep in step with SHELL_CACHE in sw.js
 const AUTO_SYNC_AFTER_MS = 15 * 60e3;
 const WORDS_PER_MIN = 220;
 
@@ -430,7 +430,14 @@ async function renderSites() {
       toggle('downloadMedia', 'Download videos and podcasts', 'About 100 MB per hour of video, 50 MB per hour of podcast (a third or less with Data saver). With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
       toggle('dataSaver', 'Data saver', 'Lower-quality images (about ¼ of the size) and videos (240p, about ⅓). Applies to what downloads from now on'),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
-      select('keepDays', 'Keep articles for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings))),
+      select('keepDays', 'Keep news for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings)),
+      select('keepEpisodes', 'Keep podcast and video episodes', [[1, 'Latest only'], [2, 'Latest 2'], [3, 'Latest 3'], [5, 'Latest 5']], async () => {
+        // Fewer: free the space now. More: fetch the older ones.
+        const n = await OPSync.prune(settings);
+        await OPSync.collectGarbage();
+        if (n) toast(`Removed ${n} older episode${n === 1 ? '' : 's'}`);
+        else if (navigator.onLine) sync();
+      })),
 
     h('h2', { class: 'section-title' }, 'Reading'),
     h('div', { class: 'panel' },
