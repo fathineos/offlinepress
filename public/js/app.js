@@ -3,8 +3,9 @@
 const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
+const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '16'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '18'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -60,12 +61,16 @@ const lengthLabel = (a) => (a.media ? `${a.media.type.startsWith('video') ? '▶
 
 const readMins = (a) => Math.max(1, Math.round((a.wordCount || 0) / WORDS_PER_MIN));
 
-function toast(msg, ms = 3000) {
+/** A short message at the bottom; `action` adds a button such as Undo. */
+function toast(msg, ms = 3000, action) {
   document.querySelector('.toast')?.remove();
-  const t = h('div', { class: 'toast', role: 'status' }, msg);
+  const t = h('div', { class: 'toast', role: 'status' }, msg,
+    action ? h('button', { class: 'toast-action', type: 'button', onclick: () => { t.remove(); action.run(); } }, action.label) : null);
   document.body.append(t);
   setTimeout(() => t.remove(), ms);
 }
+
+const TICK = 'M5 12.5l4.5 4.5L19 7.5';
 
 /** Hide images that aren't cached while offline instead of showing a broken icon. */
 function hideBroken(root) {
@@ -179,6 +184,7 @@ async function render() {
   const r = route();
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
   document.getElementById('sites-btn').classList.toggle('on', r.name === 'sites');
+  $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id);
   else if (r.name === 'sites') await renderSites();
   else await renderHome(lastRoute === 'article');
@@ -208,6 +214,7 @@ async function renderHome(restoreScroll) {
   const filter = getFilter();
 
   if (!settings.sites.length && !all.length) {
+    $markAllBtn.disabled = true;
     $view.replaceChildren(h('div', { class: 'empty' },
       h('h2', {}, 'Your newsstand is empty'),
       h('p', {}, 'Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection.'),
@@ -215,35 +222,81 @@ async function renderHome(restoreScroll) {
     return;
   }
 
-  const unread = all.filter((a) => !a.read).length;
   const kindOrder = (id) => KINDS.findIndex(([k]) => k === siteKind(id));
   const sitesWithArticles = [...new Set(all.map((a) => a.siteId))].sort((x, y) => kindOrder(x) - kindOrder(y));
   const kindsPresent = KINDS.filter(([k]) => all.some((a) => articleKind(a) === k));
-  const chip = (id, label, count) => h('button', {
-    class: 'chip', type: 'button', 'aria-pressed': String(filter === id),
-    onclick: () => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); },
-  }, label, count != null ? h('small', {}, count) : null);
+  // Each chip's number is recomputed from `all` whenever something is marked
+  // read or unread, so counts change as soon as you tap.
+  const counters = [];
+  const chip = (id, label, count) => {
+    const small = h('small', {});
+    counters.push(() => { const n = count(); small.textContent = n == null || n === 0 && id !== 'all' && id !== 'unread' ? '' : n; });
+    return h('button', {
+      class: 'chip', type: 'button', 'aria-pressed': String(filter === id),
+      onclick: () => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); },
+    }, label, small);
+  };
+  const unreadOf = (pred) => () => all.filter((a) => !a.read && pred(a)).length;
 
   const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Filter' },
-    chip('all', 'All', all.length),
-    chip('unread', 'Unread', unread),
-    all.some((a) => a.starred) ? chip('saved', '★ Saved') : null,
-    kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, all.filter((a) => articleKind(a) === k && !a.read).length || null)) : null,
-    sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), all.filter((a) => a.siteId === id && !a.read).length || null)));
+    chip('all', 'All', () => all.length),
+    chip('unread', 'Unread', unreadOf(() => true)),
+    all.some((a) => a.starred) ? chip('saved', '★ Saved', () => null) : null,
+    kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null,
+    sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), unreadOf((a) => a.siteId === id))));
 
   const shown = applyFilter(all, filter);
+  const rows = new Map(); // article id -> { li, tick }
+
+  /** Show an article's read state on its row, and refresh every count. */
+  const paint = (a) => {
+    const row = rows.get(a.id);
+    if (row) {
+      row.li.classList.toggle('read', !!a.read);
+      row.tick.setAttribute('aria-pressed', String(!!a.read));
+      row.tick.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
+      row.tick.title = a.read ? 'Mark as unread' : 'Mark as read';
+    }
+  };
+  const refresh = () => {
+    counters.forEach((f) => f());
+    markAll.disabled = !shown.some((a) => !a.read);
+  };
+  const setRead = async (list, read) => {
+    for (const a of list) { a.read = read; paint(a); }
+    refresh();
+    await OPDB.setRead(list.map((a) => a.id), read);
+  };
+
+  // ✓✓ (top bar) marks everything in the current filter read, with Undo.
+  const markAll = $markAllBtn;
+  markAll.onclick = async () => {
+    const changed = shown.filter((a) => !a.read);
+    if (!changed.length) return;
+    await setRead(changed, true);
+    toast(`Marked ${changed.length} as read`, 6000, { label: 'Undo', run: () => setRead(changed, false) });
+  };
+
   const list = h('ul', { class: 'list' });
   let day = null;
   for (const a of shown) {
     const d = dayLabel(a.publishedAt);
     if (d !== day) { day = d; list.append(h('li', { class: 'day' }, d)); }
-    list.append(h('li', { class: 'item' + (a.read ? ' read' : '') + (a.image ? '' : ' noimg') },
+    // ✓ toggles read/unread without opening the item.
+    const tick = h('button', {
+      class: 'tick', type: 'button', onclick: () => setRead([a], !a.read),
+    }, svg(TICK));
+    const li = h('li', { class: 'item' + (a.image ? '' : ' noimg') },
       h('a', { href: `#/a/${a.id}` },
         h('div', {},
           h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), a.starred ? h('span', {}, '★') : null),
           h('h2', { lang: a.lang }, a.title),
           a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
-        a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null)));
+        a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null),
+      tick);
+    rows.set(a.id, { li, tick });
+    paint(a);
+    list.append(li);
   }
 
   const body = shown.length ? list : h('div', { class: 'empty' },
@@ -251,6 +304,7 @@ async function renderHome(restoreScroll) {
     h('p', {}, all.length ? 'Try another filter.' : navigator.onLine ? 'Tap sync to download articles from your sites.' : 'Connect to the internet once to download articles.'),
     !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now') : null);
 
+  refresh();
   $view.replaceChildren(chips, body);
   hideBroken(list);
   if (restoreScroll) scrollTo(0, Number(sessionStorage.getItem('scroll') || 0));
@@ -275,6 +329,24 @@ async function renderArticle(id) {
     },
   }, svg('M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z'));
 
+  // ✓: opening marks it read; tap to mark it unread again (and back).
+  a.read = true;
+  const readBtn = h('button', {
+    class: 'icon-btn on-tick', type: 'button',
+    onclick: async () => {
+      a.read = !a.read;
+      paintRead();
+      toast(a.read ? 'Marked as read' : 'Marked as unread');
+      await OPDB.updateArticle(id, { read: a.read });
+    },
+  }, svg(TICK));
+  const paintRead = () => {
+    readBtn.setAttribute('aria-pressed', String(a.read));
+    readBtn.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
+    readBtn.title = a.read ? 'Read · tap to mark unread' : 'Unread · tap to mark read';
+  };
+  paintRead();
+
   const font = (d) => async () => {
     settings = await OPDB.saveSettings({ fontScale: Math.min(1.6, Math.max(0.8, +(settings.fontScale + d).toFixed(2))) });
     applyAppearance();
@@ -295,6 +367,7 @@ async function renderArticle(id) {
       h('div', { class: 'group' },
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Smaller text', onclick: font(-0.1) }, 'A−'),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Larger text', onclick: font(0.1) }, 'A+'),
+        readBtn,
         starBtn)),
     h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),
     h('h1', { lang: a.lang || null }, a.title),

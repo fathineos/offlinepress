@@ -94,6 +94,20 @@
         if (a) s.put({ ...a, ...patch });
       });
     },
+    /** Mark many articles read or unread in one transaction. */
+    setRead(ids, read) {
+      const want = new Set(ids);
+      return tx('articles', 'readwrite', (s) => new Promise((resolve, reject) => {
+        const req = s.openCursor();
+        req.onsuccess = () => {
+          const c = req.result;
+          if (!c) return resolve();
+          if (want.has(c.value.id) && !!c.value.read !== read) c.update({ ...c.value, read });
+          c.continue();
+        };
+        req.onerror = () => reject(req.error);
+      }));
+    },
     /** Delete articles matching `pred`; returns the deleted records. */
     deleteWhere(pred) {
       return tx('articles', 'readwrite', (s) => new Promise((resolve, reject) => {
