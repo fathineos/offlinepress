@@ -11,7 +11,7 @@ import { config } from './config.js';
 import { q } from './db.js';
 import { proxyImage } from './extract.js';
 import { makeLow, mediaDir } from './youtube.js';
-import { fetchWithTimeout, hash, log } from './util.js';
+import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
 const DOMPurify = createDOMPurify(new JSDOM('').window);
 const parser = new Parser({ customFields: { item: [['itunes:image', 'itunesImage'], ['itunes:duration', 'itunesDuration']] } });
@@ -65,7 +65,7 @@ export async function fetchPodcastSite(site) {
   const cover = feed.itunes?.image || feed.image?.url;
 
   const items = feed.items
-    .filter((it) => it.enclosure?.url && Date.now() - (Date.parse(it.isoDate || it.pubDate) || 0) < maxAge)
+    .filter((it) => it.enclosure?.url && Date.now() - (itemDate(it) || 0) < maxAge)
     .slice(0, site.maxItems || 2)
     .filter((it) => {
       if (q.hasArticle.get(hash(it.guid || it.enclosure.url))) return false;
@@ -90,7 +90,7 @@ export async function fetchPodcastSite(site) {
       const text = (it.contentSnippet || '').replace(/\s+/g, ' ').trim();
       q.insertMediaArticle.run(id, site.id, it.link || it.enclosure.url, it.title, feed.title || site.name,
         text.slice(0, 300) || null, html, proxyImage(it.itunesImage?.$?.href || cover), site.lang || null,
-        text.split(' ').filter(Boolean).length, Date.parse(it.isoDate || it.pubDate) || Date.now(), Date.now(),
+        text.split(' ').filter(Boolean).length, itemDate(it) || Date.now(), Date.now(),
         `media/${id}.${ext}`, TYPE[ext], bytes, seconds(it.itunesDuration || it.itunes?.duration));
       added++;
       log(`  [${site.id}] podcast ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${it.title}`);
