@@ -23,10 +23,12 @@ efsyn.gr and other sites directly (CORS blocks it).
   it on disk. Only image URLs found in articles can be fetched, so the proxy can't reach
   arbitrary hosts.
 - Phones never get the original image. With [sharp](https://sharp.pixelplumbing.com/) the
-  server makes two WebP versions, each on first request: **high** (at most 1080 px wide,
-  quality 70, about 85% smaller than the original and no visible difference on a phone) and
-  **low** (480 px, quality 40, about 96% smaller), used by the app's *Data saver* setting.
-  Animated images, and ones that wouldn't get smaller, are served as they are.
+  server makes three WebP versions the first time an image is asked for, then deletes the
+  original: **high** (at most 1080 px wide, quality 70, about 85% smaller than the original
+  and no visible difference on a phone), **medium** (720 px, quality 55) and **low** (480 px,
+  quality 40, about 96% smaller). The app's *Download quality* setting picks one
+  (`/img/<hash>?q=medium`). Animated images, and ones that wouldn't get smaller, are kept as
+  they are.
 - It deletes news articles after `RETENTION_DAYS`, or after the site's own `"keepDays"` if it
   has one (the app keeps them at least that long too). Podcasts and video channels keep their
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
@@ -106,10 +108,18 @@ downloads the newest episodes with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (i
 Docker image, along with ffmpeg; it updates itself daily), and serves them with Range support.
 The app caches each file offline, plays it in the reader, and remembers where you stopped.
 
-Right after each download the server also makes a **data saver version** with ffmpeg (240p
-at 15 fps, mono 32 kbps audio; about 35 MB per hour of a talk show instead of ~100, and about
-2 minutes of encoding per hour of video). Phones with *Data saver* on download that one
-(`/media/<file>?q=low`). Videos downloaded before this existed get one on the next fetch.
+Right after each download the server also makes two smaller versions with ffmpeg, for the
+app's *Download quality* setting (`/media/<file>?q=medium` or `?q=low`). Per hour of a talk
+show:
+
+| Quality | Video | Podcast |
+|---|---|---|
+| high | as downloaded: 360p, ~100 MB | the original file |
+| medium | 360p at 20 fps, mono 48 kbps, ~70 MB | AAC 64 kbps, ~30 MB |
+| low | 240p at 15 fps, mono 32 kbps, ~35 MB | AAC 32 kbps mono, ~12 MB |
+
+Encoding takes a few minutes per hour of video. Episodes missing a version get it on the next
+fetch.
 
 ```json
 { "id": "zaraleaks", "name": "Zaraleaks TV (YouTube)", "url": "https://www.youtube.com/@zaraleaksTV",
@@ -131,8 +141,8 @@ Tailscale Funnel) while it holds downloaded videos.
 ## Podcasts
 
 A site with `"type": "podcast"` is a podcast's RSS feed. The server downloads each new
-episode's audio file (mp3 or m4a, from the feed's `<enclosure>`) and makes a data saver
-version (mono 32 kbps AAC, about a quarter of the size). Episode notes become the article text.
+episode's audio file (mp3 or m4a, from the feed's `<enclosure>`) and makes medium and low
+versions (see the table above). Episode notes become the article text.
 
 ```json
 { "id": "mexrithanatou", "name": "Μέχρι Θανάτου (podcast)", "short": "Μέχρι Θανάτου",

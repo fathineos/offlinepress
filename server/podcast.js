@@ -10,7 +10,7 @@ import { JSDOM } from 'jsdom';
 import { config } from './config.js';
 import { q } from './db.js';
 import { proxyImage } from './extract.js';
-import { makeLow, mediaDir, pickEpisodes } from './youtube.js';
+import { makeVariants, mediaDir, pickEpisodes } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
 const DOMPurify = createDOMPurify(new JSDOM('').window);
@@ -74,7 +74,7 @@ export async function fetchPodcastSite(site) {
       const file = path.join(mediaDir, `${id}.${ext}`);
       const t0 = Date.now();
       const bytes = await download(it.enclosure.url, file);
-      try { await makeLow(file); } catch (e) { log(`  [${site.id}] data saver version failed: ${e.message}`); }
+      try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
 
       const html = tidy(DOMPurify.sanitize(it['content:encoded'] || it.content || '', {
         FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,

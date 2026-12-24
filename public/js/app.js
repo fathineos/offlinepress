@@ -4,7 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '15'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '16'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -441,8 +441,12 @@ async function renderSites() {
 
     h('h2', { class: 'section-title' }, 'Syncing'),
     h('div', { class: 'panel' },
-      toggle('downloadMedia', 'Download videos and podcasts', 'About 100 MB per hour of video, 50 MB per hour of podcast (a third or less with Data saver). With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
-      toggle('dataSaver', 'Data saver', 'Lower-quality images (about ¼ of the size) and videos (240p, about ⅓). Applies to what downloads from now on'),
+      toggle('downloadMedia', 'Download videos and podcasts', 'Per hour of video: about 100 MB on high quality, 70 on medium, 35 on low. With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
+      h('label', { class: 'row' },
+        h('span', { class: 'label' }, 'Download quality',
+          h('small', {}, 'For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on')),
+        h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); } },
+          [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([v, t]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, t)))),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
       select('keepDays', 'Keep news for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings)),
       select('keepEpisodes', 'Keep podcast and video episodes', [[1, 'Latest only'], [2, 'Latest 2'], [3, 'Latest 3'], [5, 'Latest 5']], async () => {

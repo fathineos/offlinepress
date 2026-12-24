@@ -12,11 +12,13 @@ sharp.cache(false);
 sharp.concurrency(2);
 
 /**
- * Sizes served to phones. "high" looks the same as the original on a phone
- * screen; "low" is for data saver mode. Phones never get the original file.
+ * Sizes served to phones, chosen with the app's "Download quality" setting.
+ * "high" looks the same as the original on a phone screen. Phones never get
+ * the original, so the server deletes it once all three are made.
  */
 export const QUALITIES = {
   high: { width: 1080, quality: 70 },
+  medium: { width: 720, quality: 55 },
   low: { width: 480, quality: 40 },
 };
 
@@ -40,57 +42,83 @@ function write(file, buf, type) {
   return { file, type };
 }
 
-/**
- * The original as the site serves it, downloaded once. Only URLs recorded
- * while extracting articles can be fetched, so the proxy can't be used to
- * reach arbitrary hosts.
- */
-function getOriginal(h) {
-  const file = path.join(dir, h);
-  const hit = cached(file);
-  if (hit) return hit;
+const variantFile = (h, quality) => path.join(dir, `${h}.${quality}`);
+const hasAll = (h) => Object.keys(QUALITIES).every((v) => cached(variantFile(h, v)));
+
+/** Download the original as the site serves it. Only URLs recorded while extracting
+ * articles can be fetched, so the proxy can't be used to reach arbitrary hosts. */
+async function download(h) {
   const row = q.getImage.get(h);
   if (!row) return null;
-  return once(h, async () => {
-    const res = await fetchWithTimeout(row.url, { headers: { accept: 'image/avif,image/webp,image/*;q=0.8', referer: new URL(row.url).origin + '/' } });
-    const type = (res.headers.get('content-type') || '').split(';')[0].trim();
-    if (!res.ok || !type.startsWith('image/') || type === 'image/svg+xml') return null;
-    const len = Number(res.headers.get('content-length') || 0);
-    if (len > config.maxImageBytes) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > config.maxImageBytes) return null;
-    return write(file, buf, type);
-  });
+  const res = await fetchWithTimeout(row.url, { headers: { accept: 'image/avif,image/webp,image/*;q=0.8', referer: new URL(row.url).origin + '/' } });
+  const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+  if (!res.ok || !type.startsWith('image/') || type === 'image/svg+xml') return null;
+  const len = Number(res.headers.get('content-length') || 0);
+  if (len > config.maxImageBytes) return null;
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > config.maxImageBytes) return null;
+  return { buf, type };
 }
 
 /**
- * Return { file, type } for an image at the given quality, resized and
- * re-encoded as WebP on first request. Animated images, and ones that come
- * out bigger than the original, are served as the original.
+ * Resize/re-encode one original into every quality as WebP. Animated images,
+ * and ones that wouldn't get smaller, are kept as the original bytes.
  */
-export async function getImage(h, quality = 'high') {
-  if (!/^[a-f0-9]{24}$/.test(h) || !QUALITIES[quality]) return null;
-  const file = path.join(dir, `${h}.${quality}`);
-  const hit = cached(file);
-  if (hit) return hit;
-
-  const orig = await getOriginal(h);
-  if (!orig) return null;
-  return once(`${h}.${quality}`, async () => {
-    const src = fs.readFileSync(orig.file);
-    const { width, quality: qual } = QUALITIES[quality];
-    let out;
-    try {
-      const img = sharp(src, { failOn: 'none' });
-      const meta = await img.metadata();
-      if ((meta.pages || 1) > 1) return write(file, src, orig.type); // animated
-      out = await img.rotate().resize({ width, withoutEnlargement: true }).webp({ quality: qual, effort: 4 }).toBuffer();
-    } catch (e) {
-      log(`img ${h}: can't convert (${e.message}), serving original`);
-      return write(file, src, orig.type);
+async function makeVariants(h, src, type) {
+  let animated = false;
+  try { animated = ((await sharp(src, { failOn: 'none' }).metadata()).pages || 1) > 1; } catch { animated = true; }
+  for (const [quality, { width, quality: qual }] of Object.entries(QUALITIES)) {
+    const file = variantFile(h, quality);
+    if (cached(file)) continue;
+    let out = null;
+    if (!animated) {
+      try {
+        out = await sharp(src, { failOn: 'none' }).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: qual, effort: 4 }).toBuffer();
+      } catch (e) { log(`img ${h}: can't convert (${e.message}), keeping original`); }
     }
-    return out.length < src.length ? write(file, out, 'image/webp') : write(file, src, orig.type);
+    if (out && out.length < src.length) write(file, out, 'image/webp');
+    else write(file, src, type);
+  }
+}
+
+/** Make sure all qualities exist; the original is then deleted (or never kept). */
+function ensureVariants(h) {
+  if (hasAll(h)) return true;
+  return once(h, async () => {
+    const orig = path.join(dir, h);
+    let src;
+    if (cached(orig)) src = { buf: fs.readFileSync(orig), type: fs.readFileSync(orig + '.type', 'utf8') };
+    else src = await download(h);
+    if (!src) return false;
+    await makeVariants(h, src.buf, src.type);
+    fs.rmSync(orig, { force: true });
+    fs.rmSync(orig + '.type', { force: true });
+    return true;
   });
+}
+
+/** Return { file, type } for an image at the given quality, making them on first request. */
+export async function getImage(h, quality = 'high') {
+  if (!/^[a-f0-9]{24}$/.test(h) || !Object.hasOwn(QUALITIES, quality)) return null;
+  const hit = cached(variantFile(h, quality));
+  if (hit) return hit;
+  if (!(await ensureVariants(h))) return null;
+  return cached(variantFile(h, quality));
+}
+
+/**
+ * One-off clean-up for caches from before originals were deleted: make the
+ * missing qualities of every original still on disk, then delete it.
+ */
+export async function convertOriginals() {
+  const originals = fs.readdirSync(dir).filter((f) => /^[a-f0-9]{24}$/.test(f));
+  if (!originals.length) return;
+  const t0 = Date.now();
+  let freed = 0;
+  for (const h of originals) {
+    try { freed += fs.statSync(path.join(dir, h)).size; await ensureVariants(h); } catch (e) { log(`img ${h}: ${e.message}`); }
+  }
+  log(`images: converted ${originals.length} originals, freed ${(freed / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }
 
 export function pruneImageCache(cutoffMs) {

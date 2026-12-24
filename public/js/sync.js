@@ -17,10 +17,15 @@
   }
 
   /** The URL to download an image or video from: the small version in data saver mode. */
-  const withQuality = (url, settings) => settings.dataSaver ? url + '?q=low' : url;
+  /** 'low', 'medium' or 'high'. Phones that had the old "Data saver" switch on start on low. */
+  const quality = (settings) => settings.quality || (settings.dataSaver ? 'low' : 'high');
+  const withQuality = (url, settings) => quality(settings) === 'high' ? url : `${url}?q=${quality(settings)}`;
 
   /** Expected download size of an article's video/audio with these settings. */
-  const mediaSize = (a, settings) => (settings.dataSaver && a.media.lowBytes) || a.media.bytes || 0;
+  const mediaSize = (a, settings) => {
+    const q = quality(settings);
+    return (q !== 'high' && (a.media.sizes?.[q] || (q === 'low' && a.media.lowBytes))) || a.media.bytes || 0;
+  };
 
   /** "img/<hash>" / "media/<file>" for any form of the URL (relative, absolute, /prefixed). */
   const fileKey = (url) => (/(img|media)\/[\w.]+$/.exec(url) || [url])[0];
@@ -290,7 +295,7 @@
   }
 
   self.OPSync = {
-    run, prune, removeSite, withQuality, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
+    run, prune, removeSite, quality, withQuality, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
     isMediaCached, pendingMedia, downloadMedia,
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };
