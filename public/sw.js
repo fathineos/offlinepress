@@ -4,7 +4,8 @@ importScripts('js/db.js', 'js/sync.js');
 // The app can live under a sub-path (e.g. /news/); everything is relative to it.
 const BASE = new URL('./', self.location).pathname;
 
-const SHELL_CACHE = 'op-shell-v3';
+// Bump with APP_VERSION in js/app.js on every client change.
+const SHELL_CACHE = 'op-shell-v4';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -37,7 +38,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // App shell: answer from cache immediately, refresh it in the background.
-  e.respondWith(staleWhileRevalidate(e.request.mode === 'navigate' ? 'index.html' : e.request, e));
+  e.respondWith(networkFirst(e.request.mode === 'navigate' ? 'index.html' : e.request, e));
 });
 
 async function imageFirst(req) {
@@ -82,15 +83,25 @@ async function mediaFromCache(req) {
   });
 }
 
-async function staleWhileRevalidate(req, event) {
+/**
+ * App shell: network first, so a deploy shows up on the next open, but never
+ * wait more than SHELL_TIMEOUT_MS on a bad connection; then use the cache.
+ */
+const SHELL_TIMEOUT_MS = 3000;
+async function networkFirst(req, event) {
   const cache = await caches.open(SHELL_CACHE);
-  const hit = await cache.match(req);
-  const update = fetch(req).then((res) => {
+  const net = fetch(req).then((res) => {
     if (res.ok) cache.put(req, res.clone());
     return res;
-  }).catch(() => null);
-  if (hit) { event.waitUntil(update); return hit; }
-  return (await update) || new Response('Offline', { status: 503 });
+  });
+  net.catch(() => {});
+  try {
+    const res = await Promise.race([net, new Promise((r) => setTimeout(r, SHELL_TIMEOUT_MS, null))]);
+    if (res) return res;
+  } catch { /* offline */ }
+  const hit = await cache.match(req);
+  if (hit) { event.waitUntil(net.catch(() => {})); return hit; }
+  try { return await net; } catch { return new Response('Offline', { status: 503 }); }
 }
 
 // Chrome on Android, installed app: sync in the background (e.g. overnight on Wi-Fi).

@@ -4,6 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
+const APP_VERSION = '4'; // keep in step with SHELL_CACHE in sw.js
 const AUTO_SYNC_AFTER_MS = 15 * 60e3;
 const WORDS_PER_MIN = 220;
 
@@ -378,6 +379,7 @@ async function renderSites() {
       select('fontScale', 'Text size', [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Extra large']], applyAppearance)),
 
     h('h2', { class: 'section-title' }, 'Storage'),
+    h('p', { class: 'hint' }, `App version ${APP_VERSION}`),
     h('p', { class: 'hint' }, usage),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now'),
@@ -420,7 +422,18 @@ async function registerPeriodicSync() {
 }
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').then(() => { if (settings.sites.length) registerPeriodicSync(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => { reg.update().catch(() => {}); if (settings.sites.length) registerPeriodicSync(); });
+  // A new version took over: reload into it, unless something is playing.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    const playing = [...document.querySelectorAll('video, audio')].some((m) => !m.paused);
+    if (playing) { toast('OfflinePress was updated — it will apply next time you open it'); return; }
+    reloading = true;
+    location.reload();
+  });
 }
 
 /* ---------- boot ---------- */
