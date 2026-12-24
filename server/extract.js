@@ -82,6 +82,24 @@ function dropLinkFarms(root) {
   }
 }
 
+// Short blocks that are site furniture, not article text. Compared without
+// accents and case, so "Διαφήμιση" and "ΔΙΑΦΗΜΙΣΗ" both match.
+const fold = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toUpperCase();
+const BOILERPLATE = [
+  /^(ΔΙΑΦΗΜΙΣΗ|ADVERTISEMENT|ADVERTISING|SPONSORED)$/,
+  /^ΔΙΑΒΑΣΤΕ (ΑΚΟΜΑ|ΕΠΙΣΗΣ|ΠΕΡΙΣΣΟΤΕΡΑ)\b/,
+  /^(ΑΚΟΛΟΥΘ(Η|Ε)ΙΣΤΕ|FOLLOW)\b.*GOOGLE NEWS/,
+];
+
+function dropBoilerplate(root) {
+  for (const el of [...root.querySelectorAll('p, div, span, li, h2, h3, h4, h5, h6, strong')].reverse()) {
+    if (!el.isConnected || textLen(el) > 220) continue;
+    const t = fold(el.textContent);
+    const promo = el.querySelector('a[href*="news.google.com/publications"]');
+    if (promo || BOILERPLATE.some((re) => re.test(t))) el.remove();
+  }
+}
+
 function lastLeaf(root) {
   // Descend through wrappers to the last element, stopping at headings and at
   // elements that end with their own text.
@@ -114,6 +132,7 @@ function rewriteContent(html, baseUrl, title) {
     a.setAttribute('rel', 'noopener noreferrer');
   }
   dropLinkFarms(frag.body);
+  dropBoilerplate(frag.body);
   // The reader shows the title itself; drop headings that repeat it.
   const norm = (t) => t.replace(/\s+/g, ' ').trim().toLowerCase();
   for (const h of frag.querySelectorAll('h1, h2')) {

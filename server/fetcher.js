@@ -21,6 +21,9 @@ function itemImage(item) {
 
 const RETRY_LIMIT = 3;
 
+// Some feeds glue alternate titles together ("Title|||Title").
+const cleanTitle = (t) => (t || '').split('|||')[0].replace(/\s+/g, ' ').trim();
+
 async function fetchSite(site) {
   const started = Date.now();
   const res = await fetchWithTimeout(site.feed, { headers: { accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5' } });
@@ -47,7 +50,7 @@ async function fetchSite(site) {
       }, site);
       if (!art) throw new Error('no readable content');
       const published = Date.parse(it.isoDate || it.pubDate) || Date.now();
-      q.insertArticle.run(hash(it.link), site.id, finalUrl, (it.title || "").trim() || art.title || finalUrl, art.byline,
+      q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
         art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
       added++;
     } catch (e) {
