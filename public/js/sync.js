@@ -128,10 +128,20 @@
         if (r.ok) await OPDB.setMeta('catalog', (await r.json()).sites);
       } catch (e) { /* offline: keep the old catalog */ }
 
+      const kinds = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.kind || 'news']));
       const newArticles = [];
       for (const [i, siteId] of settings.sites.entries()) {
         onProgress({ phase: 'articles', done: i, total: settings.sites.length, site: siteId });
         try {
+          if (kinds[siteId] === 'podcast' || kinds[siteId] === 'video') {
+            // The server holds only a show's last few episodes: take the newest
+            // N every time, so raising "Keep episodes" brings older ones back.
+            const r = await fetch(`api/articles?site=${encodeURIComponent(siteId)}&since=0`, { cache: 'no-store' });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const eps = (await r.json()).articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, settings.keepEpisodes);
+            newArticles.push(...(await OPDB.addArticles(eps)));
+            continue;
+          }
           let cursor = await OPDB.getMeta('cursor:' + siteId, 0);
           // Don't pull more history than we'd keep anyway.
           cursor = Math.max(cursor, Date.now() - settings.keepDays * 86400e3);
@@ -195,10 +205,17 @@
 
   /** Drop articles past the retention window (kept ones stay). Files go in collectGarbage. */
   async function prune(settings) {
-    // A site can ask to keep its items longer (a fortnightly podcast keeps ~30 days).
-    const siteDays = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.keepDays || 0]));
+    const catalog = await OPDB.getMeta('catalog', []);
+    const siteDays = Object.fromEntries(catalog.map((s) => [s.id, s.keepDays || 0]));
     const cutoff = (a) => Date.now() - Math.max(settings.keepDays, siteDays[a.siteId] || 0) * 86400e3;
-    return (await OPDB.deleteWhere((a) => !a.starred && a.fetchedAt < cutoff(a))).length;
+    // Podcasts and videos: each show keeps its newest N episodes, however old.
+    const extra = new Set();
+    const byShow = {};
+    for (const a of await OPDB.listArticles()) if (a.media) (byShow[a.siteId] ||= []).push(a);
+    for (const eps of Object.values(byShow)) {
+      eps.sort((x, y) => y.publishedAt - x.publishedAt).slice(settings.keepEpisodes).forEach((a) => extra.add(a.id));
+    }
+    return (await OPDB.deleteWhere((a) => !a.starred && (a.media ? extra.has(a.id) : a.fetchedAt < cutoff(a)))).length;
   }
 
   /** Drop articles of sites that are no longer turned on (kept ones stay). */

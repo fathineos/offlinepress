@@ -95,6 +95,26 @@ export async function makeMissingLow() {
   }
 }
 
+/**
+ * The feed items to download so the show has its newest N episodes: newest
+ * first, counting ones already stored, skipping ones that keep failing.
+ */
+export function pickEpisodes(site, items, idOf, failKey) {
+  const n = site.maxItems || config.episodesPerShow;
+  const sorted = [...items].sort((a, b) => (itemDate(b) || 0) - (itemDate(a) || 0));
+  const out = [];
+  let have = 0;
+  for (const it of sorted) {
+    if (have >= n) break;
+    if (q.hasArticle.get(idOf(it))) { have++; continue; }
+    const f = q.getFailure.get(failKey(it));
+    if (f && f.attempts >= RETRY_LIMIT) continue;
+    out.push(it);
+    have++;
+  }
+  return out;
+}
+
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** Plain-text YouTube description → safe HTML paragraphs with links. */
@@ -110,16 +130,7 @@ export async function fetchYouTubeSite(site) {
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
   const feed = await parser.parseString(await res.text());
   const kind = site.media === 'audio' ? 'audio' : 'video';
-  const maxAge = (site.keepDays || config.retentionDays) * 86400e3;
-
-  const items = feed.items
-    .filter((it) => it.link && Date.now() - (itemDate(it) || 0) < maxAge)
-    .slice(0, site.maxItems || 3)
-    .filter((it) => {
-      if (q.hasArticle.get(hash(it.link))) return false;
-      const f = q.getFailure.get(it.link);
-      return !f || f.attempts < RETRY_LIMIT;
-    });
+  const items = pickEpisodes(site, feed.items.filter((it) => it.link), (it) => hash(it.link), (it) => it.link);
   if (items.length) await maybeUpdate();
 
   let added = 0;
@@ -155,7 +166,9 @@ export async function fetchYouTubeSite(site) {
       added++;
       log(`  [${site.id}] ${kind} ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${info.title}`);
     } catch (e) {
-      q.putFailure.run(it.link, Date.now());
+      // Age-restricted or members-only videos need a signed-in account: never retry.
+      if (/confirm your age|members-only|Join this channel|Private video/i.test(e.message)) q.markDead.run(it.link, Date.now());
+      else q.putFailure.run(it.link, Date.now());
       for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
       log(`  [${site.id}] skip ${it.link}: ${e.message}`);
     }

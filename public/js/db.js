@@ -40,7 +40,8 @@
     sites: [],          // selected site ids
     autoSync: true,     // sync when the app opens
     wifiOnly: true,     // ...but only on Wi-Fi (where the browser can tell)
-    keepDays: 7,
+    keepDays: 7,        // news articles
+    keepEpisodes: 2,    // podcasts and videos: newest N per show
     downloadMedia: true, // video/audio from YouTube sources
     dataSaver: false,   // smaller, lower-quality images
     fontScale: 1,

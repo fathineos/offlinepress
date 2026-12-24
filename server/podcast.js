@@ -10,14 +10,13 @@ import { JSDOM } from 'jsdom';
 import { config } from './config.js';
 import { q } from './db.js';
 import { proxyImage } from './extract.js';
-import { makeLow, mediaDir } from './youtube.js';
+import { makeLow, mediaDir, pickEpisodes } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
 const DOMPurify = createDOMPurify(new JSDOM('').window);
 const parser = new Parser({ customFields: { item: [['itunes:image', 'itunesImage'], ['itunes:duration', 'itunesDuration']] } });
 
 const MAX_BYTES = 600 * 1048576; // ~10 hours of 128 kbps audio
-const RETRY_LIMIT = 3;
 const EXT = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a', 'audio/aac': 'm4a' };
 const TYPE = { mp3: 'audio/mpeg', m4a: 'audio/mp4' };
 
@@ -61,17 +60,10 @@ export async function fetchPodcastSite(site) {
   const res = await fetchWithTimeout(site.feed);
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
   const feed = await parser.parseString(await res.text());
-  const maxAge = (site.keepDays || config.retentionDays) * 86400e3;
   const cover = feed.itunes?.image || feed.image?.url;
 
-  const items = feed.items
-    .filter((it) => it.enclosure?.url && Date.now() - (itemDate(it) || 0) < maxAge)
-    .slice(0, site.maxItems || 2)
-    .filter((it) => {
-      if (q.hasArticle.get(hash(it.guid || it.enclosure.url))) return false;
-      const f = q.getFailure.get(it.enclosure.url);
-      return !f || f.attempts < RETRY_LIMIT;
-    });
+  const items = pickEpisodes(site, feed.items.filter((it) => it.enclosure?.url),
+    (it) => hash(it.guid || it.enclosure.url), (it) => it.enclosure.url);
 
   let added = 0;
   for (const it of items) { // one at a time: big downloads
