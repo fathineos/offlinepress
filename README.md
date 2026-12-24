@@ -38,12 +38,9 @@ efsyn.gr and other sites directly (CORS blocks it).
   Cache Storage.
 - The service worker serves the app shell and images from the cache, so it all works in
   airplane mode.
-- **Sync timing:** it syncs when the app opens, if the last sync is over 15 minutes old. With
-  *Only on Wi-Fi* on, it skips syncing on mobile data. Only Chrome on Android can tell Wi-Fi
-  from mobile data; other browsers sync whenever they're online.
-  When the app is installed, Chrome on Android also does a **periodic background sync**
-  (at most every 6 hours, as Chrome allows). Articles can then be ready before your commute
-  even if you didn't open the app.
+- **Sync timing:** only when you press a sync button; nothing downloads on its own. With
+  *Only on Wi-Fi* on, videos and podcasts wait for Wi-Fi even then. Only Chrome on Android
+  can tell Wi-Fi from mobile data.
 - Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
   "next unread", text size and dark mode.
 - It asks the browser for persistent storage, so Android won't clear your offline articles
