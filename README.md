@@ -27,7 +27,8 @@ efsyn.gr and other sites directly (CORS blocks it).
   quality 70, about 85% smaller than the original and no visible difference on a phone) and
   **low** (480 px, quality 40, about 96% smaller), used by the app's *Data saver* setting.
   Animated images, and ones that wouldn't get smaller, are served as they are.
-- It deletes articles after `RETENTION_DAYS`.
+- It deletes articles after `RETENTION_DAYS`, or after the site's own `"keepDays"` if it has one.
+  The app keeps a site's articles for at least that long too.
 
 **PWA** (`public/`)
 - On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
@@ -126,6 +127,23 @@ at 15 fps, mono 32 kbps audio; about 35 MB per hour of a talk show instead of ~1
 Downloading from YouTube goes against YouTube's terms of service, and the videos belong to their
 creators. Keep this for personal use, and don't expose the server publicly (for example with
 Tailscale Funnel) while it holds downloaded videos.
+
+## Podcasts
+
+A site with `"type": "podcast"` is a podcast's RSS feed. The server downloads each new
+episode's audio file (mp3 or m4a, from the feed's `<enclosure>`) and makes a data saver
+version (mono 32 kbps AAC, about a quarter of the size). Episode notes become the article text.
+
+```json
+{ "id": "mexrithanatou", "name": "Μέχρι Θανάτου (podcast)", "short": "Μέχρι Θανάτου",
+  "url": "https://www.mexrithanatou.gr", "feed": "https://anchor.fm/s/115152eec/podcast/rss",
+  "lang": "el", "type": "podcast", "maxItems": 2, "keepDays": 30 }
+```
+
+- `maxItems`: the newest N episodes (default 2) published within `keepDays`.
+- `keepDays`: for shows that publish less than weekly, so there's always an episode to play.
+- To find a show's feed, look it up in Apple's directory:
+  `https://itunes.apple.com/search?media=podcast&term=<name>` (the `feedUrl` field).
 
 ## API
 

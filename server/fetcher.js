@@ -6,6 +6,7 @@ import { extractArticle } from './extract.js';
 import { fetchWithTimeout, hash, mapLimit, log } from './util.js';
 import { pruneImageCache } from './images.js';
 import { fetchYouTubeSite, makeMissingLow, pruneMedia } from './youtube.js';
+import { fetchPodcastSite } from './podcast.js';
 
 const parser = new Parser({
   customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
@@ -74,7 +75,8 @@ export function fetchAll() {
     log(`fetch: ${sites.length} sites`);
     for (const site of sites) {
       try {
-        const n = site.type === 'youtube' ? await fetchYouTubeSite(site) : await fetchSite(site);
+        const n = site.type === 'youtube' ? await fetchYouTubeSite(site)
+          : site.type === 'podcast' ? await fetchPodcastSite(site) : await fetchSite(site);
         log(`  [${site.id}] +${n}`);
       } catch (e) {
         q.setStatus.run(site.id, Date.now(), null, e.message, 0);
@@ -82,8 +84,14 @@ export function fetchAll() {
       }
     }
     await makeMissingLow();
-    const cutoff = Date.now() - config.retentionDays * 86400e3;
-    const { changes } = q.pruneArticles.run(cutoff);
+    // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
+    // fortnightly podcast); images and failures follow the longest of them.
+    const day = 86400e3;
+    let changes = 0;
+    for (const site of sites) changes += q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
+    const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
+    const cutoff = Date.now() - longest * day;
+    changes += q.pruneArticles.run(cutoff).changes; // sites no longer in sites.json
     q.pruneFailures.run(cutoff);
     q.pruneImages.run(cutoff);
     pruneImageCache(cutoff);

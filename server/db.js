@@ -71,6 +71,7 @@ export const q = {
   putFailure: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 1, ?)
     ON CONFLICT(url) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at`),
   pruneArticles: db.prepare('DELETE FROM articles WHERE fetched_at < ?'),
+  pruneSite: db.prepare('DELETE FROM articles WHERE site_id = ? AND fetched_at < ?'),
   mediaFiles: db.prepare('SELECT media_url FROM articles WHERE media_url IS NOT NULL'),
   markDead: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 99, ?)
     ON CONFLICT(url) DO UPDATE SET attempts = 99, last_at = excluded.last_at`),

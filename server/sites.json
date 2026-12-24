@@ -12,5 +12,6 @@
   {"id": "arstechnica", "name": "Ars Technica", "url": "https://arstechnica.com", "feed": "https://feeds.arstechnica.com/arstechnica/index", "lang": "en", "contentSelector": ".post-content"},
   {"id": "sportday", "name": "Sportday", "url": "https://www.sportday.gr", "feed": "https://www.sportday.gr/feed", "lang": "el"},
   {"id": "sportime", "name": "Sportime", "url": "https://www.sportime.gr", "feed": "https://www.sportime.gr/feed/", "lang": "el"},
-  {"id": "zaraleaks", "name": "Zaraleaks TV (YouTube)", "short": "Zaraleaks", "url": "https://www.youtube.com/@zaraleaksTV", "feed": "https://www.youtube.com/feeds/videos.xml?channel_id=UC4Ka-Tb6QVAm4K56pHXWtBg", "lang": "el", "type": "youtube", "media": "video", "maxItems": 3}
+  {"id": "zaraleaks", "name": "Zaraleaks TV (YouTube)", "short": "Zaraleaks", "url": "https://www.youtube.com/@zaraleaksTV", "feed": "https://www.youtube.com/feeds/videos.xml?channel_id=UC4Ka-Tb6QVAm4K56pHXWtBg", "lang": "el", "type": "youtube", "media": "video", "maxItems": 3},
+  {"id": "mexrithanatou", "name": "Μέχρι Θανάτου (podcast)", "short": "Μέχρι Θανάτου", "url": "https://www.mexrithanatou.gr", "feed": "https://anchor.fm/s/115152eec/podcast/rss", "lang": "el", "type": "podcast", "maxItems": 2, "keepDays": 30}
 ]

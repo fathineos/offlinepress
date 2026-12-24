@@ -35,7 +35,7 @@ function apiSites(req, res) {
   const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
   const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
   const sites = loadSites().map((s) => ({
-    id: s.id, name: s.name, short: s.short || null, url: s.url, lang: s.lang,
+    id: s.id, name: s.name, short: s.short || null, url: s.url, lang: s.lang, keepDays: s.keepDays || null,
     articles: counts[s.id]?.n || 0,
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,
@@ -82,7 +82,7 @@ function serveMedia(req, res, name, quality) {
   const file = path.join(mediaDir, low ? lowName(name) : name);
   let st;
   try { st = fs.statSync(file); } catch { return send(req, res, 404, { error: 'not found' }, CORS); }
-  const type = name.endsWith('.mp4') ? 'video/mp4' : 'audio/mp4';
+  const type = file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4';
   const fallback = quality === 'low' && !low; // may change once the low version exists: don't cache it
   const headers = { ...CORS, 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': fallback ? 'no-cache' : 'public, max-age=31536000, immutable' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -147,7 +147,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/sites') return apiSites(req, res);
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
-    const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a))$/);
+    const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
     if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
