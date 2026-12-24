@@ -4,7 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '10'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '11'; // keep in step with SHELL_CACHE in sw.js
 const AUTO_SYNC_AFTER_MS = 15 * 60e3;
 const WORDS_PER_MIN = 220;
 
@@ -378,10 +378,16 @@ async function renderSites() {
   const all = await OPDB.listArticles();
   const localCount = (id) => all.filter((a) => a.siteId === id).length;
 
+  // "Synced 2 of 5 episodes": on this device / on the server (articles for news sites).
+  const counts = (s) => {
+    const server = s.articles ?? 0;
+    const unit = (s.kind || 'news') === 'news' ? (server === 1 ? 'article' : 'articles') : (server === 1 ? 'episode' : 'episodes');
+    return `Synced ${localCount(s.id)} of ${server} ${unit}`;
+  };
   const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
     const sub = s.lastError ? h('small', { class: 'err' }, 'Server could not fetch this site recently')
-      : h('small', {}, `${new URL(s.url).hostname.replace(/^www\./, '')} · ${localCount(s.id)} on this device`);
+      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('br'), counts(s));
     return h('label', { class: 'row' },
       h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), sub),
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
