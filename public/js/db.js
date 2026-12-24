@@ -42,7 +42,7 @@
     keepDays: 7,        // news articles
     keepEpisodes: 2,    // podcasts and videos: newest N per show
     downloadMedia: true, // video/audio from YouTube sources
-    dataSaver: false,   // smaller, lower-quality images
+    // quality: 'low' | 'medium' | 'high' (unset: 'high', or 'low' if the old dataSaver was on; see OPSync.quality)
     fontScale: 1,
     theme: 'auto',
   };

@@ -5,7 +5,7 @@ import { q } from './db.js';
 import { extractArticle } from './extract.js';
 import { fetchWithTimeout, hash, mapLimit, log, itemDate } from './util.js';
 import { pruneImageCache } from './images.js';
-import { fetchYouTubeSite, makeMissingLow, pruneMedia } from './youtube.js';
+import { fetchYouTubeSite, makeMissingVariants, pruneMedia } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
 
 const parser = new Parser({
@@ -83,7 +83,7 @@ export function fetchAll() {
         log(`  [${site.id}] FAILED: ${e.message}`);
       }
     }
-    await makeMissingLow();
+    await makeMissingVariants();
     // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
     // fortnightly podcast); images and failures follow the longest of them.
     const day = 86400e3;

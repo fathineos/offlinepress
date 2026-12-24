@@ -5,8 +5,8 @@ import zlib from 'node:zlib';
 import { config } from './config.js';
 import { q } from './db.js';
 import { fetchAll, loadSites } from './fetcher.js';
-import { getImage } from './images.js';
-import { lowName, mediaDir } from './youtube.js';
+import { convertOriginals, getImage } from './images.js';
+import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { log } from './util.js';
 
 const TYPES = {
@@ -61,7 +61,7 @@ function apiArticles(req, res, url) {
     id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
     content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
     publishedAt: r.published_at, fetchedAt: r.fetched_at,
-    media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, lowBytes: lowBytes(r.media_url), duration: r.duration } : null,
+    media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
   }));
   send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
 }
@@ -74,20 +74,25 @@ async function apiFetch(req, res) {
   send(req, res, 202, { started: true }, CORS);
 }
 
-/** Size of a video's data saver version, or null while it isn't made yet. */
-function lowBytes(mediaUrl) {
-  try { return fs.statSync(path.join(mediaDir, lowName(mediaUrl))).size; } catch { return null; }
+/** Sizes of an episode's smaller versions: { low, medium }, null while one isn't made yet. */
+function variantSizes(mediaUrl) {
+  const out = {};
+  for (const v of Object.keys(MEDIA_VARIANTS)) {
+    try { out[v] = fs.statSync(path.join(mediaDir, variantName(mediaUrl, v))).size; } catch { out[v] = null; }
+  }
+  return out;
 }
 
 /** Video/audio files, with Range support so players can seek. */
 function serveMedia(req, res, name, quality) {
-  // ?q=low: the data saver version, or the full one while that isn't made yet.
-  const low = quality === 'low' && fs.existsSync(path.join(mediaDir, lowName(name)));
-  const file = path.join(mediaDir, low ? lowName(name) : name);
+  // ?q=low / ?q=medium: that version, or the full one while it isn't made yet.
+  const wanted = Object.hasOwn(MEDIA_VARIANTS, quality ?? '') ? quality : null;
+  const low = wanted && fs.existsSync(path.join(mediaDir, variantName(name, wanted)));
+  const file = path.join(mediaDir, low ? variantName(name, wanted) : name);
   let st;
   try { st = fs.statSync(file); } catch { return send(req, res, 404, { error: 'not found' }, CORS); }
   const type = file.endsWith('.mp4') ? 'video/mp4' : file.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4';
-  const fallback = quality === 'low' && !low; // may change once the low version exists: don't cache it
+  const fallback = wanted && !low; // may change once that version exists: don't cache it
   const headers = { ...CORS, 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': fallback ? 'no-cache' : 'public, max-age=31536000, immutable' };
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   let start = 0, end = st.size - 1, status = 200;
@@ -103,13 +108,13 @@ function serveMedia(req, res, name, quality) {
   }
   headers['content-length'] = end - start + 1;
   res.writeHead(status, headers);
-  log(`media ${name}${low ? ' (low)' : ''} ${status} ${req.headers.range || 'full'} (${Math.round((end - start + 1) / 1048576)} MB) ${(req.headers['user-agent'] || '').match(/Android [\d.]+|iPhone|Windows|Linux x86_64/)?.[0] || ''}`);
+  log(`media ${name}${low ? ` (${wanted})` : ''} ${status} ${req.headers.range || 'full'} (${Math.round((end - start + 1) / 1048576)} MB) ${(req.headers['user-agent'] || '').match(/Android [\d.]+|iPhone|Windows|Linux x86_64/)?.[0] || ''}`);
   if (req.method === 'HEAD') return res.end();
   fs.createReadStream(file, { start, end }).pipe(res);
 }
 
 async function serveImage(req, res, h, quality) {
-  const img = await getImage(h, quality === 'low' ? 'low' : 'high');
+  const img = await getImage(h, quality === 'low' || quality === 'medium' ? quality : 'high');
   if (!img) return send(req, res, 404, { error: 'not found' }, CORS);
   const buf = fs.readFileSync(img.file);
   send(req, res, 200, buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
@@ -164,6 +169,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
+  convertOriginals().catch((e) => log('image conversion error', e)); // older caches only
   if (config.fetchIntervalMin > 0) {
     fetchAll().catch((e) => log('fetch error', e));
     setInterval(() => fetchAll().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);

@@ -5,7 +5,7 @@ importScripts('js/db.js', 'js/sync.js');
 const BASE = new URL('./', self.location).pathname;
 
 // Bump with APP_VERSION in js/app.js on every client change.
-const SHELL_CACHE = 'op-shell-v15';
+const SHELL_CACHE = 'op-shell-v16';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -67,7 +67,7 @@ async function mediaFromCache(req) {
   if (!hit) {
     // Not downloaded: stream it, in the small version in data saver mode.
     const settings = await OPDB.getSettings();
-    if (!settings.dataSaver) return fetch(req);
+    if (OPSync.quality(settings) === 'high') return fetch(req);
     return fetch(OPSync.withQuality(req.url, settings), { headers: req.headers });
   }
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');

@@ -26,12 +26,14 @@ const FORMATS = {
   video: 'bv[height<=360][vcodec^=avc1][protocol=https]+ba[ext=m4a][abr<=70]/bv[height<=360][vcodec^=avc1][protocol=https]+ba[ext=m4a]/18',
   audio: 'ba[ext=m4a][abr<=70]/ba[ext=m4a]',
 };
-// Data saver versions, re-encoded here from the download: 240p at 15 fps and
-// mono 32 kbps audio, about 35 MB/hour for a talk show instead of ~100.
-const LOW = {
-  video: ['-vf', 'scale=-2:240,fps=15', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-profile:v', 'main',
-    '-c:a', 'aac', '-b:a', '32k', '-ac', '1', '-movflags', '+faststart'],
-  audio: ['-vn', '-c:a', 'aac', '-b:a', '32k', '-ac', '1', '-movflags', '+faststart'],
+// Smaller versions for the app's "Download quality" setting, re-encoded here
+// from the download (which is "high"). For a talk show, per hour: video
+// ~100 MB high, ~70 medium, ~35 low; podcasts ~30 MB medium, ~12 low.
+const x264 = (height, fps, crf) => ['-vf', `scale=-2:${height},fps=${fps}`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(crf), '-profile:v', 'main'];
+const aac = (kbps, channels) => ['-c:a', 'aac', '-b:a', `${kbps}k`, '-ac', String(channels), '-movflags', '+faststart'];
+export const MEDIA_VARIANTS = {
+  medium: { video: [...x264(360, 20, 32), ...aac(48, 1)], audio: ['-vn', ...aac(64, 2)] },
+  low: { video: [...x264(240, 15, 32), ...aac(32, 1)], audio: ['-vn', ...aac(32, 1)] },
 };
 const MIN_SECONDS = 90; // skip Shorts
 const RETRY_LIMIT = 3;
@@ -63,35 +65,39 @@ async function maybeUpdate() {
   catch (e) { log('yt-dlp update failed: ' + e.message); }
 }
 
-/** "media/<id>.mp4" → "<id>.low.mp4" (audio: "<id>.low.m4a"): the data saver version's file name. */
-export const lowName = (name) => path.basename(name).replace(/\.(mp4|m4a|mp3)$/, (_, ext) => ext === 'mp4' ? '.low.mp4' : '.low.m4a');
+/** ("media/<id>.mp4", "low") → "<id>.low.mp4" (audio: "<id>.low.m4a"): a smaller version's file name. */
+export const variantName = (name, quality) => path.basename(name)
+  .replace(/\.(mp4|m4a|mp3)$/, (_, ext) => `.${quality}.${ext === 'mp4' ? 'mp4' : 'm4a'}`);
 
-/** Make the data saver version of a downloaded file; returns its size. */
-export async function makeLow(file) {
-  const out = path.join(mediaDir, lowName(file));
+/** Make the smaller versions of a downloaded file (each skipped if it exists). */
+export async function makeVariants(file) {
+  for (const quality of Object.keys(MEDIA_VARIANTS)) await makeVariant(file, quality);
+}
+
+async function makeVariant(file, quality) {
+  const out = path.join(mediaDir, variantName(file, quality));
   if (fs.existsSync(out)) return fs.statSync(out).size;
   const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
   const t0 = Date.now();
   try {
     await run('nice', ['-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', file, '-threads', '4',
-      ...LOW[file.endsWith('.mp4') ? 'video' : 'audio'], tmp], 60 * 60e3);
+      ...MEDIA_VARIANTS[quality][file.endsWith('.mp4') ? 'video' : 'audio'], tmp], 60 * 60e3);
     fs.renameSync(tmp, out);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;
   }
   const bytes = fs.statSync(out).size;
-  log(`  data saver version ${(bytes / 1048576).toFixed(0)} MB (from ${(fs.statSync(file).size / 1048576).toFixed(0)}) in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  log(`  ${quality} version ${(bytes / 1048576).toFixed(0)} MB (from ${(fs.statSync(file).size / 1048576).toFixed(0)}) in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
   return bytes;
 }
 
-/** Data saver versions for stored videos that don't have one yet (older downloads). */
-export async function makeMissingLow() {
+/** Smaller versions for stored episodes that are missing one (older downloads, failures). */
+export async function makeMissingVariants() {
   for (const { media_url } of q.mediaFiles.all()) {
     const file = path.join(mediaDir, path.basename(media_url));
-    if (fs.existsSync(file) && !fs.existsSync(path.join(mediaDir, lowName(file)))) {
-      try { await makeLow(file); } catch (e) { log(`data saver version of ${media_url} failed: ${e.message}`); }
-    }
+    if (!fs.existsSync(file)) continue;
+    try { await makeVariants(file); } catch (e) { log(`smaller versions of ${media_url} failed: ${e.message}`); }
   }
 }
 
@@ -151,9 +157,9 @@ export async function fetchYouTubeSite(site) {
         '-o', path.join(mediaDir, `${id}.%(ext)s`), it.link], 45 * 60e3);
       if (!fs.existsSync(file)) throw new Error('download produced no ' + ext);
       const bytes = fs.statSync(file).size;
-      // Before the article is published, so phones in data saver mode find it ready.
-      // If it fails the full version still goes out; makeMissingLow retries later.
-      try { await makeLow(file); } catch (e) { log(`  [${site.id}] data saver version failed: ${e.message}`); }
+      // Before the article is published, so phones on low/medium quality find them ready.
+      // If it fails the full version still goes out; makeMissingVariants retries later.
+      try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
 
       const thumb = info.thumbnails?.filter((t) => t.url && /\.(jpg|webp)/.test(t.url) && (t.width || 0) <= 1280).sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url
         || it.mediaGroup?.['media:thumbnail']?.[0]?.$?.url;
@@ -178,7 +184,8 @@ export async function fetchYouTubeSite(site) {
 
 /** Delete media files no stored article points to (pruned rows, partial downloads). */
 export function pruneMedia() {
-  const keep = new Set(q.mediaFiles.all().flatMap((r) => [path.basename(r.media_url), lowName(r.media_url)]));
+  const keep = new Set(q.mediaFiles.all().flatMap((r) => [path.basename(r.media_url),
+    ...Object.keys(MEDIA_VARIANTS).map((v) => variantName(r.media_url, v))]));
   let n = 0;
   for (const f of fs.readdirSync(mediaDir)) {
     if (!keep.has(f)) { fs.rmSync(path.join(mediaDir, f), { force: true, recursive: true }); n++; }
