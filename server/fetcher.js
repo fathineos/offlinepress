@@ -3,7 +3,7 @@ import Parser from 'rss-parser';
 import { config } from './config.js';
 import { q } from './db.js';
 import { extractArticle } from './extract.js';
-import { fetchWithTimeout, hash, mapLimit, log } from './util.js';
+import { fetchWithTimeout, hash, mapLimit, log, itemDate } from './util.js';
 import { pruneImageCache } from './images.js';
 import { fetchYouTubeSite, makeMissingLow, pruneMedia } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
@@ -51,7 +51,7 @@ async function fetchSite(site) {
         title: it.title, creator: it.creator, contentSnippet: it.contentSnippet, image: itemImage(it),
       }, site);
       if (!art) throw new Error('no readable content');
-      const published = Date.parse(it.isoDate || it.pubDate) || Date.now();
+      const published = itemDate(it) || Date.now();
       q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
         art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
       added++;

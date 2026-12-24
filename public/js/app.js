@@ -4,7 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '8'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '9'; // keep in step with SHELL_CACHE in sw.js
 const AUTO_SYNC_AFTER_MS = 15 * 60e3;
 const WORDS_PER_MIN = 220;
 
@@ -181,10 +181,16 @@ window.addEventListener('hashchange', render);
 
 const getFilter = () => sessionStorage.getItem('filter') || 'all';
 
+const KINDS = [['news', 'News'], ['podcast', 'Podcasts'], ['video', 'Video']];
+/** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
+const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
+const articleKind = (a) => a.media ? (a.media.type.startsWith('video') ? 'video' : 'podcast') : siteKind(a.siteId);
+
 function applyFilter(list, f) {
   if (f === 'unread') return list.filter((a) => !a.read);
   if (f === 'saved') return list.filter((a) => a.starred);
   if (f === 'all') return list;
+  if (f.startsWith('kind:')) return list.filter((a) => articleKind(a) === f.slice(5));
   return list.filter((a) => a.siteId === f);
 }
 
@@ -201,7 +207,9 @@ async function renderHome(restoreScroll) {
   }
 
   const unread = all.filter((a) => !a.read).length;
-  const sitesWithArticles = [...new Set(all.map((a) => a.siteId))];
+  const kindOrder = (id) => KINDS.findIndex(([k]) => k === siteKind(id));
+  const sitesWithArticles = [...new Set(all.map((a) => a.siteId))].sort((x, y) => kindOrder(x) - kindOrder(y));
+  const kindsPresent = KINDS.filter(([k]) => all.some((a) => articleKind(a) === k));
   const chip = (id, label, count) => h('button', {
     class: 'chip', type: 'button', 'aria-pressed': String(filter === id),
     onclick: () => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); },
@@ -211,6 +219,7 @@ async function renderHome(restoreScroll) {
     chip('all', 'All', all.length),
     chip('unread', 'Unread', unread),
     all.some((a) => a.starred) ? chip('saved', '★ Saved') : null,
+    kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, all.filter((a) => articleKind(a) === k && !a.read).length || null)) : null,
     sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), all.filter((a) => a.siteId === id && !a.read).length || null)));
 
   const shown = applyFilter(all, filter);
@@ -369,14 +378,27 @@ async function renderSites() {
   const all = await OPDB.listArticles();
   const localCount = (id) => all.filter((a) => a.siteId === id).length;
 
-  const siteRows = catalog.length ? catalog.map((s) => {
+  const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
     const sub = s.lastError ? h('small', { class: 'err' }, 'Server could not fetch this site recently')
       : h('small', {}, `${new URL(s.url).hostname.replace(/^www\./, '')} · ${localCount(s.id)} on this device`);
     return h('label', { class: 'row' },
       h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), sub),
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
-  }) : [h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? 'Could not load the site list.' : 'Connect once to load the list of sites.'))];
+  };
+  const SECTIONS = {
+    news: ['News', 'Articles from the sites you turn on are downloaded to this device with their images.'],
+    podcast: ['Podcasts', 'The latest episodes are downloaded so you can listen offline.'],
+    video: ['Video', 'The latest videos from these YouTube channels are downloaded so you can watch offline.'],
+  };
+  const siteSections = catalog.length
+    ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k)]).filter(([, list]) => list.length).flatMap(([k, list]) => [
+      h('h2', { class: 'section-title' }, SECTIONS[k][0]),
+      h('p', { class: 'hint' }, SECTIONS[k][1]),
+      h('div', { class: 'panel' }, list.map(siteRow)),
+    ])
+    : [h('h2', { class: 'section-title' }, 'Sites'),
+      h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? 'Could not load the site list.' : 'Connect once to load the list of sites.')))];
 
   const toggle = (key, label, hint) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
@@ -400,9 +422,7 @@ async function renderSites() {
       h('strong', {}, 'Limited offline mode. '),
       'This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline. ',
       'Article text is still saved. Open it over HTTPS for full offline reading.'),
-    h('h2', { class: 'section-title' }, 'Sites'),
-    h('p', { class: 'hint' }, 'Articles from the sites you turn on are downloaded to this device with their images.'),
-    h('div', { class: 'panel' }, siteRows),
+    ...siteSections,
 
     h('h2', { class: 'section-title' }, 'Syncing'),
     h('div', { class: 'panel' },

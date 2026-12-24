@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom';
 import { config } from './config.js';
 import { q } from './db.js';
 import { proxyImage } from './extract.js';
-import { fetchWithTimeout, hash, log } from './util.js';
+import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
 export const mediaDir = path.join(config.dataDir, 'media');
 fs.mkdirSync(mediaDir, { recursive: true });
@@ -113,7 +113,7 @@ export async function fetchYouTubeSite(site) {
   const maxAge = (site.keepDays || config.retentionDays) * 86400e3;
 
   const items = feed.items
-    .filter((it) => it.link && Date.now() - (Date.parse(it.isoDate || it.pubDate) || 0) < maxAge)
+    .filter((it) => it.link && Date.now() - (itemDate(it) || 0) < maxAge)
     .slice(0, site.maxItems || 3)
     .filter((it) => {
       if (q.hasArticle.get(hash(it.link))) return false;
@@ -150,7 +150,7 @@ export async function fetchYouTubeSite(site) {
       q.insertMediaArticle.run(id, site.id, it.link, info.title || it.title, info.channel || site.name,
         description.replace(/\s+/g, ' ').trim().slice(0, 300) || null, descriptionHtml(description),
         proxyImage(thumb), site.lang || null, description.split(/\s+/).filter(Boolean).length,
-        (info.timestamp ? info.timestamp * 1000 : Date.parse(it.isoDate)) || Date.now(), Date.now(),
+        (info.timestamp ? info.timestamp * 1000 : itemDate(it)) || Date.now(), Date.now(),
         `media/${id}.${ext}`, kind === 'video' ? 'video/mp4' : 'audio/mp4', bytes, Math.round(info.duration || 0));
       added++;
       log(`  [${site.id}] ${kind} ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${info.title}`);

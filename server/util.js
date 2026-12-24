@@ -37,3 +37,15 @@ export async function mapLimit(items, n, fn) {
 }
 
 export const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+// Zone names JavaScript's Date can't read; feeds (Greek ones especially) use them.
+const ZONES = { EET: '+0200', EEST: '+0300', CET: '+0100', CEST: '+0200', WET: '+0000', WEST: '+0100', BST: '+0100', IST: '+0530' };
+
+/** A feed item's date in ms, or NaN. Understands "… 15:30:00 EET". */
+export function itemDate(it) {
+  const s = it.isoDate || it.pubDate;
+  if (!s) return NaN;
+  const t = Date.parse(s);
+  if (!Number.isNaN(t)) return t;
+  return Date.parse(String(s).replace(/\b([A-Z]{3,4})\s*$/, (m, z) => ZONES[z] || m));
+}
