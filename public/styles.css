@@ -154,3 +154,7 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 
 .player { width: 100%; border-radius: 12px; background: #000; margin-bottom: 16px; display: block; }
 audio.player { background: transparent; }
+
+.offline-status { font-size: .875rem; color: var(--muted); margin: -4px 0 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.offline-status.ok { color: var(--ok); }
+.offline-status .btn[disabled] { opacity: .7; cursor: default; }

@@ -46,7 +46,47 @@
     }));
     const headers = new Headers();
     for (const h of ['content-type', 'content-length']) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
-    await cache.put(url, new Response(counted, { status: 200, headers }));
+    const expected = Number(r.headers.get('content-length') || 0);
+    try {
+      await cache.put(url, new Response(counted, { status: 200, headers }));
+    } catch (e) {
+      throw new Error(e.name === 'QuotaExceededError' ? 'not enough storage on this device' : e.message || String(e));
+    }
+    // A connection that drops mid-way can end the stream "cleanly": don't keep half a video.
+    if (expected && got !== expected) {
+      await cache.delete(url);
+      throw new Error(`download incomplete (${Math.round(got / 1048576)} of ${Math.round(expected / 1048576)} MB)`);
+    }
+  }
+
+  /** Is this article's video/audio stored on the device? */
+  async function isMediaCached(a) {
+    if (!a.media || !hasCache) return false;
+    return !!(await (await caches.open(MEDIA_CACHE)).match(a.media.url));
+  }
+
+  /** Articles of turned-on sites whose video/audio isn't stored yet, newest first. */
+  async function pendingMedia(settings) {
+    if (!hasCache) return [];
+    const cache = await caches.open(MEDIA_CACHE);
+    const out = [];
+    for (const a of await OPDB.listArticles()) {
+      if (a.media && settings.sites.includes(a.siteId) && !(await cache.match(a.media.url))) out.push(a);
+    }
+    return out;
+  }
+
+  const downloading = new Map(); // article id -> promise, so the reader and sync don't fetch twice
+
+  /** Download one article's video/audio into the cache. */
+  function downloadMedia(a, onBytes = () => {}) {
+    if (downloading.has(a.id)) return downloading.get(a.id);
+    const p = (async () => {
+      navigator.storage?.persist?.();
+      await cacheWithProgress(await caches.open(MEDIA_CACHE), a.media.url, onBytes);
+    })().finally(() => downloading.delete(a.id));
+    downloading.set(a.id, p);
+    return p;
   }
 
   let running = null;
@@ -104,12 +144,8 @@
 
       // Video/audio: any stored article whose file isn't cached yet (new ones,
       // and ones skipped earlier on mobile data). One at a time, newest first.
-      const media = await open(MEDIA_CACHE);
-      if (media && settings.downloadMedia) {
-        const pending = [];
-        for (const a of await OPDB.listArticles()) {
-          if (a.media && settings.sites.includes(a.siteId) && !(await media.match(a.media.url))) pending.push(a);
-        }
+      if (hasCache && settings.downloadMedia) {
+        const pending = await pendingMedia(settings);
         if (settings.wifiOnly && connection() === 'cellular') {
           result.mediaSkipped = pending.length;
         } else {
@@ -117,11 +153,12 @@
             const total = a.media.bytes || 0;
             onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title });
             try {
-              await cacheWithProgress(media, a.media.url, (bytes) =>
+              await downloadMedia(a, (bytes) =>
                 onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: total, title: a.title }));
               result.media++;
             } catch (e) {
               result.errors.push(`media ${a.id}: ${e.message}`);
+              result.mediaErrors = [...(result.mediaErrors || []), e.message];
             }
           }
         }
@@ -181,6 +218,7 @@
 
   self.OPSync = {
     run, prune, removeSite, collectGarbage, clearFiles, connection, imagesOf,
+    isMediaCached, pendingMedia, downloadMedia,
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; },
   };
 })();

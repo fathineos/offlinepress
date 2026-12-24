@@ -91,6 +91,7 @@ function serveMedia(req, res, name) {
   }
   headers['content-length'] = end - start + 1;
   res.writeHead(status, headers);
+  log(`media ${name} ${status} ${req.headers.range || 'full'} (${Math.round((end - start + 1) / 1048576)} MB) ${(req.headers['user-agent'] || '').match(/Android [\d.]+|iPhone|Windows|Linux x86_64/)?.[0] || ''}`);
   if (req.method === 'HEAD') return res.end();
   fs.createReadStream(file, { start, end }).pipe(res);
 }

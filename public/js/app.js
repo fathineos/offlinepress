@@ -4,7 +4,7 @@ const $view = document.getElementById('view');
 const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 
-const APP_VERSION = '4'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '5'; // keep in step with SHELL_CACHE in sw.js
 const AUTO_SYNC_AFTER_MS = 15 * 60e3;
 const WORDS_PER_MIN = 220;
 
@@ -130,6 +130,7 @@ async function sync({ manual = false } = {}) {
     if (manual || bits.length) toast(bits.length ? `${bits.join(' and ')} saved for offline` : 'Already up to date');
     if (r.mediaSkipped) setTimeout(() => toast(`${r.mediaSkipped} video${r.mediaSkipped === 1 ? '' : 's'} will download on Wi-Fi`), 3200);
     if (r.errors.length) console.warn('sync errors', r.errors);
+    if (r.mediaErrors?.length) setTimeout(() => toast('Video download failed: ' + r.mediaErrors[0], 6000), 3200);
   } catch (e) {
     toast('Sync failed: ' + e.message);
   } finally {
@@ -144,7 +145,9 @@ async function maybeAutoSync() {
   const conn = OPSync.connection();
   if (conn === 'offline' || (settings.wifiOnly && conn === 'cellular')) return;
   const last = await OPDB.getMeta('lastSync', null);
-  if (!last || Date.now() - last.at > AUTO_SYNC_AFTER_MS) sync();
+  // Also sync right away when videos are still waiting to be downloaded.
+  const waiting = settings.downloadMedia && (await OPSync.pendingMedia(settings)).length;
+  if (!last || Date.now() - last.at > AUTO_SYNC_AFTER_MS || waiting) sync();
 }
 
 $syncBtn.addEventListener('click', () => sync({ manual: true }));
@@ -280,12 +283,46 @@ async function renderArticle(id) {
     h('div', { class: 'byline' }, [a.byline, new Date(a.publishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }), a.media ? lengthLabel(a) : `${readMins(a)} min read`].filter(Boolean).join(' · ')),
     showLead ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
     player,
+    a.media ? offlineStatus(a) : null,
     content,
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
       next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, 'Next unread →') : h('a', { class: 'btn secondary', href: '#/' }, 'Back to list'))));
   hideBroken($view);
   scrollTo(0, 0);
+}
+
+/** "Saved for offline" line under the player, or a Download button. */
+function offlineStatus(a) {
+  const box = h('div', { class: 'offline-status' });
+  const size = mb(a.media.bytes);
+  const show = async () => {
+    if (!OPSync.hasCache) {
+      box.replaceChildren('Videos can only be saved for offline when the app is opened over HTTPS.');
+      return;
+    }
+    if (await OPSync.isMediaCached(a)) {
+      box.className = 'offline-status ok';
+      box.replaceChildren(`✓ Saved on this device (${size}) — plays without internet`);
+      return;
+    }
+    box.className = 'offline-status';
+    const btn = h('button', { class: 'btn', type: 'button' }, `Download for offline (${size})`);
+    btn.addEventListener('click', async () => {
+      if (!navigator.onLine) { toast('Connect to the internet to download'); return; }
+      btn.disabled = true;
+      try {
+        await OPSync.downloadMedia(a, (bytes) => { btn.textContent = `Downloading… ${mb(bytes)} of ${size}`; });
+        toast('Saved — this video now plays offline');
+      } catch (e) {
+        toast('Download failed: ' + e.message, 6000);
+      }
+      show();
+    });
+    box.replaceChildren(h('span', {}, 'Not saved on this device yet — needs internet to play. '), btn);
+  };
+  show();
+  return box;
 }
 
 /** Video/audio element that resumes where you stopped. */
