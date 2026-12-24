@@ -4,7 +4,7 @@ importScripts('js/db.js', 'js/sync.js');
 // The app can live under a sub-path (e.g. /news/); everything is relative to it.
 const BASE = new URL('./', self.location).pathname;
 
-const SHELL_CACHE = 'op-shell-v2';
+const SHELL_CACHE = 'op-shell-v3';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -28,6 +28,10 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith(BASE + 'api/')) return; // always network
 
+  if (url.pathname.startsWith(BASE + 'media/')) {
+    e.respondWith(mediaFromCache(e.request));
+    return;
+  }
   if (url.pathname.startsWith(BASE + 'img/')) {
     e.respondWith(imageFirst(e.request));
     return;
@@ -47,6 +51,35 @@ async function imageFirst(req) {
   } catch {
     return new Response('', { status: 504 });
   }
+}
+
+/**
+ * Video/audio: serve downloaded files from the cache, answering the Range
+ * requests players make (seeking) by slicing the cached file. Not-yet-downloaded
+ * files stream from the network untouched.
+ */
+async function mediaFromCache(req) {
+  const cache = await caches.open(OPSync.MEDIA_CACHE);
+  const hit = await cache.match(req.url);
+  if (!hit) return fetch(req);
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (!range) return hit;
+  const blob = await hit.blob();
+  const size = blob.size;
+  let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2] || 0));
+  let end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start >= size || start > end) {
+    return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } });
+  }
+  return new Response(blob.slice(start, end + 1), {
+    status: 206,
+    headers: {
+      'content-type': hit.headers.get('content-type') || blob.type || 'video/mp4',
+      'content-range': `bytes ${start}-${end}/${size}`,
+      'content-length': String(end - start + 1),
+      'accept-ranges': 'bytes',
+    },
+  });
 }
 
 async function staleWhileRevalidate(req, event) {

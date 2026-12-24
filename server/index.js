@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { q } from './db.js';
 import { fetchAll, loadSites } from './fetcher.js';
 import { getImage } from './images.js';
+import { mediaDir } from './youtube.js';
 import { log } from './util.js';
 
 const TYPES = {
@@ -56,6 +57,7 @@ function apiArticles(req, res, url) {
     id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
     content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
     publishedAt: r.published_at, fetchedAt: r.fetched_at,
+    media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, duration: r.duration } : null,
   }));
   send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
 }
@@ -66,6 +68,31 @@ async function apiFetch(req, res) {
   }
   fetchAll().catch((e) => log('fetch error', e));
   send(req, res, 202, { started: true }, CORS);
+}
+
+/** Video/audio files, with Range support so players can seek. */
+function serveMedia(req, res, name) {
+  const file = path.join(mediaDir, name);
+  let st;
+  try { st = fs.statSync(file); } catch { return send(req, res, 404, { error: 'not found' }, CORS); }
+  const type = name.endsWith('.mp4') ? 'video/mp4' : 'audio/mp4';
+  const headers = { ...CORS, 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let start = 0, end = st.size - 1, status = 200;
+  if (m && (m[1] || m[2])) {
+    start = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2]));
+    end = m[1] && m[2] ? Math.min(Number(m[2]), st.size - 1) : st.size - 1;
+    if (start > end || start >= st.size) {
+      res.writeHead(416, { ...headers, 'content-range': `bytes */${st.size}` });
+      return res.end();
+    }
+    status = 206;
+    headers['content-range'] = `bytes ${start}-${end}/${st.size}`;
+  }
+  headers['content-length'] = end - start + 1;
+  res.writeHead(status, headers);
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file, { start, end }).pipe(res);
 }
 
 async function serveImage(req, res, h) {
@@ -111,6 +138,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/sites') return apiSites(req, res);
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
+    const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a))$/);
+    if (mm) return serveMedia(req, res, mm[1]);
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1]);
     return serveStatic(req, res, url.pathname, prefix);

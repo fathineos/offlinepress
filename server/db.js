@@ -42,6 +42,12 @@ db.exec(`
   );
 `);
 
+// Columns added after the first release (media for video/audio sources).
+const have = new Set(db.prepare('PRAGMA table_info(articles)').all().map((c) => c.name));
+for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['media_bytes', 'INTEGER'], ['duration', 'INTEGER']]) {
+  if (!have.has(col)) db.exec(`ALTER TABLE articles ADD COLUMN ${col} ${type}`);
+}
+
 export const q = {
   hasArticle: db.prepare('SELECT 1 FROM articles WHERE id = ?'),
   insertArticle: db.prepare(`INSERT OR IGNORE INTO articles
@@ -49,8 +55,12 @@ export const q = {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   // `since` is compared to fetched_at so a client never misses an article that
   // was fetched late but carries an older publication date.
+  insertMediaArticle: db.prepare(`INSERT OR IGNORE INTO articles
+    (id, site_id, url, title, byline, excerpt, content, image, lang, word_count, published_at, fetched_at,
+     media_url, media_type, media_bytes, duration)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   articlesSince: db.prepare(`SELECT id, site_id, url, title, byline, excerpt, content, image, lang,
-      word_count, published_at, fetched_at
+      word_count, published_at, fetched_at, media_url, media_type, media_bytes, duration
     FROM articles WHERE site_id = ? AND fetched_at > ? ORDER BY fetched_at ASC LIMIT ?`),
   countBySite: db.prepare('SELECT site_id, COUNT(*) AS n, MAX(fetched_at) AS latest FROM articles GROUP BY site_id'),
   putImage: db.prepare(`INSERT INTO images (hash, url, seen_at) VALUES (?, ?, ?)
@@ -61,6 +71,9 @@ export const q = {
   putFailure: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 1, ?)
     ON CONFLICT(url) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at`),
   pruneArticles: db.prepare('DELETE FROM articles WHERE fetched_at < ?'),
+  mediaFiles: db.prepare('SELECT media_url FROM articles WHERE media_url IS NOT NULL'),
+  markDead: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 99, ?)
+    ON CONFLICT(url) DO UPDATE SET attempts = 99, last_at = excluded.last_at`),
   pruneFailures: db.prepare('DELETE FROM failures WHERE last_at < ?'),
   setStatus: db.prepare(`INSERT INTO site_status (site_id, last_run, last_ok, last_error, added)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET last_run = excluded.last_run,

@@ -47,6 +47,17 @@ function dayLabel(ts) {
   return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
+const mb = (b) => `${Math.round((b || 0) / 1048576)} MB`;
+
+function clock(sec) {
+  sec = Math.round(sec || 0);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(s).padStart(2, '0')}`;
+}
+
+/** "▶ 1:06:17" for video/audio, "4 min" for text. */
+const lengthLabel = (a) => (a.media ? `${a.media.type.startsWith('video') ? '▶' : '♪'} ${clock(a.media.duration)}` : `${readMins(a)} min`);
+
 const readMins = (a) => Math.max(1, Math.round((a.wordCount || 0) / WORDS_PER_MIN));
 
 function toast(msg, ms = 3000) {
@@ -76,12 +87,15 @@ async function renderStatus() {
   $status.classList.toggle('offline', !navigator.onLine);
   $syncBtn.classList.toggle('spinning', !!progress);
   if (progress) {
-    const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
-    const label = progress.phase === 'images'
-      ? `Saving images ${progress.done}/${progress.total}`
-      : `Syncing ${siteName(progress.site)}…`;
-    $status.append(label, h('div', { class: 'bar-progress' }, h('i', { style: null })));
-    $status.querySelector('i').style.width = (progress.phase === 'images' ? pct : Math.max(5, pct)) + '%';
+    let pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+    let label = `Syncing ${siteName(progress.site)}…`;
+    if (progress.phase === 'images') label = `Saving images ${progress.done}/${progress.total}`;
+    if (progress.phase === 'media') {
+      pct = progress.size ? Math.min(100, Math.round((progress.bytes / progress.size) * 100)) : 0;
+      label = `Downloading ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}`;
+    }
+    $status.append(label, h('div', { class: 'bar-progress' }, h('i', {})));
+    $status.querySelector('i').style.width = (progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';
     return;
   }
   const last = await OPDB.getMeta('lastSync', null);
@@ -101,9 +115,19 @@ async function sync({ manual = false } = {}) {
   try {
     progress = { phase: 'articles', done: 0, total: settings.sites.length, site: settings.sites[0] };
     renderStatus();
-    const r = await OPSync.run({ onProgress: (p) => { progress = p; renderStatus(); } });
+    let queued = false;
+    const r = await OPSync.run({
+      onProgress: (p) => {
+        progress = p;
+        if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (progress) renderStatus(); }); }
+      },
+    });
     catalog = await OPDB.getMeta('catalog', catalog);
-    if (manual || r.added) toast(r.added ? `${r.added} new article${r.added === 1 ? '' : 's'} saved for offline` : 'Already up to date');
+    const bits = [];
+    if (r.added) bits.push(`${r.added} new article${r.added === 1 ? '' : 's'}`);
+    if (r.media) bits.push(`${r.media} video${r.media === 1 ? '' : 's'}`);
+    if (manual || bits.length) toast(bits.length ? `${bits.join(' and ')} saved for offline` : 'Already up to date');
+    if (r.mediaSkipped) setTimeout(() => toast(`${r.mediaSkipped} video${r.mediaSkipped === 1 ? '' : 's'} will download on Wi-Fi`), 3200);
     if (r.errors.length) console.warn('sync errors', r.errors);
   } catch (e) {
     toast('Sync failed: ' + e.message);
@@ -194,7 +218,7 @@ async function renderHome(restoreScroll) {
     list.append(h('li', { class: 'item' + (a.read ? ' read' : '') + (a.image ? '' : ' noimg') },
       h('a', { href: `#/a/${a.id}` },
         h('div', {},
-          h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${readMins(a)} min`), a.starred ? h('span', {}, '★') : null),
+          h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), a.starred ? h('span', {}, '★') : null),
           h('h2', { lang: a.lang }, a.title),
           a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
         a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null)));
@@ -236,7 +260,8 @@ async function renderArticle(id) {
 
   const content = h('div', { class: 'content', lang: a.lang || null });
   content.innerHTML = a.content; // sanitised on the server; CSP blocks any script
-  const showLead = a.image && !a.content.includes(a.image);
+  const showLead = a.image && !a.media && !a.content.includes(a.image);
+  const player = a.media ? mediaPlayer(a) : null;
 
   // Next unread article in the current filter.
   const list = applyFilter(await OPDB.listArticles(), getFilter());
@@ -251,14 +276,36 @@ async function renderArticle(id) {
         starBtn)),
     h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),
     h('h1', { lang: a.lang || null }, a.title),
-    h('div', { class: 'byline' }, [a.byline, new Date(a.publishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }), `${readMins(a)} min read`].filter(Boolean).join(' · ')),
+    h('div', { class: 'byline' }, [a.byline, new Date(a.publishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }), a.media ? lengthLabel(a) : `${readMins(a)} min read`].filter(Boolean).join(' · ')),
     showLead ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
+    player,
     content,
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
       next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, 'Next unread →') : h('a', { class: 'btn secondary', href: '#/' }, 'Back to list'))));
   hideBroken($view);
   scrollTo(0, 0);
+}
+
+/** Video/audio element that resumes where you stopped. */
+function mediaPlayer(a) {
+  const isVideo = a.media.type.startsWith('video');
+  const el = h(isVideo ? 'video' : 'audio', {
+    class: 'player', controls: true, preload: 'metadata', playsinline: true,
+    src: a.media.url, poster: isVideo ? a.image : null,
+  });
+  let saved = 0;
+  const save = () => {
+    const pos = el.currentTime;
+    if (Math.abs(pos - saved) < 5 && !el.paused && !el.ended) return;
+    saved = pos;
+    OPDB.updateArticle(a.id, { position: el.ended ? 0 : pos });
+  };
+  el.addEventListener('loadedmetadata', () => { if (a.position > 5 && a.position < el.duration - 10) el.currentTime = a.position; }, { once: true });
+  el.addEventListener('timeupdate', save);
+  el.addEventListener('pause', save);
+  el.addEventListener('ended', save);
+  return el;
 }
 
 function svg(d) {
@@ -321,6 +368,7 @@ async function renderSites() {
     h('h2', { class: 'section-title' }, 'Syncing'),
     h('div', { class: 'panel' },
       toggle('autoSync', 'Sync when the app opens'),
+      toggle('downloadMedia', 'Download videos', 'About 100 MB per hour of video. With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
       select('keepDays', 'Keep articles for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings))),
 
@@ -336,9 +384,9 @@ async function renderSites() {
       h('button', {
         class: 'btn danger', type: 'button',
         onclick: async () => {
-          if (!confirm('Delete all downloaded articles and images from this device? Your site choices are kept.')) return;
+          if (!confirm('Delete all downloaded articles, images and videos from this device? Your site choices are kept.')) return;
           await OPDB.clearAll();
-          if (OPSync.hasCache) await caches.delete(OPSync.IMAGE_CACHE);
+          await OPSync.clearFiles();
           toast('Offline data deleted');
           render();
         },
