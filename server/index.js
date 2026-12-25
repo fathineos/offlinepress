@@ -65,6 +65,51 @@ const toArticle = (r) => ({
   media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
 });
 
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/**
+ * GET /s/<id>: one article as a page of its own, for links people share.
+ * Just the article: no list, no stars or read state, nothing stored on the
+ * visitor's device.
+ */
+function sharedPage(req, res, id, prefix) {
+  const r = q.articleById.get(id);
+  const page = (title, body, lang = 'en', status = 200) => send(req, res, status, `<!DOCTYPE html>
+<html lang="${esc(lang)}">
+<head>
+  <base href="${prefix}/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>${esc(title)}</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="shared">
+<main>${body}</main>
+</body>
+</html>`, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+  if (!r) return page('Article not available', '<div class="empty"><h2>This article is no longer available</h2><p>Shared articles are kept only as long as the server keeps them.</p></div>', 'en', 404);
+  const a = toArticle(r);
+  const site = loadSites().find((s) => s.id === a.siteId);
+  const date = new Date(a.publishedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Athens' });
+  const isVideo = a.media?.type?.startsWith('video');
+  const player = a.media ? (isVideo
+    ? `<video class="player" controls preload="metadata" playsinline src="${esc(a.media.url)}"${a.image ? ` poster="${esc(a.image)}"` : ''}></video>`
+    : `<audio class="player" controls preload="metadata" src="${esc(a.media.url)}"></audio>`) : '';
+  const lead = a.image && !a.media && !a.content.includes(a.image) ? `<img class="lead" src="${esc(a.image)}" alt="">` : '';
+  page(a.title, `<article class="reader">
+  <div class="kicker">${esc(site?.name || '')}</div>
+  <h1 lang="${esc(a.lang || '')}">${esc(a.title)}</h1>
+  <div class="byline">${[a.byline, date].filter(Boolean).map(esc).join(' · ')}</div>
+  ${lead}${player}
+  <div class="content" lang="${esc(a.lang || '')}">${a.content}</div>
+  <div class="reader-foot"><a href="${esc(a.url)}" rel="noopener noreferrer">Open original ↗</a><a href="./">Shared from Offline<span class="brand-accent">Press</span></a></div>
+</article>`, a.lang || 'en');
+}
+
 /** GET ?site=: every episode the podcast's feed lists, and whether the server has it. */
 function apiEpisodes(req, res, url) {
   const site = loadSites().find((s) => s.id === url.searchParams.get('site'));
@@ -356,6 +401,8 @@ const server = http.createServer(async (req, res) => {
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
     if (mm && dev) streaming(dev, res); // a long download keeps the device's sync turn
     if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
+    const sh = url.pathname.match(/^\/s\/([a-f0-9]{24})$/);
+    if (sh) return sharedPage(req, res, sh[1], prefix);
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
     return serveStatic(req, res, url.pathname, prefix);

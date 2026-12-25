@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '48'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '49'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -72,6 +72,7 @@ function toast(msg, ms = 3000, action) {
 
 const TICK = 'M5 12.5l4.5 4.5L19 7.5';
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z';
+const SHARE = 'M12 14.5V3.5M7.5 8L12 3.5 16.5 8M6 11.5H5v8h14v-8h-1';
 
 /**
  * Swipe a list row sideways: right calls onRight, left calls onLeft, once it has
@@ -518,6 +519,19 @@ async function renderArticle(id, opened = false) {
   };
   paintRead();
 
+  // Share: a link to the article alone (server page /s/<id>), for anyone.
+  const shareBtn = h('button', {
+    class: 'icon-btn', type: 'button', 'aria-label': 'Share', title: 'Share a link to this article',
+    onclick: async () => {
+      const link = new URL(`s/${a.id}`, document.baseURI).href;
+      if (navigator.share) {
+        try { await navigator.share({ title: a.title, url: link }); } catch (e) { if (e.name !== 'AbortError') toast('Could not share: ' + e.message); }
+        return;
+      }
+      try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { prompt('Copy this link', link); }
+    },
+  }, svg(SHARE));
+
   const font = (d) => async () => {
     settings = await OPDB.saveSettings({ fontScale: Math.min(1.6, Math.max(0.8, +(settings.fontScale + d).toFixed(2))) });
     applyAppearance();
@@ -535,6 +549,7 @@ async function renderArticle(id, opened = false) {
       h('div', { class: 'group' },
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Smaller text', onclick: font(-0.1) }, 'A−'),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Larger text', onclick: font(0.1) }, 'A+'),
+        shareBtn,
         readBtn,
         starBtn)),
     h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),

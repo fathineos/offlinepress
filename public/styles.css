@@ -266,3 +266,7 @@ body.has-update .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
 .ep-wait { color: var(--muted); }
 .ep-err { color: var(--accent); }
 .row-link { font-size: .8rem; color: var(--accent); text-decoration: none; margin-top: 4px; font-weight: 600; }
+
+/* A shared article (/s/<id>): the reader alone, without the app around it */
+body.shared main { padding-top: 8px; }
+body.shared .reader-foot .brand-accent { color: var(--accent); }

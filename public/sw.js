@@ -5,7 +5,7 @@ importScripts('js/db.js', 'js/sync.js');
 const BASE = new URL('./', self.location).pathname;
 
 // Bump with APP_VERSION in js/app.js on every client change.
-const SHELL_CACHE = 'op-shell-v48';
+const SHELL_CACHE = 'op-shell-v49';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -37,6 +37,13 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith(BASE + 'img/')) {
     if (url.search) return; // sync asking for a given quality: straight to the network
     e.respondWith(imageFirst(e.request));
+    return;
+  }
+  // A shared article is its own page, from the server. Offline, open it in
+  // the app instead, which may have it.
+  const shared = url.pathname.match(new RegExp('^' + BASE + 's/([a-f0-9]{24})$'));
+  if (shared) {
+    e.respondWith(fetch(e.request).catch(() => Response.redirect(BASE + '#/a/' + shared[1], 302)));
     return;
   }
   // App shell: answer from cache immediately, refresh it in the background.
