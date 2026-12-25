@@ -17,6 +17,29 @@
   }
 
   /** The URL to download an image or video from: the small version in data saver mode. */
+  // A random id for this device, sent with sync requests so the server can
+  // count devices and downloads (Stats). Nothing else identifies the device.
+  let deviceId = null;
+  async function device() {
+    if (deviceId) return deviceId;
+    deviceId = await OPDB.getMeta('deviceId', null);
+    if (!deviceId) {
+      deviceId = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+      await OPDB.setMeta('deviceId', deviceId);
+    }
+    return deviceId;
+  }
+  const get = async (url, opts = {}) => fetch(url, { ...opts, headers: { ...opts.headers, 'x-op-device': await device() } });
+  /** Tell the server which items this device just saved (best effort). */
+  function report(list) {
+    if (!list.length) return;
+    device().then((d) => fetch('api/downloads', {
+      method: 'POST', keepalive: true,
+      headers: { 'content-type': 'application/json', 'x-op-device': d },
+      body: JSON.stringify({ ids: list.map((a) => a.id) }),
+    })).catch(() => {});
+  }
+
   /** Episodes to keep per show: videos and podcasts are set apart. */
   const keepFor = (settings, kind) => kind === 'video' ? settings.keepVideos ?? settings.keepEpisodes : settings.keepEpisodes;
 
@@ -55,7 +78,7 @@
    * (bytes so far, total bytes) as they arrive.
    */
   async function cacheWithProgress(cache, url, onBytes, from = url, signal) {
-    const r = await fetch(from, { signal });
+    const r = await get(from, { signal });
     if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
     const expected = Number(r.headers.get('content-length') || 0);
     let got = 0;
@@ -141,7 +164,7 @@
 
       // Refresh the site catalog so it's available offline.
       try {
-        const r = await fetch('api/sites', { cache: 'no-store', signal });
+        const r = await get('api/sites', { cache: 'no-store', signal });
         if (r.ok) {
           const catalog = (await r.json()).sites;
           await OPDB.setMeta('catalog', catalog);
@@ -160,20 +183,24 @@
           if (kinds[siteId] === 'podcast' || kinds[siteId] === 'video') {
             // The server holds only a show's last few episodes: take the newest
             // N every time, so raising "Keep episodes" brings older ones back.
-            const r = await fetch(`api/articles?site=${encodeURIComponent(siteId)}&since=0`, { cache: 'no-store', signal });
+            const r = await get(`api/articles?site=${encodeURIComponent(siteId)}&since=0`, { cache: 'no-store', signal });
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const eps = (await r.json()).articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, keepFor(settings, kinds[siteId]));
-            newArticles.push(...(await OPDB.addArticles(eps)));
+            const added = await OPDB.addArticles(eps);
+            newArticles.push(...added);
+            report(added);
             continue;
           }
           let cursor = await OPDB.getMeta('cursor:' + siteId, 0);
           // Don't pull more history than we'd keep anyway.
           cursor = Math.max(cursor, Date.now() - settings.keepDays * 86400e3);
           for (;;) {
-            const r = await fetch(`api/articles?site=${encodeURIComponent(siteId)}&since=${cursor}`, { cache: 'no-store', signal });
+            const r = await get(`api/articles?site=${encodeURIComponent(siteId)}&since=${cursor}`, { cache: 'no-store', signal });
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const page = await r.json();
-            newArticles.push(...(await OPDB.addArticles(page.articles)));
+            const added = await OPDB.addArticles(page.articles);
+            newArticles.push(...added);
+            report(added);
             cursor = page.cursor;
             await OPDB.setMeta('cursor:' + siteId, cursor);
             if (!page.more) break;
@@ -195,7 +222,7 @@
         if (signal.aborted) return;
         if (!(await images.match(url))) {
           // Stored under the plain URL whatever the quality, so articles find it.
-          const r = await fetch(withQuality(url, settings), { signal });
+          const r = await get(withQuality(url, settings), { signal });
           if (r.ok) { await images.put(url, r); result.images++; }
         }
         onProgress({ phase: 'images', done: ++n, total: wanted.length });

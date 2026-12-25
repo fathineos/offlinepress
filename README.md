@@ -36,6 +36,10 @@ efsyn.gr and other sites directly (CORS blocks it).
   Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)
+- *Settings → Usage stats* shows how many devices are syncing now (a sync request in the last
+  90 s), how many synced today / in 7 and 30 days, and downloads per source (each item counts
+  once per device). The app sends a random device id (`x-op-device`) with sync requests and
+  reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers.
 - The list shows unread items; read ones move to the *Read* chip and starred ones are also under
   *Starred*. Swipe a row right to star it and left to mark it read (it leaves the list, with Undo).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item doesn't mark it

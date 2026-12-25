@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
-import { q } from './db.js';
+import { db, q } from './db.js';
 import { fetchAll, loadSites } from './fetcher.js';
 import { convertOriginals, getImage } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
@@ -39,7 +39,7 @@ function apiSites(req, res) {
   const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
   const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
   const sites = loadSites().map((s) => ({
-    id: s.id, name: s.name, short: s.short || null, url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
+    id: s.id, name: s.name, short: s.short || null, description: s.description || null, url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
     articles: counts[s.id]?.n || 0,
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,
@@ -64,6 +64,57 @@ function apiArticles(req, res, url) {
     media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
   }));
   send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
+}
+
+/* ---------- usage stats ---------- */
+
+// The app sends its random device id with the requests a sync makes.
+const DEVICE = /^[A-Za-z0-9-]{8,64}$/;
+const lastRequest = new Map(); // device -> time of its last sync request (for "syncing now")
+const SYNCING_MS = 90e3;
+
+/** Note a request from a syncing device. Returns its id, or null. */
+function seen(req) {
+  const d = req.headers['x-op-device'];
+  if (typeof d !== 'string' || !DEVICE.test(d)) return null;
+  const now = Date.now(), prev = lastRequest.get(d) || 0;
+  lastRequest.set(d, now);
+  if (now - prev > 60e3) q.touchDevice.run(d, now); // at most once a minute per device
+  return d;
+}
+
+/** POST {ids: [...]}: items this device has just saved. */
+async function apiDownloads(req, res) {
+  const d = seen(req);
+  if (!d) return send(req, res, 400, { error: 'device id missing' });
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 65536) return send(req, res, 413, { error: 'too big' });
+  }
+  let ids;
+  try { ids = JSON.parse(body).ids; } catch { ids = null; }
+  if (!Array.isArray(ids)) return send(req, res, 400, { error: 'ids missing' });
+  const now = Date.now();
+  db.exec('BEGIN');
+  try { for (const id of ids.slice(0, 2000)) if (typeof id === 'string') q.addDownload.run(d, now, id); db.exec('COMMIT'); }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+  send(req, res, 204, '');
+}
+
+/** GET ?today=<ms of the viewer's midnight>: devices syncing now, and downloads per source. */
+function apiStats(req, res, url) {
+  const now = Date.now();
+  let today = Number(url.searchParams.get('today'));
+  if (!(today > now - 2 * 86400e3 && today <= now)) today = now - (now % 86400e3); // UTC midnight
+  const week = now - 7 * 86400e3, month = now - 30 * 86400e3;
+  for (const [d, t] of lastRequest) if (now - t > SYNCING_MS) lastRequest.delete(d);
+  send(req, res, 200, {
+    syncingNow: lastRequest.size,
+    devices: q.deviceStats.get(today, week, month),
+    sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
+    serverTime: now,
+  }, { 'cache-control': 'no-store' });
 }
 
 async function apiFetch(req, res) {
@@ -152,9 +203,12 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
+    if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
+    seen(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
     if (url.pathname === '/api/sites') return apiSites(req, res);
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
+    if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
     if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
