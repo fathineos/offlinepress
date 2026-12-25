@@ -76,7 +76,7 @@ const text = (html) => { const d = window.document.createElement('div'); d.inner
  */
 async function wordpressFeed(site) {
   const url = new URL(site.feed);
-  url.searchParams.set('per_page', '20');
+  url.searchParams.set('per_page', '100'); // the most WordPress gives: older episodes for the list
   url.searchParams.set('_embed', 'wp:featuredmedia');
   const res = await fetchWithTimeout(url.href);
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
@@ -104,39 +104,62 @@ async function readFeed(site) {
   return parser.parseString(await res.text());
 }
 
+const episodeId = (it) => hash(it.guid || it.enclosure.url);
+const storing = new Set(); // episode ids downloading now (a fetch and a request can't both)
+
+/** Remember every episode the feed lists, so the app can offer the older ones too. */
+function recordEpisodes(site, items, feed, cover) {
+  const now = Date.now();
+  for (const it of items) {
+    q.upsertEpisode.run(episodeId(it), site.id, it.title || '', itemDate(it) || null,
+      seconds(it.itunesDuration || it.itunes?.duration) || null, Number(it.enclosure.length) || null,
+      JSON.stringify({ ...it, feedTitle: feed.title || site.name, cover: cover || null }), now);
+  }
+}
+
+/** Download one episode and store it. Returns true when stored. */
+export async function storeEpisode(site, it) {
+  const id = episodeId(it);
+  if (storing.has(id) || q.hasArticle.get(id)) return false;
+  storing.add(id);
+  try {
+    const ext = extOf(it.enclosure);
+    if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); return false; }
+    const file = path.join(mediaDir, `${id}.${ext}`);
+    const t0 = Date.now();
+    const bytes = await download(it.enclosure.url, file);
+    try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
+
+    const html = tidy(DOMPurify.sanitize((it['content:encoded'] || it.content || ''), {
+      FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,
+    }));
+    const summary = (it.contentSnippet || '').replace(/\s+/g, ' ').trim();
+    q.insertMediaArticle.run(id, site.id, it.link || it.enclosure.url, it.title, it.feedTitle || site.name,
+      summary.slice(0, 300) || null, html, proxyImage(it.itunesImage?.$?.href || it.cover), site.lang || null,
+      summary.split(' ').filter(Boolean).length, itemDate(it) || Date.now(), Date.now(),
+      `media/${id}.${ext}`, TYPE[ext], bytes, seconds(it.itunesDuration || it.itunes?.duration) || await probeSeconds(file));
+    log(`  [${site.id}] podcast ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${it.title}`);
+    return true;
+  } catch (e) {
+    q.putFailure.run(it.enclosure.url, Date.now());
+    for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
+    log(`  [${site.id}] skip ${it.title}: ${e.message}`);
+    throw e;
+  } finally {
+    storing.delete(id);
+  }
+}
+
 export async function fetchPodcastSite(site) {
   const feed = await readFeed(site);
   const cover = feed.itunes?.image || feed.image?.url;
+  const all = feed.items.filter((it) => it.enclosure?.url);
+  recordEpisodes(site, all, feed, cover);
 
-  const items = pickEpisodes(site, feed.items.filter((it) => it.enclosure?.url),
-    (it) => hash(it.guid || it.enclosure.url), (it) => it.enclosure.url);
-
+  const items = pickEpisodes(site, all, episodeId, (it) => it.enclosure.url);
   let added = 0;
   for (const it of items) { // one at a time: big downloads
-    const id = hash(it.guid || it.enclosure.url);
-    try {
-      const ext = extOf(it.enclosure);
-      if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); continue; }
-      const file = path.join(mediaDir, `${id}.${ext}`);
-      const t0 = Date.now();
-      const bytes = await download(it.enclosure.url, file);
-      try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
-
-      const html = tidy(DOMPurify.sanitize(it['content:encoded'] || it.content || '', {
-        FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,
-      }));
-      const summary = (it.contentSnippet || '').replace(/\s+/g, ' ').trim();
-      q.insertMediaArticle.run(id, site.id, it.link || it.enclosure.url, it.title, feed.title || site.name,
-        summary.slice(0, 300) || null, html, proxyImage(it.itunesImage?.$?.href || cover), site.lang || null,
-        summary.split(' ').filter(Boolean).length, itemDate(it) || Date.now(), Date.now(),
-        `media/${id}.${ext}`, TYPE[ext], bytes, seconds(it.itunesDuration || it.itunes?.duration) || await probeSeconds(file));
-      added++;
-      log(`  [${site.id}] podcast ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${it.title}`);
-    } catch (e) {
-      q.putFailure.run(it.enclosure.url, Date.now());
-      for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
-      log(`  [${site.id}] skip ${it.title}: ${e.message}`);
-    }
+    try { if (await storeEpisode(site, { ...it, feedTitle: feed.title, cover })) added++; } catch { /* logged */ }
   }
   return added;
 }

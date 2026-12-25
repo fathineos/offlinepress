@@ -36,6 +36,10 @@ efsyn.gr and other sites directly (CORS blocks it).
   Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)
+- *All episodes ›* (on a podcast in settings, or under an episode) lists every episode the feed
+  has. Pick some or *Download all*: the server fetches older ones on request, one at a time
+  (`POST /api/episodes/prepare`), and keeps them 30 days. Picked episodes stay on the phone
+  until removed, whatever the retention settings.
 - One device syncs at a time. Others wait in line (`POST /api/sync` join/beat/done/leave) and
   show their place and an estimated start, from the median of recent sync times. A device that
   goes quiet for 2 minutes loses its turn (a download still streaming to it keeps it).

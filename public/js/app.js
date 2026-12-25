@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '33'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '36'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -171,6 +171,9 @@ async function renderStatus() {
   const last = await OPDB.getMeta('lastSync', null);
   const parts = [];
   if (!navigator.onLine) parts.push('Offline — reading saved articles');
+  const picks = [...OPSync.pickState.values()];
+  const getting = picks.filter((p) => p.state === 'downloading' || p.state === 'preparing').length;
+  if (getting) parts.push(`Getting ${getting} episode${getting === 1 ? '' : 's'}…`);
   if (last) parts.push(`Synced ${ago(last.at)}`);
   else if (navigator.onLine && settings.sites.length) parts.push('Not synced yet');
   $status.textContent = parts.join(' · ');
@@ -200,7 +203,7 @@ async function sync({ manual = false } = {}) {
     }
     const bits = [];
     if (r.added) bits.push(`${r.added} new article${r.added === 1 ? '' : 's'}`);
-    if (r.media) bits.push(`${r.media} video${r.media === 1 ? '' : 's'}`);
+    if (r.media) bits.push(`${r.media} episode${r.media === 1 ? '' : 's'}`); // videos and podcasts
     if (manual || bits.length) toast(bits.length ? `${bits.join(' and ')} saved for offline` : 'Already up to date');
     if (r.mediaSkipped) setTimeout(() => toast(`${r.mediaSkipped} video${r.mediaSkipped === 1 ? '' : 's'} will download on Wi-Fi`), 3200);
     if (r.errors.length) console.warn('sync errors', r.errors);
@@ -232,6 +235,7 @@ function route() {
   if ((m = hash.match(/^\/a\/([\w-]+)$/))) return { name: 'article', id: m[1] };
   if (hash === '/sites') return { name: 'sites' };
   if (hash === '/stats') return { name: 'stats' };
+  if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
   return { name: 'home' };
 }
 
@@ -245,6 +249,7 @@ async function render() {
   if (r.name === 'article') await renderArticle(r.id);
   else if (r.name === 'sites') await renderSites();
   else if (r.name === 'stats') await renderStats();
+  else if (r.name === 'show') await renderShow(r.id);
   else await renderHome(lastRoute === 'article');
   lastRoute = r.name;
 }
@@ -499,6 +504,7 @@ async function renderArticle(id) {
     showLead ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
     player,
     a.media ? offlineStatus(a) : null,
+    siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, `All episodes of ${siteName(a.siteId)} ›`)) : null,
     content,
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
@@ -571,6 +577,107 @@ function svg(d) {
   p.setAttribute('d', d);
   s.append(p);
   return s;
+}
+
+/* ---------- a podcast's episodes ---------- */
+
+let showListener = null;
+
+/** Every episode a podcast has: pick which to download, or all. */
+async function renderShow(siteId) {
+  const s = site(siteId);
+  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Podcast not found'), h('a', { class: 'btn', href: '#/sites' }, 'Back'))); return; }
+  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': 'Back', title: 'Back', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
+  const box = h('div', {}, h('p', { class: 'hint' }, 'Loading episodes…'));
+  $view.replaceChildren(
+    h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title', lang: s.lang }, s.name)),
+    s.description ? h('p', { class: 'hint' }, s.description) : null,
+    box);
+
+  let list;
+  try { list = await OPSync.episodes(siteId); } catch {
+    box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? 'Could not load the episodes from the server.' : 'The full list of episodes needs a connection.'));
+    return;
+  }
+  if (route().name !== 'show') return;
+
+  // Size at the chosen quality: the feed gives the full size; smaller versions
+  // are about 64 kbps (medium) and 32 kbps (low). Unknown: the show's average.
+  const q = OPSync.quality(settings);
+  const known = list.filter((e) => e.bytes || e.duration);
+  const avgSecs = known.length ? known.reduce((t, e) => t + (e.duration || e.bytes / 16000), 0) / known.length : 3600;
+  const secs = (e) => e.duration || (e.bytes ? e.bytes / 16000 : avgSecs); // ~128 kbps when only the size is known
+  const size = (e) => q === 'high' ? (e.bytes || secs(e) * 16000) : secs(e) * (q === 'medium' ? 8000 : 4000);
+
+  const onDevice = new Map(); // id -> article
+  const refreshDevice = async () => {
+    onDevice.clear();
+    for (const a of await OPDB.listArticles()) if (a.siteId === siteId && a.media && await OPSync.isMediaCached(a)) onDevice.set(a.id, a);
+  };
+  await refreshDevice();
+
+  const cells = new Map(); // id -> action cell
+  const paintRow = (e) => {
+    const cell = cells.get(e.id);
+    const st = OPSync.pickState.get(e.id);
+    if (onDevice.has(e.id) && !st) {
+      cell.replaceChildren(h('span', { class: 'ep-ok' }, '✓ On device'),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: async () => { await OPSync.removeEpisode(e.id); onDevice.delete(e.id); paintAll(); } }, 'Remove'));
+    } else if (st?.state === 'preparing') {
+      cell.replaceChildren(h('span', { class: 'ep-wait' }, st.position > 1 ? `Server: ${st.position} in line` : 'Server is getting it…'),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, 'Cancel'));
+    } else if (st?.state === 'downloading') {
+      const pct = st.size ? Math.round((st.bytes / st.size) * 100) : 0;
+      cell.replaceChildren(h('span', { class: 'ep-wait' }, `Downloading ${pct}%`),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, 'Cancel'));
+    } else {
+      cell.replaceChildren(...[
+        st?.state === 'failed' ? h('span', { class: 'ep-err', title: st.error || '' }, 'Failed') : null,
+        h('button', { class: 'ep-btn', type: 'button', onclick: () => { OPSync.pick([e.id]); } }, st?.state === 'failed' ? 'Retry' : 'Download'),
+      ].filter(Boolean)); // replaceChildren would print a null
+    }
+  };
+  const allBtn = h('button', { class: 'btn', type: 'button' });
+  const summary = h('p', { class: 'hint' });
+  const missing = () => list.filter((e) => !onDevice.has(e.id) && !OPSync.pickState.has(e.id));
+  const paintAll = () => {
+    list.forEach(paintRow);
+    const m = missing();
+    const total = m.reduce((t, e) => t + size(e), 0);
+    allBtn.disabled = !m.length;
+    allBtn.textContent = m.length ? `Download all ${m.length} (about ${total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total)})` : 'All episodes are on this device';
+    summary.textContent = `${list.length} episode${list.length === 1 ? '' : 's'} · ${onDevice.size} on this device · ${q} quality`;
+  };
+  allBtn.onclick = () => {
+    const m = missing();
+    const total = m.reduce((t, e) => t + size(e), 0);
+    const gb = total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total);
+    if (!confirm(`Download ${m.length} episodes (about ${gb}) to this device? Older episodes are fetched by the server first, one at a time, so this can take a while.`)) return;
+    OPSync.pick(m.map((e) => e.id));
+  };
+
+  const ul = h('ul', { class: 'episodes' }, list.map((e) => {
+    const cell = h('div', { class: 'ep-action' });
+    cells.set(e.id, cell);
+    return h('li', {},
+      h('div', { class: 'ep-text' },
+        h('b', { lang: s.lang }, e.title),
+        h('small', {}, [e.publishedAt ? new Date(e.publishedAt).toLocaleDateString() : null, e.duration ? clock(e.duration) : null, `~${mb(size(e))}`].filter(Boolean).join(' · '))),
+      cell);
+  }));
+  box.replaceChildren(h('div', { class: 'actions show-actions' }, allBtn), summary, h('div', { class: 'panel' }, ul));
+  paintAll();
+
+  // Follow downloads while the page is open.
+  if (showListener) removeEventListener('op-picks', showListener);
+  let pending = false;
+  showListener = async () => {
+    if (route().name !== 'show') { removeEventListener('op-picks', showListener); showListener = null; return; }
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(async () => { await refreshDevice(); paintAll(); pending = false; });
+  };
+  addEventListener('op-picks', showListener);
 }
 
 /* ---------- stats ---------- */
@@ -650,10 +757,11 @@ async function renderSites() {
   const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
     const about = s.description ? h('small', { class: 'about' }, s.description) : null;
+    const all = s.kind === 'podcast' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, 'All episodes ›') : null;
     const sub = s.lastError ? h('small', { class: 'err' }, 'Server could not fetch this site recently')
       : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s));
     return h('label', { class: 'row' },
-      h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), about, sub),
+      h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), about, sub, all),
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
   };
   const SECTIONS = {
@@ -803,6 +911,8 @@ applyAppearance();
 if (!catalog.length && navigator.onLine) {
   try { const r = await fetch('api/sites'); if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); } } catch {}
 }
+addEventListener('op-picks', () => { if (!progress) renderStatus(); });
 await render();
 renderStatus();
+OPSync.runPicks(); // carry on with episodes asked for before the app was closed
 setInterval(renderStatus, 60e3);

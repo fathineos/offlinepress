@@ -246,3 +246,19 @@ a.row { color: inherit; text-decoration: none; }
 }
 .update-close { border: 0; background: none; color: var(--muted); font-size: 1.3rem; line-height: 1; padding: 4px 8px; cursor: pointer; }
 body.has-update .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+
+/* A podcast's full list of episodes */
+.show-actions { margin: 4px 0 8px; }
+.episodes { list-style: none; margin: 0; padding: 0; }
+.episodes li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--faint); }
+.episodes li:last-child { border-bottom: 0; }
+.ep-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ep-text b { font-weight: 600; font-size: .92rem; line-height: 1.3; }
+.ep-text small { color: var(--muted); font-size: .76rem; margin-top: 2px; }
+.ep-action { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: .78rem; }
+.ep-btn { border: 1px solid var(--accent); color: var(--accent); background: none; border-radius: 8px; padding: 5px 10px; font: 600 .8rem var(--sans); cursor: pointer; }
+.ep-btn.quiet { border-color: var(--faint); color: var(--muted); padding: 3px 8px; font-weight: 500; }
+.ep-ok { color: var(--ok); font-weight: 600; }
+.ep-wait { color: var(--muted); }
+.ep-err { color: var(--accent); }
+.row-link { font-size: .8rem; color: var(--accent); text-decoration: none; margin-top: 4px; font-weight: 600; }
