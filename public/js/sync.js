@@ -312,7 +312,11 @@
           const added = await OPDB.addArticles(list);
           newArticles.push(...added);
           report(added);
-          if (isShow(siteId)) { finished++; continue; }
+          if (isShow(siteId)) {
+            if (page.more && !page.articles.length) again[siteId] = 0; // cut off by the batch size: ask again
+            else finished++;
+            continue;
+          }
           const ids = new Set(added.map((a) => a.id));
           refreshed.push(...await OPDB.refreshArticles(list.filter((a) => !ids.has(a.id))));
           await OPDB.setMeta('cursor:' + siteId, page.cursor);
