@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '28'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '30'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -129,8 +129,18 @@ function applyAppearance() {
 
 /* ---------- status line ---------- */
 
+/** "Queued · you're next · starts in about 2 min (11:42)": another device is syncing. */
+function queueLabel({ position, wait }) {
+  const place = position <= 1 ? 'you’re next' : `${position}${['th', 'st', 'nd', 'rd'][position % 100 > 10 && position % 100 < 14 ? 0 : position % 10] || 'th'} in line`;
+  const mins = Math.round(wait / 60);
+  const when = wait < 45 ? 'starts in under a minute'
+    : `starts in about ${mins} min (${new Date(Date.now() + wait * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+  return `Queued · ${place} · ${when}`;
+}
+
 async function renderStatus() {
   $status.classList.toggle('offline', !navigator.onLine && !progress);
+  $status.classList.toggle('queued', progress?.phase === 'queued');
   $syncBtn.classList.toggle('spinning', !!progress);
   if (!progress) $syncBtn.classList.remove('stopping');
   const tip = progress ? 'Stop sync' : 'Sync now';
@@ -140,6 +150,7 @@ async function renderStatus() {
     let pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
     let label = `Syncing ${siteName(progress.site)}…`;
     if (progress.phase === 'images') label = `Saving images ${progress.done}/${progress.total}`;
+    if (progress.phase === 'queued') label = queueLabel(progress);
     if (progress.phase === 'media') {
       pct = progress.size ? Math.min(100, Math.round((progress.bytes / progress.size) * 100)) : 0;
       label = `Downloading ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}`;
@@ -151,7 +162,9 @@ async function renderStatus() {
         h('div', { class: 'bar-progress' }, h('i', {})));
     }
     $status.querySelector('.progress-label').textContent = label;
-    $status.querySelector('.bar-progress i').style.width = (progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';
+    $status.querySelector('.bar-progress').classList.toggle('waiting', progress.phase === 'queued');
+    $status.querySelector('.progress-label').title = progress.phase === 'queued' ? 'Another device is syncing; this one starts when it is done' : '';
+    $status.querySelector('.bar-progress i').style.width = (progress.phase === 'queued' ? 0 : progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';
     return;
   }
   $status.replaceChildren();
@@ -604,7 +617,8 @@ async function renderStats() {
     });
     box.replaceChildren(
       h('div', { class: 'tiles' },
-        h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)), h('span', {}, s.syncingNow === 1 ? 'device syncing now' : 'devices syncing now'))),
+        h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)), h('span', {}, s.syncingNow === 1 ? 'device syncing now' : 'devices syncing now')),
+        h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, `waiting in line${s.typicalSyncSeconds ? ` · a sync takes about ${Math.max(1, Math.round(s.typicalSyncSeconds / 60))} min` : ''}`))),
       h('p', { class: 'hint' }, 'Devices that synced'),
       h('div', { class: 'tiles' }, tile(d.today, 'today'), tile(d.week, '7 days'), tile(d.month, '30 days'), tile(d.total, 'ever')),
       h('p', { class: 'hint' }, 'Downloads: each item counts once per device that saved it.'),

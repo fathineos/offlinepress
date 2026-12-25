@@ -30,6 +30,30 @@
     return deviceId;
   }
   const get = async (url, opts = {}) => fetch(url, { ...opts, headers: { ...opts.headers, 'x-op-device': await device() } });
+  const sleep = (ms, signal) => new Promise((ok, fail) => {
+    const t = setTimeout(ok, ms);
+    signal.addEventListener('abort', () => { clearTimeout(t); fail(new DOMException('Sync stopped', 'AbortError')); }, { once: true });
+  });
+  /** One device syncs at a time: ask the server for this device's turn ('join', 'beat', 'done', 'leave'). */
+  async function turnOp(op, signal) {
+    const r = await get('api/sync', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op }),
+      signal, keepalive: op === 'done' || op === 'leave',
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  /** Wait in line until it's this device's turn. Offline, or a server without a line: just go. */
+  async function waitTurn(signal, onProgress) {
+    for (;;) {
+      let t;
+      try { t = await turnOp('join', signal); } catch (e) { if (signal.aborted) throw e; return; }
+      if (t.state !== 'queued') return;
+      onProgress({ phase: 'queued', position: t.position, wait: t.waitSeconds });
+      await sleep(4000, signal);
+    }
+  }
+
   /** Tell the server which items this device just saved (best effort). */
   function report(list) {
     if (!list.length) return;
@@ -157,8 +181,12 @@
     const { signal } = controller;
     const newArticles = [];
     const stopped = () => { if (signal.aborted) throw new DOMException('Sync stopped', 'AbortError'); };
+    let beat = null, completed = false;
     running = (async () => {
      try {
+      await waitTurn(signal, onProgress);
+      // Keep the turn while syncing (sync requests and downloads keep it too).
+      beat = setInterval(() => turnOp('beat').catch(() => {}), 15e3);
       let settings = await OPDB.getSettings();
       const result = { added: 0, images: 0, media: 0, mediaSkipped: 0, removed: 0, errors: [] };
 
@@ -257,6 +285,7 @@
       result.removed = (await prune(settings)) + (await removeDeselected(settings));
       await collectGarbage();
       await OPDB.setMeta('lastSync', { at: Date.now(), ...result });
+      completed = true;
       return result;
      } catch (e) {
       if (signal.aborted) {
@@ -267,7 +296,11 @@
       }
       throw e;
      }
-    })().finally(() => { running = null; controller = null; });
+    })().finally(() => {
+      clearInterval(beat);
+      turnOp(completed ? 'done' : 'leave').catch(() => {}); // let the next device in
+      running = null; controller = null;
+    });
     return running;
   }
 

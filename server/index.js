@@ -8,6 +8,7 @@ import { fetchAll, loadSites } from './fetcher.js';
 import { convertOriginals, getImage } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { log } from './util.js';
+import { turn, touch, streaming, queueState } from './turns.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -80,20 +81,34 @@ function seen(req) {
   const now = Date.now(), prev = lastRequest.get(d) || 0;
   lastRequest.set(d, now);
   if (now - prev > 60e3) q.touchDevice.run(d, now); // at most once a minute per device
+  touch(d, now);
   return d;
+}
+
+/** A small JSON request body, or null. */
+async function readJson(req, max = 65536) {
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > max) return null;
+  }
+  try { return JSON.parse(body); } catch { return null; }
+}
+
+/** POST {op: 'join'|'beat'|'done'|'leave'}: one device syncs at a time, the rest wait in line. */
+async function apiSync(req, res) {
+  const d = seen(req);
+  if (!d) return send(req, res, 400, { error: 'device id missing' });
+  const op = (await readJson(req))?.op;
+  if (!['join', 'beat', 'done', 'leave'].includes(op)) return send(req, res, 400, { error: 'bad op' });
+  send(req, res, 200, turn(d, op), { 'cache-control': 'no-store' });
 }
 
 /** POST {ids: [...]}: items this device has just saved. */
 async function apiDownloads(req, res) {
   const d = seen(req);
   if (!d) return send(req, res, 400, { error: 'device id missing' });
-  let body = '';
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 65536) return send(req, res, 413, { error: 'too big' });
-  }
-  let ids;
-  try { ids = JSON.parse(body).ids; } catch { ids = null; }
+  const ids = (await readJson(req))?.ids;
   if (!Array.isArray(ids)) return send(req, res, 400, { error: 'ids missing' });
   const now = Date.now();
   db.exec('BEGIN');
@@ -109,8 +124,11 @@ function apiStats(req, res, url) {
   if (!(today > now - 2 * 86400e3 && today <= now)) today = now - (now % 86400e3); // UTC midnight
   const week = now - 7 * 86400e3, month = now - 30 * 86400e3;
   for (const [d, t] of lastRequest) if (now - t > SYNCING_MS) lastRequest.delete(d);
+  const qs = queueState(now);
   send(req, res, 200, {
-    syncingNow: lastRequest.size,
+    syncingNow: qs.syncing,
+    waiting: qs.waiting,
+    typicalSyncSeconds: qs.typicalSeconds,
     devices: q.deviceStats.get(today, week, month),
     sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
     serverTime: now,
@@ -204,13 +222,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
-    seen(req);
+    if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
+    const dev = seen(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
     if (url.pathname === '/api/sites') return apiSites(req, res);
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
+    if (mm && dev) streaming(dev, res); // a long download keeps the device's sync turn
     if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
