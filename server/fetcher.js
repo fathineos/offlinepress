@@ -3,8 +3,8 @@ import Parser from 'rss-parser';
 import { config } from './config.js';
 import { q } from './db.js';
 import { extract } from './extract-pool.js';
-import { fetchWithTimeout, hash, mapLimit, log, itemDate } from './util.js';
-import { pruneImageCache } from './images.js';
+import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
+import { prepareImages, pruneImageCache } from './images.js';
 import { fetchYouTubeSite, makeMissingVariants, pruneMedia } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
 
@@ -61,6 +61,7 @@ async function fetchSite(site) {
       }, { contentSelector: site.contentSelector });
       if (!art) throw new Error('no readable content');
       for (const [h, u] of art.images) q.putImage.run(h, u, Date.now());
+      prepareImages(art.images.map(([h]) => h)); // ready before any phone asks
       const published = itemDate(it) || Date.now();
       q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
         art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
@@ -106,6 +107,28 @@ function pruneShared(sites) {
   q.pruneImages.run(cutoff);
   pruneImageCache(cutoff);
   return changes;
+}
+
+/**
+ * Stored articles from before duplicate pictures were caught: drop theme
+ * images from the text, and use the text's copy of the main picture (so it
+ * shows once). Changed articles go to phones again with the next sync.
+ */
+export function fixStoredPictures() {
+  const urlOf = (h) => q.getImage.get(h)?.url || '';
+  let fixed = 0;
+  for (const a of q.textArticles.all()) {
+    let content = a.content.replace(/<img[^>]*src="\/?img\/([a-f0-9]{24})"[^>]*>/g, (tag, h) => isThemeImage(urlOf(h)) ? '' : tag);
+    let image = a.image;
+    if (image && !content.includes(image)) {
+      const leadUrl = urlOf(image.replace(/^\/?img\//, ''));
+      const key = leadUrl && samePictureKey(leadUrl);
+      const same = key && [...content.matchAll(/src="(\/?img\/([a-f0-9]{24}))"/g)].find((m) => urlOf(m[2]) && samePictureKey(urlOf(m[2])) === key);
+      if (same) image = same[1];
+    }
+    if (content !== a.content || image !== a.image) { q.setPictures.run(image, content, Date.now(), a.id); fixed++; }
+  }
+  if (fixed) log(`pictures: fixed ${fixed} stored articles (duplicate main picture or theme images)`);
 }
 
 let news = null, media = null;

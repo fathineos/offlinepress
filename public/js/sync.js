@@ -16,6 +16,17 @@
     return [...urls];
   }
 
+  /**
+   * The images a sync downloads for an article: all of them for recent ones,
+   * only the main picture for older ones ("Pictures inside articles"); the
+   * rest load, and are kept, when the article is opened online.
+   */
+  function imagesToSync(article, settings) {
+    const days = settings.inlineImageDays;
+    const recent = !days || article.publishedAt >= Date.now() - days * 86400e3;
+    return recent ? imagesOf(article) : article.image ? [article.image] : [];
+  }
+
   /** The URL to download an image or video from: the small version in data saver mode. */
   // A random id for this device, sent with sync requests so the server can
   // count devices and downloads (Stats). Nothing else identifies the device.
@@ -70,6 +81,9 @@
   /** 'low', 'medium' or 'high'. Phones that had the old "Data saver" switch on start on low. */
   const quality = (settings) => settings.quality || (settings.dataSaver ? 'low' : 'high');
   const withQuality = (url, settings) => quality(settings) === 'high' ? url : `${url}?q=${quality(settings)}`;
+  /** Images: low on mobile data when "Lower image quality on mobile data" is on. */
+  const imageUrl = (url, settings) => settings.lowImagesOnCellular !== false && connection() === 'cellular'
+    ? `${url}?q=low` : withQuality(url, settings);
 
   /** Expected download size of an article's video/audio with these settings. */
   const mediaSize = (a, settings) => {
@@ -203,40 +217,52 @@
       } catch (e) { /* offline: keep the old catalog */ }
       stopped();
 
+      // Every site's new articles in one request (asked again for sites with more).
       const kinds = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.kind || 'news']));
-      for (const [i, siteId] of settings.sites.entries()) {
+      const isShow = (id) => kinds[id] === 'podcast' || kinds[id] === 'video';
+      let ask = {};
+      for (const siteId of settings.sites) {
+        // Shows: the server holds only their last few episodes, so take the newest
+        // N every time (raising "Keep episodes" brings older ones back). News:
+        // from the cursor, but no more history than we'd keep anyway.
+        ask[siteId] = isShow(siteId) ? 0
+          : Math.max(await OPDB.getMeta('cursor:' + siteId, 0), Date.now() - settings.keepDays * 86400e3);
+      }
+      const total = settings.sites.length;
+      let finished = 0;
+      const refreshed = []; // articles we had, sent again with corrected pictures
+      while (Object.keys(ask).length) {
         stopped();
-        onProgress({ phase: 'articles', done: i, total: settings.sites.length, site: siteId });
+        onProgress({ phase: 'articles', done: finished, total, found: newArticles.length });
+        let answer;
         try {
-          if (kinds[siteId] === 'podcast' || kinds[siteId] === 'video') {
-            // The server holds only a show's last few episodes: take the newest
-            // N every time, so raising "Keep episodes" brings older ones back.
-            const r = await get(`api/articles?site=${encodeURIComponent(siteId)}&since=0`, { cache: 'no-store', signal });
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            const eps = (await r.json()).articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, keepFor(settings, kinds[siteId]));
-            const added = await OPDB.addArticles(eps);
-            newArticles.push(...added);
-            report(added);
-            continue;
-          }
-          let cursor = await OPDB.getMeta('cursor:' + siteId, 0);
-          // Don't pull more history than we'd keep anyway.
-          cursor = Math.max(cursor, Date.now() - settings.keepDays * 86400e3);
-          for (;;) {
-            const r = await get(`api/articles?site=${encodeURIComponent(siteId)}&since=${cursor}`, { cache: 'no-store', signal });
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            const page = await r.json();
-            const added = await OPDB.addArticles(page.articles);
-            newArticles.push(...added);
-            report(added);
-            cursor = page.cursor;
-            await OPDB.setMeta('cursor:' + siteId, cursor);
-            if (!page.more) break;
-          }
+          const r = await get('api/articles/batch', {
+            method: 'POST', cache: 'no-store', signal,
+            headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sites: ask }),
+          });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          answer = (await r.json()).sites;
         } catch (e) {
           stopped();
-          result.errors.push(`${siteId}: ${e.message}`);
+          result.errors.push(`articles: ${e.message}`);
+          break;
         }
+        const again = {};
+        for (const [siteId, page] of Object.entries(answer)) {
+          if (page.error) { result.errors.push(`${siteId}: ${page.error}`); finished++; continue; }
+          const list = isShow(siteId)
+            ? page.articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, keepFor(settings, kinds[siteId]))
+            : page.articles;
+          const added = await OPDB.addArticles(list);
+          newArticles.push(...added);
+          report(added);
+          if (isShow(siteId)) { finished++; continue; }
+          const ids = new Set(added.map((a) => a.id));
+          refreshed.push(...await OPDB.refreshArticles(list.filter((a) => !ids.has(a.id))));
+          await OPDB.setMeta('cursor:' + siteId, page.cursor);
+          if (page.more) again[siteId] = page.cursor; else finished++;
+        }
+        ask = again;
       }
       result.added = newArticles.length;
 
@@ -244,16 +270,18 @@
       // plus those of articles whose images a stopped sync didn't finish.
       const images = await open(IMAGE_CACHE);
       const leftover = (await Promise.all((await OPDB.getMeta('imagesPending', [])).map((id) => OPDB.getArticle(id)))).filter(Boolean);
-      const wanted = images ? [...new Set([...newArticles, ...leftover].flatMap(imagesOf))] : [];
-      let n = 0;
-      await mapLimit(wanted, 6, async (url) => {
+      const wanted = images ? [...new Set([...newArticles, ...refreshed, ...leftover].flatMap((a) => imagesToSync(a, settings)))] : [];
+      let n = 0, imageBytes = 0;
+      const lowImages = settings.lowImagesOnCellular !== false && connection() === 'cellular';
+      // HTTP/2 carries these over one connection: many at once hides the round trips.
+      await mapLimit(wanted, 16, async (url) => {
         if (signal.aborted) return;
         if (!(await images.match(url))) {
           // Stored under the plain URL whatever the quality, so articles find it.
-          const r = await get(withQuality(url, settings), { signal });
-          if (r.ok) { await images.put(url, r); result.images++; }
+          const r = await get(imageUrl(url, settings), { signal });
+          if (r.ok) { imageBytes += Number(r.headers.get('content-length') || 0); await images.put(url, r); result.images++; }
         }
-        onProgress({ phase: 'images', done: ++n, total: wanted.length });
+        onProgress({ phase: 'images', done: ++n, total: wanted.length, bytes: imageBytes, low: lowImages });
       });
       stopped();
       await OPDB.setMeta('imagesPending', []);
@@ -268,10 +296,11 @@
           for (const [i, a] of pending.entries()) {
             stopped();
             const total = mediaSize(a, settings);
-            onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title });
+            const kind = a.media.type.startsWith('video') ? 'video' : 'episode';
+            onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title, kind });
             try {
               await downloadMedia(a, (bytes, size) =>
-                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: size || total, title: a.title }), signal);
+                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: size || total, title: a.title, kind }), signal);
               result.media++;
             } catch (e) {
               stopped();
@@ -282,6 +311,7 @@
         }
       }
 
+      onProgress({ phase: 'cleanup' });
       result.removed = (await prune(settings)) + (await removeDeselected(settings));
       await collectGarbage();
       await OPDB.setMeta('lastSync', { at: Date.now(), ...result });
@@ -466,7 +496,7 @@
   }
 
   self.OPSync = {
-    run, prune, removeSite, quality, withQuality, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
+    run, prune, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
     isMediaCached, pendingMedia, downloadMedia,
     episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,

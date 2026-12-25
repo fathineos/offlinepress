@@ -4,8 +4,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
 import { db, q } from './db.js';
-import { fetchAll, fetchMedia, fetchNews, lastMediaRun, loadSites } from './fetcher.js';
-import { convertOriginals, getImage } from './images.js';
+import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
+import { convertOriginals, getImage, prepareStoredImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
@@ -23,9 +23,13 @@ function send(req, res, status, body, headers = {}) {
   let buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
   const h = { 'content-type': 'application/json; charset=utf-8', ...headers };
   const compressible = /json|text|javascript|svg|manifest/.test(h['content-type']);
-  if (compressible && buf.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-    buf = zlib.gzipSync(buf);
-    h['content-encoding'] = 'gzip';
+  const accept = req.headers['accept-encoding'] || '';
+  if (compressible && buf.length > 1024 && /\b(br|gzip)\b/.test(accept)) {
+    // Brotli is ~20% smaller than gzip on article HTML; quality 5 keeps it fast.
+    const br = /\bbr\b/.test(accept);
+    buf = br ? zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } })
+      : zlib.gzipSync(buf);
+    h['content-encoding'] = br ? 'br' : 'gzip';
     h.vary = 'accept-encoding';
   }
   h['content-length'] = buf.length;
@@ -84,6 +88,34 @@ async function apiPrepare(req, res) {
     states[id] = st;
   }
   send(req, res, 200, { states }, { 'cache-control': 'no-store' });
+}
+
+const BATCH = 600; // articles in one batch response, over all sites
+
+/**
+ * POST /api/articles/batch {sites: {siteId: since, ...}}: new articles of many
+ * sites in one request (one round trip instead of one per site). Each site
+ * answers like GET /api/articles; a site cut short by the batch size says
+ * more: true, and the app asks again from its cursor.
+ */
+async function apiArticlesBatch(req, res) {
+  seen(req);
+  const want = (await readJson(req))?.sites;
+  if (!want || typeof want !== 'object') return send(req, res, 400, { error: 'expected {sites: {id: since}}' }, CORS);
+  const known = new Set(loadSites().map((s) => s.id));
+  const out = {};
+  let budget = BATCH;
+  for (const [site, since] of Object.entries(want)) {
+    if (!known.has(site)) { out[site] = { error: 'unknown site' }; continue; }
+    const from = Number(since) || 0;
+    if (budget <= 0) { out[site] = { articles: [], more: true, cursor: from }; continue; }
+    const n = Math.min(PAGE, budget);
+    const rows = q.articlesSince.all(site, from, n + 1);
+    const articles = rows.slice(0, n).map(toArticle);
+    budget -= articles.length;
+    out[site] = { articles, more: rows.length > n, cursor: articles.at(-1)?.fetchedAt ?? from };
+  }
+  send(req, res, 200, { sites: out }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 function apiArticles(req, res, url) {
@@ -259,6 +291,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
+    if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
     const dev = seen(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
     if (url.pathname === '/api/sites') return apiSites(req, res);
@@ -280,7 +313,9 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
-  convertOriginals().catch((e) => log('image conversion error', e)); // older caches only
+  try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
+  convertOriginals().catch((e) => log('image conversion error', e)) // older caches only
+    .then(prepareStoredImages); // and any stored article's images not ready yet
   // News every FETCH_INTERVAL_MIN; podcasts and videos every MEDIA_INTERVAL_HOURS,
   // counted from the last media run (kept in the database), so a restart
   // doesn't start the big downloads again.

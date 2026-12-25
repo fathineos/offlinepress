@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '41'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '45'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -48,7 +48,7 @@ function dayLabel(ts) {
   return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-const mb = (b) => `${Math.round((b || 0) / 1048576)} MB`;
+const mb = (b) => { const m = (b || 0) / 1048576; return `${m > 0 && m < 10 ? m.toFixed(1) : Math.round(m)} MB`; };
 
 function clock(sec) {
   sec = Math.round(sec || 0);
@@ -148,13 +148,21 @@ async function renderStatus() {
   $syncBtn.title = tip;
   if (progress) {
     let pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
-    let label = `Syncing ${siteName(progress.site)}…`;
-    if (progress.phase === 'images') label = `Saving images ${progress.done}/${progress.total}`;
+    // What is downloading now, most useful part first (the line is cut short on narrow screens).
+    const n = (x) => x.toLocaleString();
+    let label = progress.found
+      ? `New articles: ${n(progress.found)} · checked ${progress.done}/${progress.total} sources`
+      : `Checking ${progress.total} source${progress.total === 1 ? '' : 's'} for new articles…`;
+    if (progress.phase === 'images') {
+      label = `Downloading images ${n(progress.done)}/${n(progress.total)}${progress.bytes ? ` · ${mb(progress.bytes)}` : ''}${progress.low ? ' · low quality on mobile data' : ''}`;
+    }
     if (progress.phase === 'queued') label = queueLabel(progress);
     if (progress.phase === 'media') {
       pct = progress.size ? Math.min(100, Math.round((progress.bytes / progress.size) * 100)) : 0;
-      label = `Downloading ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}`;
+      const what = progress.kind === 'video' ? 'video' : 'episode';
+      label = `Downloading ${what} ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}${progress.title ? ` · ${progress.title}` : ''}`;
     }
+    if (progress.phase === 'cleanup') { pct = 100; label = 'Finishing: removing old articles and files…'; }
     // Built once per sync and updated in place (no flicker while it counts).
     if (!$status.querySelector('.progress-label')) {
       $status.replaceChildren(
@@ -186,7 +194,7 @@ async function sync({ manual = false } = {}) {
   if (!navigator.onLine) { if (manual) toast('You are offline. Saved articles are still readable.'); return; }
   if (!settings.sites.length) { if (manual) location.hash = '#/sites'; return; }
   try {
-    progress = { phase: 'articles', done: 0, total: settings.sites.length, site: settings.sites[0] };
+    progress = { phase: 'articles', done: 0, total: settings.sites.length };
     renderStatus();
     let queued = false;
     const r = await OPSync.run({
@@ -802,8 +810,8 @@ async function renderSites() {
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
     h('input', { type: 'checkbox', class: 'switch', checked: settings[key], onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: e.target.checked }); } }));
 
-  const select = (key, label, options, after, current = settings[key]) => h('label', { class: 'row' },
-    h('span', { class: 'label' }, label),
+  const select = (key, label, options, after, current = settings[key], hint) => h('label', { class: 'row' },
+    h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
     h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: isNaN(e.target.value) ? e.target.value : Number(e.target.value) }); after?.(); } },
       options.map(([v, t]) => h('option', { value: v, selected: String(current) === String(v) }, t))));
 
@@ -838,6 +846,9 @@ async function renderSites() {
           h('small', {}, 'For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on')),
         h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); } },
           [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([v, t]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, t)))),
+      select('inlineImageDays', 'Pictures inside articles', [[1, 'Last day'], [2, 'Last 2 days'], [3, 'Last 3 days'], [7, 'Last week'], [0, 'All articles']], null, undefined,
+        'Downloaded with sync for articles this recent. Older ones keep their main picture; the others load when you open the article online'),
+      toggle('lowImagesOnCellular', 'Lower image quality on mobile data', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t apply here' : 'Images download in low quality over mobile data, whatever the quality above'),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
       select('keepDays', 'Keep news for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings)),
       select('keepEpisodes', 'Keep podcast episodes', EPISODES, keepChanged('episode')),
@@ -850,7 +861,7 @@ async function renderSites() {
 
     h('h2', { class: 'section-title' }, 'Stats'),
     h('div', { class: 'panel' },
-      h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, 'Usage stats', h('small', {}, 'Devices syncing now and downloads per source')), h('span', { 'aria-hidden': 'true' }, '›'))),
+      h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, 'Usage stats', h('small', {}, 'Devices syncing now and devices per source')), h('span', { 'aria-hidden': 'true' }, '›'))),
 
     h('h2', { class: 'section-title' }, 'Storage'),
     h('p', { class: 'hint' }, `App version ${APP_VERSION}`),

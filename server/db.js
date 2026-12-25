@@ -102,6 +102,10 @@ export const q = {
     ON CONFLICT(hash) DO UPDATE SET seen_at = excluded.seen_at`),
   pruneImages: db.prepare('DELETE FROM images WHERE seen_at < ?'),
   getImage: db.prepare('SELECT url FROM images WHERE hash = ?'),
+  allImageHashes: db.prepare('SELECT hash FROM images ORDER BY seen_at DESC'),
+  textArticles: db.prepare('SELECT id, image, content FROM articles WHERE media_url IS NULL'),
+  // fetched_at moves to now so phones get the article again (and update their copy).
+  setPictures: db.prepare('UPDATE articles SET image = ?, content = ?, fetched_at = ? WHERE id = ?'),
   getFailure: db.prepare('SELECT attempts, last_at FROM failures WHERE url = ?'),
   putFailure: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 1, ?)
     ON CONFLICT(url) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at`),

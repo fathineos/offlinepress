@@ -27,6 +27,7 @@ export function proxyImage(absUrl) {
   if (!absUrl || !/^https?:\/\//i.test(absUrl)) return null;
   const h = hash(absUrl);
   q.putImage.run(h, absUrl, Date.now());
+  prepareImages([h]);
   return `img/${h}`;
 }
 
@@ -89,20 +90,59 @@ async function makeVariants(h, src, type) {
   }
 }
 
+// Images the site wouldn't give us: not asked again for a while, so phones
+// syncing don't each wait on the same failing download.
+const FAILED_FOR_MS = 6 * 3600e3;
+const failed = new Map(); // hash -> when it failed
+
 /** Make sure all qualities exist; the original is then deleted (or never kept). */
 function ensureVariants(h) {
   if (hasAll(h)) return true;
+  if (Date.now() - (failed.get(h) || 0) < FAILED_FOR_MS) return false;
   return once(h, async () => {
     const orig = path.join(dir, h);
     let src;
     if (cached(orig)) src = { buf: fs.readFileSync(orig), type: fs.readFileSync(orig + '.type', 'utf8') };
-    else src = await download(h);
-    if (!src) return false;
+    else src = await download(h).catch((e) => { failed.set(h, Date.now()); throw e; });
+    if (!src) { failed.set(h, Date.now()); return false; }
+    failed.delete(h);
     await makeVariants(h, src.buf, src.type);
     fs.rmSync(orig, { force: true });
     fs.rmSync(orig + '.type', { force: true });
     return true;
   });
+}
+
+// Images are made ready when their article arrives, not when the first phone
+// asks: a sync then only reads files from disk. A few at a time, in the background.
+const PREPARE_AT_ONCE = 3;
+const toPrepare = [];
+const queued = new Set();
+let preparing = 0;
+
+/** Queue images (hashes) to be downloaded and converted now. */
+export function prepareImages(hashes) {
+  for (const h of hashes) {
+    if (queued.has(h) || hasAll(h)) continue;
+    queued.add(h);
+    toPrepare.push(h);
+  }
+  while (preparing < PREPARE_AT_ONCE && toPrepare.length) {
+    preparing++;
+    (async () => {
+      while (toPrepare.length) {
+        const h = toPrepare.shift();
+        try { await ensureVariants(h); } catch { /* logged; a phone asking retries */ }
+        queued.delete(h);
+      }
+      preparing--;
+    })();
+  }
+}
+
+/** At startup: images of stored articles that aren't ready yet (from before this, or interrupted). */
+export function prepareStoredImages() {
+  prepareImages(q.allImageHashes.all().map((r) => r.hash));
 }
 
 /** Return { file, type } for an image at the given quality, making them on first request. */
@@ -130,6 +170,7 @@ export async function convertOriginals() {
 }
 
 export function pruneImageCache(cutoffMs) {
+  for (const [h, at] of failed) if (Date.now() - at > FAILED_FOR_MS) failed.delete(h);
   for (const name of fs.readdirSync(dir)) {
     const f = path.join(dir, name);
     try { if (fs.statSync(f).mtimeMs < cutoffMs) fs.unlinkSync(f); } catch {}
