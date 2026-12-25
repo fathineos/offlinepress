@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '18'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '23'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -71,6 +71,48 @@ function toast(msg, ms = 3000, action) {
 }
 
 const TICK = 'M5 12.5l4.5 4.5L19 7.5';
+const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z';
+
+/**
+ * Swipe a list row sideways: right calls onRight, left calls onLeft, once it has
+ * moved far enough. Vertical drags scroll as usual, and a swipe never opens the link.
+ */
+function swipeable(li, el, { onLeft, onRight }) {
+  const FAR = 72;
+  let id = null, x0 = 0, y0 = 0, dx = 0, swiping = false, swiped = false;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = swiped = false;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!swiping) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { id = null; return; } // scrolling
+      if (Math.abs(mx) < 10) return;
+      swiping = swiped = true;
+      el.setPointerCapture(id);
+      li.classList.add('swiping');
+    }
+    // Follow the finger up to the threshold, then resist.
+    dx = Math.sign(mx) * (Math.abs(mx) <= FAR ? Math.abs(mx) : FAR + (Math.abs(mx) - FAR) / 3);
+    el.style.transform = `translateX(${dx}px)`;
+    li.dataset.dir = dx > 0 ? 'right' : 'left';
+    li.classList.toggle('armed', Math.abs(dx) >= FAR);
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!swiping) return;
+    swiping = false;
+    li.classList.remove('swiping', 'armed');
+    el.style.transform = '';
+    if (e.type === 'pointerup' && Math.abs(dx) >= FAR) (dx > 0 ? onRight : onLeft)();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('click', (e) => { if (swiped) { e.preventDefault(); swiped = false; } }, true);
+}
 
 /** Hide images that aren't cached while offline instead of showing a broken icon. */
 function hideBroken(root) {
@@ -194,19 +236,31 @@ window.addEventListener('hashchange', render);
 
 /* ---------- home: article list ---------- */
 
-const getFilter = () => sessionStorage.getItem('filter') || 'all';
+/** The chip in use. Older names: 'all' is now Unread, 'saved' is now Starred. */
+const getFilter = () => ({ all: 'unread', saved: 'starred' })[sessionStorage.getItem('filter')] || sessionStorage.getItem('filter') || 'unread';
 
 const KINDS = [['news', 'News'], ['podcast', 'Podcasts'], ['video', 'Video']];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
 const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
 const articleKind = (a) => a.media ? (a.media.type.startsWith('video') ? 'video' : 'podcast') : siteKind(a.siteId);
 
+/** Read items live under the Read chip; every other chip but Starred shows unread ones only. */
 function applyFilter(list, f) {
-  if (f === 'unread') return list.filter((a) => !a.read);
-  if (f === 'saved') return list.filter((a) => a.starred);
-  if (f === 'all') return list;
-  if (f.startsWith('kind:')) return list.filter((a) => articleKind(a) === f.slice(5));
-  return list.filter((a) => a.siteId === f);
+  if (f === 'read') return list.filter((a) => a.read);
+  if (f === 'starred') return list.filter((a) => a.starred);
+  const unread = list.filter((a) => !a.read);
+  if (f.startsWith('kind:')) return unread.filter((a) => articleKind(a) === f.slice(5));
+  if (f !== 'unread') return unread.filter((a) => a.siteId === f);
+  return unread;
+}
+
+/** The next unread item after `id` in the list `filter` shows (wrapping round), or null. */
+async function nextUnread(id, filter) {
+  const list = applyFilter(await OPDB.listArticles(), filter === 'read' ? 'unread' : filter).filter((x) => !x.read && x.id !== id);
+  const all = await OPDB.listArticles();
+  const at = all.findIndex((x) => x.id === id);
+  const later = new Set(all.slice(at + 1).map((x) => x.id));
+  return list.find((x) => later.has(x.id)) || list[0] || null;
 }
 
 async function renderHome(restoreScroll) {
@@ -230,7 +284,7 @@ async function renderHome(restoreScroll) {
   const counters = [];
   const chip = (id, label, count) => {
     const small = h('small', {});
-    counters.push(() => { const n = count(); small.textContent = n == null || n === 0 && id !== 'all' && id !== 'unread' ? '' : n; });
+    counters.push(() => { const n = count(); small.textContent = n === 0 && id !== 'unread' ? '' : n; });
     return h('button', {
       class: 'chip', type: 'button', 'aria-pressed': String(filter === id),
       onclick: () => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); },
@@ -238,43 +292,84 @@ async function renderHome(restoreScroll) {
   };
   const unreadOf = (pred) => () => all.filter((a) => !a.read && pred(a)).length;
 
+  // ★ Starred only shows while something is starred (or it is the current filter).
+  const starredChip = chip('starred', [h('span', { class: 'star-glyph' }, '★'), ' Starred'], () => all.filter((a) => a.starred).length);
+  counters.push(() => { starredChip.hidden = filter !== 'starred' && !all.some((a) => a.starred); });
+
   const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Filter' },
-    chip('all', 'All', () => all.length),
     chip('unread', 'Unread', unreadOf(() => true)),
-    all.some((a) => a.starred) ? chip('saved', '★ Saved', () => null) : null,
+    starredChip,
+    chip('read', 'Read', () => all.filter((a) => a.read).length),
     kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null,
     sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), unreadOf((a) => a.siteId === id))));
 
   const shown = applyFilter(all, filter);
-  const rows = new Map(); // article id -> { li, tick }
+  const rows = new Map(); // article id -> { li, star }
 
-  /** Show an article's read state on its row, and refresh every count. */
+  /** Show an article's read and starred state on its row. */
   const paint = (a) => {
     const row = rows.get(a.id);
     if (row) {
       row.li.classList.toggle('read', !!a.read);
-      row.tick.setAttribute('aria-pressed', String(!!a.read));
-      row.tick.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
-      row.tick.title = a.read ? 'Mark as unread' : 'Mark as read';
+      row.li.classList.toggle('starred', !!a.starred); // the swipe shows unstar instead of star
+      row.star.hidden = !a.starred;
     }
   };
   const refresh = () => {
     counters.forEach((f) => f());
     markAll.disabled = !shown.some((a) => !a.read);
   };
-  const setRead = async (list, read) => {
-    for (const a of list) { a.read = read; paint(a); }
-    refresh();
-    await OPDB.setRead(list.map((a) => a.id), read);
+  /** Draw the list again where it was (after Undo, or a change to many rows). */
+  const redraw = async () => { const y = scrollY; await renderHome(); scrollTo(0, y); };
+  const fits = (a) => applyFilter([a], filter).length > 0;
+  /** Slide a row out and close the gap, so the next item moves up into its place. */
+  const removeRow = (a) => {
+    const row = rows.get(a.id);
+    if (!row) return;
+    rows.delete(a.id);
+    const li = row.li;
+    li.style.height = li.offsetHeight + 'px';
+    li.offsetHeight; // start the collapse from the current height
+    li.classList.add('gone');
+    let done = false;
+    const drop = () => {
+      if (done) return;
+      done = true;
+      const prev = li.previousElementSibling, next = li.nextElementSibling;
+      li.remove();
+      // Drop a day heading left with nothing under it.
+      if (prev?.classList.contains('day') && (!next || next.classList.contains('day'))) prev.remove();
+      if (!rows.size) redraw();
+    };
+    li.addEventListener('transitionend', (e) => { if (e.target === li && e.propertyName === 'height') drop(); });
+    setTimeout(drop, 600);
   };
+  /** Show the change at once: rows that no longer belong under this chip leave it. */
+  const apply = (list, undo, message) => {
+    const leaving = list.filter((a) => !fits(a));
+    if (list.length > 1) redraw();
+    else { for (const a of list) (fits(a) ? paint : removeRow)(a); refresh(); }
+    if (message) toast(message, leaving.length ? 6000 : 2500, leaving.length ? { label: 'Undo', run: undo } : undefined);
+  };
+  const setRead = async (list, read, message) => {
+    for (const a of list) a.read = read;
+    await OPDB.setRead(list.map((a) => a.id), read);
+    apply(list, async () => { await OPDB.setRead(list.map((a) => a.id), !read); redraw(); }, message);
+  };
+  const setStar = async (a, starred) => {
+    a.starred = starred;
+    await OPDB.updateArticle(a.id, { starred });
+    apply([a], async () => { await OPDB.updateArticle(a.id, { starred: !starred }); redraw(); },
+      starred ? '★ Starred — kept until you unstar it' : 'Unstarred');
+  };
+  const toggleRead = (a) => setRead([a], !a.read, a.read ? 'Marked as unread' : 'Marked as read');
 
   // ✓✓ (top bar) marks everything in the current filter read, with Undo.
   const markAll = $markAllBtn;
   markAll.onclick = async () => {
     const changed = shown.filter((a) => !a.read);
     if (!changed.length) return;
-    await setRead(changed, true);
-    toast(`Marked ${changed.length} as read`, 6000, { label: 'Undo', run: () => setRead(changed, false) });
+    await setRead(changed, true, `Marked ${changed.length} as read`);
   };
 
   const list = h('ul', { class: 'list' });
@@ -282,26 +377,35 @@ async function renderHome(restoreScroll) {
   for (const a of shown) {
     const d = dayLabel(a.publishedAt);
     if (d !== day) { day = d; list.append(h('li', { class: 'day' }, d)); }
-    // ✓ toggles read/unread without opening the item.
-    const tick = h('button', {
-      class: 'tick', type: 'button', onclick: () => setRead([a], !a.read),
-    }, svg(TICK));
+    const star = h('span', { class: 'star', 'aria-label': 'Starred' }, '★');
+    // Swipe right to star, left to mark read (again to undo). Keys s and r do the same.
+    const link = h('a', {
+      href: `#/a/${a.id}`, draggable: 'false',
+      onkeydown: (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.key === 's') setStar(a, !a.starred);
+        else if (e.key === 'r') toggleRead(a);
+      },
+    },
+      h('div', {},
+        h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), star),
+        h('h2', { lang: a.lang }, a.title),
+        a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
+      a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null);
     const li = h('li', { class: 'item' + (a.image ? '' : ' noimg') },
-      h('a', { href: `#/a/${a.id}` },
-        h('div', {},
-          h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), a.starred ? h('span', {}, '★') : null),
-          h('h2', { lang: a.lang }, a.title),
-          a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
-        a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null),
-      tick);
-    rows.set(a.id, { li, tick });
+      h('div', { class: 'swipe-bg', 'aria-hidden': 'true' },
+        h('span', { class: 'swipe-star' }, svg(STAR)), h('span', { class: 'swipe-read' }, svg(TICK))),
+      link);
+    swipeable(li, link, { onRight: () => setStar(a, !a.starred), onLeft: () => toggleRead(a) });
+    rows.set(a.id, { li, star });
     paint(a);
     list.append(li);
   }
 
+  const caughtUp = all.length && !['read', 'starred'].includes(filter);
   const body = shown.length ? list : h('div', { class: 'empty' },
-    h('h2', {}, all.length ? 'Nothing here' : 'No articles yet'),
-    h('p', {}, all.length ? 'Try another filter.' : navigator.onLine ? 'Tap sync to download articles from your sites.' : 'Connect to the internet once to download articles.'),
+    h('h2', {}, caughtUp ? 'All caught up' : all.length ? 'Nothing here' : 'No articles yet'),
+    h('p', {}, caughtUp ? 'Nothing unread here. What you have read is under Read.' : all.length ? 'Try another filter.' : navigator.onLine ? 'Tap sync to download articles from your sites.' : 'Connect to the internet once to download articles.'),
     !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now') : null);
 
   refresh();
@@ -315,35 +419,42 @@ async function renderHome(restoreScroll) {
 async function renderArticle(id) {
   const a = await OPDB.getArticle(id);
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Article not found'), h('a', { class: 'btn', href: '#/' }, 'Back'))); return; }
-  if (!a.read) OPDB.updateArticle(id, { read: true });
 
   const starBtn = h('button', {
     class: 'icon-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
-    'aria-label': 'Keep this article', title: 'Keep (never auto-delete)',
+    'aria-label': 'Star (keep this article)', title: 'Star · starred items are never removed automatically',
     onclick: async () => {
       a.starred = !a.starred;
       await OPDB.updateArticle(id, { starred: a.starred });
       starBtn.classList.toggle('on', a.starred);
       starBtn.setAttribute('aria-pressed', String(a.starred));
-      toast(a.starred ? 'Kept — it won’t be removed automatically' : 'No longer kept');
+      toast(a.starred ? '★ Starred — kept until you unstar it' : 'Unstarred');
     },
-  }, svg('M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z'));
+  }, svg(STAR));
 
-  // ✓: opening marks it read; tap to mark it unread again (and back).
-  a.read = true;
+  // ✓ marks it read and moves on to the next unread item (Back keeps it unread).
+  // On something already read, ✓ marks it unread again.
+  const next = await nextUnread(id, getFilter());
+  const doneAndNext = async () => {
+    a.read = true;
+    await OPDB.updateArticle(id, { read: true });
+    if (next) { location.replace(`#/a/${next.id}`); toast('Marked as read'); }
+    else { location.replace('#/'); toast('Marked as read · all caught up'); }
+  };
   const readBtn = h('button', {
     class: 'icon-btn on-tick', type: 'button',
     onclick: async () => {
-      a.read = !a.read;
+      if (!a.read) return doneAndNext();
+      a.read = false;
       paintRead();
-      toast(a.read ? 'Marked as read' : 'Marked as unread');
-      await OPDB.updateArticle(id, { read: a.read });
+      toast('Marked as unread');
+      await OPDB.updateArticle(id, { read: false });
     },
   }, svg(TICK));
   const paintRead = () => {
-    readBtn.setAttribute('aria-pressed', String(a.read));
-    readBtn.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read');
-    readBtn.title = a.read ? 'Read · tap to mark unread' : 'Unread · tap to mark read';
+    readBtn.setAttribute('aria-pressed', String(!!a.read));
+    readBtn.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read and open the next unread');
+    readBtn.title = a.read ? 'Read · tap to mark unread' : 'Mark as read · next unread';
   };
   paintRead();
 
@@ -357,9 +468,6 @@ async function renderArticle(id) {
   const showLead = a.image && !a.media && !a.content.includes(a.image);
   const player = a.media ? mediaPlayer(a) : null;
 
-  // Next unread article in the current filter.
-  const list = applyFilter(await OPDB.listArticles(), getFilter());
-  const next = list.slice(list.findIndex((x) => x.id === id) + 1).find((x) => !x.read);
 
   $view.replaceChildren(h('article', { class: 'reader' },
     h('div', { class: 'reader-tools' },
@@ -378,7 +486,8 @@ async function renderArticle(id) {
     content,
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
-      next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, 'Next unread →') : h('a', { class: 'btn secondary', href: '#/' }, 'Back to list'))));
+      a.read ? (next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, 'Next unread →') : h('a', { class: 'btn secondary', href: '#/' }, 'Back to list'))
+        : h('button', { class: 'btn', type: 'button', onclick: doneAndNext }, next ? 'Mark read · next →' : 'Mark read · back to list'))));
   hideBroken($view);
   scrollTo(0, 0);
 }
