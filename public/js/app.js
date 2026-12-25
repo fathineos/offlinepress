@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '47'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '48'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -168,8 +168,8 @@ async function renderStatus() {
     if (progress.phase === 'queued') label = queueLabel(progress);
     if (progress.phase === 'media') {
       pct = progress.size ? Math.min(100, Math.round((progress.bytes / progress.size) * 100)) : 0;
-      const what = progress.kind === 'video' ? 'video' : 'episode';
-      label = `Downloading ${what} ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}${progress.title ? ` · ${progress.title}` : ''}`;
+      const what = progress.kind === 'video' ? 'videos' : 'podcasts';
+      label = `Downloading ${what} ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}`;
     }
     if (progress.phase === 'cleanup') { pct = 100; label = 'Finishing: removing old articles and files…'; }
     // Built once per sync and updated in place (no flicker while it counts).
