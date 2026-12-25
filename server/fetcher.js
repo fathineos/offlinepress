@@ -91,10 +91,11 @@ export function fetchAll() {
     let changes = 0;
     for (const site of sites) {
       changes += site.type === 'youtube' || site.type === 'podcast'
-        ? q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow).changes
+        ? q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow, Date.now() - 30 * day).changes
         : q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
     }
     changes += q.pruneRemovedSites.run(JSON.stringify(sites.map((s) => s.id))).changes;
+    q.pruneEpisodeList.run(Date.now() - 7 * day, JSON.stringify(sites.map((s) => s.id)));
     q.touchMediaImages.run(Date.now());
     const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
     const cutoff = Date.now() - longest * day;

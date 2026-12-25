@@ -55,6 +55,20 @@ db.exec(`
     PRIMARY KEY (device, article_id)
   );
   CREATE INDEX IF NOT EXISTS idx_downloads_site_at ON downloads(site_id, at);
+  -- Every episode a podcast feed lists, stored or not, so the app can offer
+  -- older ones; item is the feed entry (JSON) needed to download it later.
+  CREATE TABLE IF NOT EXISTS episodes (
+    id           TEXT PRIMARY KEY,
+    site_id      TEXT NOT NULL,
+    title        TEXT,
+    published_at INTEGER,
+    duration     INTEGER,
+    bytes        INTEGER,
+    item         TEXT NOT NULL,
+    seen_at      INTEGER NOT NULL,
+    requested_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_episodes_site ON episodes(site_id, published_at);
 `);
 
 // Columns added after the first release (media for video/audio sources).
@@ -87,8 +101,24 @@ export const q = {
     ON CONFLICT(url) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at`),
   pruneArticles: db.prepare('DELETE FROM articles WHERE fetched_at < ?'),
   pruneSite: db.prepare('DELETE FROM articles WHERE site_id = ? AND fetched_at < ?'),
+  // Keeps the newest N, and older ones a device asked for since ?3.
   pruneEpisodes: db.prepare(`DELETE FROM articles WHERE site_id = ?1 AND id NOT IN
-    (SELECT id FROM articles WHERE site_id = ?1 ORDER BY published_at DESC LIMIT ?2)`),
+    (SELECT id FROM articles WHERE site_id = ?1 ORDER BY published_at DESC LIMIT ?2)
+    AND id NOT IN (SELECT id FROM episodes WHERE requested_at > ?3)`),
+  articleById: db.prepare('SELECT * FROM articles WHERE id = ?'),
+  deleteArticle: db.prepare('DELETE FROM articles WHERE id = ?'),
+  upsertEpisode: db.prepare(`INSERT INTO episodes (id, site_id, title, published_at, duration, bytes, item, seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title,
+    published_at = excluded.published_at, duration = excluded.duration, bytes = excluded.bytes,
+    item = excluded.item, seen_at = excluded.seen_at`),
+  listEpisodes: db.prepare(`SELECT e.id, e.title, e.published_at, COALESCE(e.duration, a.duration) AS duration,
+    COALESCE(e.bytes, a.media_bytes) AS bytes, a.id IS NOT NULL AS stored
+    FROM episodes e LEFT JOIN articles a ON a.id = e.id WHERE e.site_id = ? ORDER BY e.published_at DESC`),
+  getEpisode: db.prepare('SELECT * FROM episodes WHERE id = ?'),
+  requestEpisode: db.prepare('UPDATE episodes SET requested_at = ? WHERE id = ?'),
+  // Episodes gone from their feed (or from the catalog), unless stored.
+  pruneEpisodeList: db.prepare(`DELETE FROM episodes WHERE (seen_at < ?1 OR site_id NOT IN (SELECT value FROM json_each(?2)))
+    AND id NOT IN (SELECT id FROM articles)`),
   pruneRemovedSites: db.prepare('DELETE FROM articles WHERE site_id NOT IN (SELECT value FROM json_each(?))'),
   // Episode thumbnails live as long as their episode, which can be months.
   touchMediaImages: db.prepare(`UPDATE images SET seen_at = ?1 WHERE hash IN

@@ -9,6 +9,7 @@ import { convertOriginals, getImage } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
+import { prepare } from './episodes.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -50,20 +51,48 @@ function apiSites(req, res) {
 
 const PAGE = 200;
 
+// Image paths are relative to the app; older rows stored them as /img/...
+const rel = (s) => s && s.replaceAll('src="/img/', 'src="img/');
+/** An articles row as the app stores it. */
+const toArticle = (r) => ({
+  id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
+  content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
+  publishedAt: r.published_at, fetchedAt: r.fetched_at,
+  media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
+});
+
+/** GET ?site=: every episode the podcast's feed lists, and whether the server has it. */
+function apiEpisodes(req, res, url) {
+  const site = loadSites().find((s) => s.id === url.searchParams.get('site'));
+  if (!site || site.type !== 'podcast') return send(req, res, 400, { error: 'not a podcast' }, CORS);
+  const episodes = q.listEpisodes.all(site.id).map((e) => ({
+    id: e.id, title: e.title, publishedAt: e.published_at, duration: e.duration, bytes: e.bytes, stored: !!e.stored,
+  }));
+  send(req, res, 200, { episodes }, { ...CORS, 'cache-control': 'no-store' });
+}
+
+/** POST {ids}: episodes a device wants. Ready ones come back whole; the rest are downloaded here first. */
+async function apiPrepare(req, res) {
+  seen(req);
+  const ids = (await readJson(req))?.ids;
+  if (!Array.isArray(ids)) return send(req, res, 400, { error: 'ids missing' });
+  const states = {};
+  for (const id of ids.slice(0, 500)) {
+    if (typeof id !== 'string') continue;
+    const st = prepare(id);
+    if (st.state === 'ready') st.article = toArticle(q.articleById.get(id));
+    states[id] = st;
+  }
+  send(req, res, 200, { states }, { 'cache-control': 'no-store' });
+}
+
 function apiArticles(req, res, url) {
   const site = url.searchParams.get('site');
   const since = Number(url.searchParams.get('since') || 0);
   if (!site || !loadSites().some((s) => s.id === site)) return send(req, res, 400, { error: 'unknown site' }, CORS);
   const rows = q.articlesSince.all(site, since, PAGE + 1);
   const more = rows.length > PAGE;
-  // Image paths are relative to the app; older rows stored them as /img/...
-  const rel = (s) => s && s.replaceAll('src="/img/', 'src="img/');
-  const articles = rows.slice(0, PAGE).map((r) => ({
-    id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
-    content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
-    publishedAt: r.published_at, fetchedAt: r.fetched_at,
-    media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
-  }));
+  const articles = rows.slice(0, PAGE).map(toArticle);
   send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
 }
 
@@ -223,10 +252,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
+    if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     const dev = seen(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
     if (url.pathname === '/api/sites') return apiSites(req, res);
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
+    if (url.pathname === '/api/episodes') return apiEpisodes(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);

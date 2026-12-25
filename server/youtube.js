@@ -74,8 +74,15 @@ export async function makeVariants(file) {
   for (const quality of Object.keys(MEDIA_VARIANTS)) await makeVariant(file, quality);
 }
 
-async function makeVariant(file, quality) {
+const making = new Map(); // output file -> its encode, so two callers share one
+
+function makeVariant(file, quality) {
   const out = path.join(mediaDir, variantName(file, quality));
+  if (!making.has(out)) making.set(out, encode(file, quality, out).finally(() => making.delete(out)));
+  return making.get(out);
+}
+
+async function encode(file, quality, out) {
   if (fs.existsSync(out)) return fs.statSync(out).size;
   const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
   const t0 = Date.now();
@@ -186,9 +193,16 @@ export async function fetchYouTubeSite(site) {
 export function pruneMedia() {
   const keep = new Set(q.mediaFiles.all().flatMap((r) => [path.basename(r.media_url),
     ...Object.keys(MEDIA_VARIANTS).map((v) => variantName(r.media_url, v))]));
+  // Files changed in the last half hour may belong to a download still under
+  // way (an episode a device asked for, its smaller versions): next time.
+  const recent = Date.now() - 30 * 60e3;
   let n = 0;
   for (const f of fs.readdirSync(mediaDir)) {
-    if (!keep.has(f)) { fs.rmSync(path.join(mediaDir, f), { force: true, recursive: true }); n++; }
+    if (keep.has(f)) continue;
+    const file = path.join(mediaDir, f);
+    try { if (fs.statSync(file).mtimeMs > recent) continue; } catch { continue; }
+    fs.rmSync(file, { force: true, recursive: true });
+    n++;
   }
   return n;
 }

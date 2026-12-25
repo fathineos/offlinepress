@@ -312,20 +312,20 @@
     // Podcasts and videos: each show keeps its newest N episodes, however old.
     const extra = new Set();
     const byShow = {};
-    for (const a of await OPDB.listArticles()) if (a.media) (byShow[a.siteId] ||= []).push(a);
+    for (const a of await OPDB.listArticles()) if (a.media && !a.picked) (byShow[a.siteId] ||= []).push(a);
     const kinds = Object.fromEntries(catalog.map((s) => [s.id, s.kind]));
     for (const [siteId, eps] of Object.entries(byShow)) {
       // Older catalogs have no kind: tell by the file.
       const kind = kinds[siteId] || (eps[0].media.type.startsWith('video') ? 'video' : 'podcast');
       eps.sort((x, y) => y.publishedAt - x.publishedAt).slice(keepFor(settings, kind)).forEach((a) => extra.add(a.id));
     }
-    return (await OPDB.deleteWhere((a) => !a.starred && (a.media ? extra.has(a.id) : a.fetchedAt < cutoff(a)))).length;
+    return (await OPDB.deleteWhere((a) => !a.starred && !a.picked && (a.media ? extra.has(a.id) : a.fetchedAt < cutoff(a)))).length;
   }
 
   /** Drop articles of sites that are no longer turned on (kept ones stay). */
   async function removeDeselected(settings) {
     const on = new Set(settings.sites);
-    return (await OPDB.deleteWhere((a) => !a.starred && !on.has(a.siteId))).length;
+    return (await OPDB.deleteWhere((a) => !a.starred && !a.picked && !on.has(a.siteId))).length;
   }
 
   /** Delete cached images and media that no stored article uses any more. */
@@ -348,10 +348,115 @@
 
   /** A site was turned off: remove its articles, images and media now. */
   async function removeSite(siteId) {
-    const removed = await OPDB.deleteWhere((a) => a.siteId === siteId && !a.starred);
+    const removed = await OPDB.deleteWhere((a) => a.siteId === siteId && !a.starred && !a.picked);
     await OPDB.setMeta('cursor:' + siteId, 0);
     await collectGarbage();
     return removed.length;
+  }
+
+  /* ----- podcast episodes picked from a show's full list ----- */
+
+  // Episodes asked for stay in the 'picks' meta list until they're on the
+  // device (or failed), so a closed app carries on next time it opens.
+  // pickState: id -> { state: 'preparing' | 'downloading' | 'failed', position, bytes, size, error }
+  const pickState = new Map();
+  let picking = null, pickController = null;
+  const changed = () => self.dispatchEvent(new Event('op-picks'));
+
+  /** Every episode a podcast's feed lists (online only). */
+  async function episodes(siteId) {
+    const r = await fetch(`api/episodes?site=${encodeURIComponent(siteId)}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return (await r.json()).episodes;
+  }
+
+  async function setPicks(fn) {
+    const next = fn(await OPDB.getMeta('picks', []));
+    await OPDB.setMeta('picks', next);
+    return next;
+  }
+
+  /** Download these episodes to the device (the server fetches older ones first). */
+  async function pick(ids) {
+    await setPicks((p) => [...new Set([...p, ...ids])]);
+    for (const id of ids) if (!pickState.has(id) || pickState.get(id).state === 'failed') pickState.set(id, { state: 'preparing' });
+    changed();
+    return runPicks();
+  }
+
+  /** Stop downloading picked episodes (the ones on the device stay). */
+  async function unpick(ids) {
+    await setPicks((p) => p.filter((id) => !ids.includes(id)));
+    for (const id of ids) pickState.delete(id);
+    if (!(await OPDB.getMeta('picks', [])).length) pickController?.abort();
+    changed();
+  }
+
+  function runPicks() {
+    if (picking) return picking;
+    pickController = new AbortController();
+    const { signal } = pickController;
+    picking = (async () => {
+      while (!signal.aborted) {
+        const pending = await OPDB.getMeta('picks', []);
+        if (!pending.length) break;
+        let states;
+        try {
+          const r = await get('api/episodes/prepare', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: pending }), signal,
+          });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          states = (await r.json()).states;
+        } catch {
+          break; // offline or stopped: carries on next time
+        }
+        let waitingOnServer = false;
+        for (const id of pending) {
+          if (signal.aborted) break;
+          if (!(await OPDB.getMeta('picks', [])).includes(id)) continue; // cancelled meanwhile
+          const st = states[id] || { state: 'unknown' };
+          if (st.state === 'preparing') {
+            pickState.set(id, { state: 'preparing', position: st.position });
+            waitingOnServer = true;
+            continue;
+          }
+          if (st.state !== 'ready') {
+            pickState.set(id, { state: 'failed', error: st.error || 'not available any more' });
+            await setPicks((p) => p.filter((x) => x !== id));
+            changed();
+            continue;
+          }
+          report(await OPDB.addArticles([st.article]));
+          await OPDB.updateArticle(id, { picked: true }); // kept until removed by hand
+          const a = await OPDB.getArticle(id);
+          pickState.set(id, { state: 'downloading', bytes: 0, size: mediaSize(a, await OPDB.getSettings()) });
+          changed();
+          try {
+            if (hasCache && a.media && !(await isMediaCached(a))) {
+              await downloadMedia(a, (bytes, size) => { pickState.set(id, { state: 'downloading', bytes, size }); changed(); }, signal);
+            }
+            pickState.delete(id);
+            await setPicks((p) => p.filter((x) => x !== id));
+          } catch (e) {
+            if (signal.aborted) break;
+            pickState.set(id, { state: 'failed', error: e.message });
+            await setPicks((p) => p.filter((x) => x !== id));
+          }
+          changed();
+        }
+        changed();
+        if (waitingOnServer) { try { await sleep(5000, signal); } catch { break; } }
+      }
+    })().finally(() => { picking = null; pickController = null; changed(); });
+    return picking;
+  }
+
+  /** Take an episode off the device (and out of the picks). */
+  async function removeEpisode(id) {
+    await unpick([id]);
+    await OPDB.deleteWhere((a) => a.id === id);
+    await collectGarbage();
+    changed();
   }
 
   async function clearFiles() {
@@ -363,6 +468,7 @@
   self.OPSync = {
     run, prune, removeSite, quality, withQuality, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
     isMediaCached, pendingMedia, downloadMedia,
+    episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };
 })();
