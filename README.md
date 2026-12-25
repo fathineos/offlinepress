@@ -81,6 +81,11 @@ efsyn.gr and other sites directly (CORS blocks it).
   sync it shows the time left from what remains and the speed so far. In the queue, a waiting
   device sends its estimate and the syncing one how long it still needs, so the wait shown
   comes from the real work, not from an average sync.
+- **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
+  `s/<id>` on the server: the article alone, readable by anyone who can reach the server, with
+  no list, stars or read state, and nothing stored on their device. Opened offline where the
+  app is installed, the link opens the app's own copy instead. A link stops working once the
+  server deletes the article (see retention).
 - Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
   "next unread", text size and dark mode.
 - It asks the browser for persistent storage, so Android won't clear your offline articles
@@ -210,6 +215,7 @@ versions (see the table above). Episode notes become the article text.
   request (at most 600 articles in all; a site cut short says `more`)
 - `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
   what a sync from those cursors would download (counts and bytes)
+- `GET /s/<id>`: one article as a page of its own (the share link)
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two
