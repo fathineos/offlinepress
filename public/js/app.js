@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '40'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '41'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -731,7 +731,7 @@ async function renderStats() {
       const list = catalog.filter((x) => (x.kind || 'news') === k)
         .sort((x, y) => (by[y.id]?.total || 0) - (by[x.id]?.total || 0) || x.name.localeCompare(y.name));
       if (!list.length) return null;
-      const sum = (f) => list.reduce((t, x) => t + (by[x.id]?.[f] || 0), 0);
+      const sum = (f) => s.kinds?.[k]?.[f] ?? 0; // each device once, however many sources it uses
       return [
         h('h3', { class: 'stats-kind' }, label),
         h('div', { class: 'panel' }, h('table', { class: 'stats' },
@@ -748,7 +748,7 @@ async function renderStats() {
         h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, `waiting in line${s.typicalSyncSeconds ? ` · a sync takes about ${Math.max(1, Math.round(s.typicalSyncSeconds / 60))} min` : ''}`))),
       h('p', { class: 'hint' }, 'Devices that synced'),
       h('div', { class: 'tiles' }, tile(d.today, 'today'), tile(d.week, '7 days'), tile(d.month, '30 days'), tile(d.total, 'ever')),
-      h('p', { class: 'hint' }, 'Downloads: each item counts once per device that saved it.'),
+      h('p', { class: 'hint' }, 'Devices that downloaded from each source. “All” counts each device once.'),
       ...sections.flat().filter(Boolean),
       h('p', { class: 'hint small' }, `Updated ${new Date(s.serverTime).toLocaleTimeString()} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.`));
   };

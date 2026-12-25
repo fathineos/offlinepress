@@ -51,8 +51,8 @@ efsyn.gr and other sites directly (CORS blocks it).
   show their place and an estimated start, from the median of recent sync times. A device that
   goes quiet for 2 minutes loses its turn (a download still streaming to it keeps it).
 - *Settings → Usage stats* shows how many devices are syncing now (a sync request in the last
-  90 s), how many synced today / in 7 and 30 days, and downloads per source (each item counts
-  once per device). The app sends a random device id (`x-op-device`) with sync requests and
+  90 s), how many synced today / in 7 and 30 days, and how many devices downloaded from each
+  source (and from all News / Podcasts / Video, each device once). The app sends a random device id (`x-op-device`) with sync requests and
   reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers.
 - The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read

@@ -146,8 +146,15 @@ export const q = {
     ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen`),
   addDownload: db.prepare(`INSERT OR IGNORE INTO downloads (device, article_id, site_id, at)
     SELECT ?1, id, site_id, ?2 FROM articles WHERE id = ?3`),
-  downloadStats: db.prepare(`SELECT site_id, COUNT(*) AS total, SUM(at >= ?1) AS today, SUM(at >= ?2) AS week,
-    SUM(at >= ?3) AS month FROM downloads GROUP BY site_id`),
+  // Devices that downloaded something from each source (each device once).
+  downloadStats: db.prepare(`SELECT site_id, COUNT(DISTINCT device) AS total,
+    COUNT(DISTINCT CASE WHEN at >= ?1 THEN device END) AS today, COUNT(DISTINCT CASE WHEN at >= ?2 THEN device END) AS week,
+    COUNT(DISTINCT CASE WHEN at >= ?3 THEN device END) AS month FROM downloads GROUP BY site_id`),
+  // The same over a group of sources (News, Podcasts, Video): a device counts once for the group.
+  groupDeviceStats: db.prepare(`SELECT COUNT(DISTINCT device) AS total,
+    COUNT(DISTINCT CASE WHEN at >= ?1 THEN device END) AS today, COUNT(DISTINCT CASE WHEN at >= ?2 THEN device END) AS week,
+    COUNT(DISTINCT CASE WHEN at >= ?3 THEN device END) AS month FROM downloads
+    WHERE site_id IN (SELECT value FROM json_each(?4))`),
   deviceStats: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(last_seen >= ?1), 0) AS today,
     COALESCE(SUM(last_seen >= ?2), 0) AS week, COALESCE(SUM(last_seen >= ?3), 0) AS month FROM devices`),
 };
