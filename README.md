@@ -169,6 +169,10 @@ versions (see the table above). Episode notes become the article text.
 - `maxItems` (optional, podcasts and YouTube): keep fewer than `EPISODES_PER_SHOW` on the server.
 - To find a show's feed, look it up in Apple's directory:
   `https://itunes.apple.com/search?media=podcast&term=<name>` (the `feedUrl` field).
+- `"feedType": "wordpress"`: `feed` is a WordPress REST list of episodes (ERT εcho shows).
+- `"feedType": "nts"`: `feed` is an NTS Radio show's API URL
+  (`https://www.nts.live/api/v2/shows/<show>`). The audio is on SoundCloud or Mixcloud,
+  so yt-dlp downloads it; the tracklist is added under the episode notes.
 
 ## API
 

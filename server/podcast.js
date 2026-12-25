@@ -12,7 +12,7 @@ import { JSDOM } from 'jsdom';
 import { config } from './config.js';
 import { q } from './db.js';
 import { proxyImage } from './extract.js';
-import { makeVariants, mediaDir, pickEpisodes } from './youtube.js';
+import { makeVariants, mediaDir, pickEpisodes, ytdlp } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
 const { window } = new JSDOM('');
@@ -30,6 +30,7 @@ function seconds(d) {
 }
 
 function extOf(enc) {
+  if (enc.type === 'ytdlp') return 'm4a';
   const byType = EXT[(enc.type || '').toLowerCase()];
   if (byType) return byType;
   const m = /\.(mp3|m4a)(?:$|[?#])/i.exec(decodeURIComponent(enc.url));
@@ -57,6 +58,16 @@ async function download(url, file) {
   }, fs.createWriteStream(tmp));
   fs.renameSync(tmp, file);
   return got;
+}
+
+/** Audio from SoundCloud or Mixcloud (NTS), through yt-dlp, as m4a. */
+async function downloadYtdlp(url, file) {
+  const tmp = file.replace(/\.m4a$/, '.part.m4a');
+  await ytdlp(['-f', 'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio', '-x', '--audio-format', 'm4a',
+    '--max-filesize', String(MAX_BYTES), '-o', tmp, url], 60 * 60e3);
+  if (!fs.existsSync(tmp)) throw new Error('yt-dlp gave no file');
+  fs.renameSync(tmp, file);
+  return fs.statSync(file).size;
 }
 
 /** Length of an audio file in seconds, for feeds that don't give one. */
@@ -97,8 +108,61 @@ async function wordpressFeed(site) {
   };
 }
 
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/**
+ * An NTS Radio show: its API lists the episodes (12 a page), and each one's
+ * audio is on SoundCloud or Mixcloud, which yt-dlp downloads.
+ * `feed` is the show's API URL, e.g. https://www.nts.live/api/v2/shows/andrewweatherall.
+ */
+async function ntsFeed(site) {
+  const get = async (url) => {
+    const res = await fetchWithTimeout(url);
+    if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
+    return res.json();
+  };
+  const show = await get(site.feed);
+  const episodes = [];
+  for (let offset = 0; offset < 1000; offset += 12) {
+    const page = await get(`${site.feed}/episodes?offset=${offset}&limit=12`);
+    episodes.push(...page.results);
+    if (page.results.length < 12 || episodes.length >= page.metadata.resultset.count) break;
+  }
+  return {
+    title: show.name || site.name,
+    image: { url: show.media?.picture_large },
+    items: episodes.filter((e) => e.status === 'published' && e.audio_sources?.[0]?.url).map((e) => {
+      const day = new Date(e.broadcast).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      return {
+        guid: `nts:${e.show_alias}/${e.episode_alias}`,
+        title: `${e.name} · ${day}`,
+        link: `https://www.nts.live/shows/${e.show_alias}/episodes/${e.episode_alias}`,
+        isoDate: e.broadcast,
+        enclosure: { url: e.audio_sources[0].url, type: 'ytdlp' },
+        'content:encoded': e.description_html || '',
+        contentSnippet: e.description || '',
+        itunesImage: { $: { href: e.media?.picture_large } },
+        tracklist: `${site.feed.replace(/\/shows\/.*/, '')}/shows/${e.show_alias}/episodes/${e.episode_alias}/tracklist`,
+      };
+    }),
+  };
+}
+
+/** NTS episodes: the tracklist, as a list under the description. */
+async function tracklistHtml(it) {
+  if (!it.tracklist) return '';
+  try {
+    const res = await fetchWithTimeout(it.tracklist);
+    if (!res.ok) return '';
+    const tracks = (await res.json()).results || [];
+    if (!tracks.length) return '';
+    return '<h3>Tracklist</h3><ol>' + tracks.map((t) => `<li>${esc(t.artist)} – ${esc(t.title)}</li>`).join('') + '</ol>';
+  } catch { return ''; }
+}
+
 async function readFeed(site) {
   if (site.feedType === 'wordpress') return wordpressFeed(site);
+  if (site.feedType === 'nts') return ntsFeed(site);
   const res = await fetchWithTimeout(site.feed);
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
   return parser.parseString(await res.text());
@@ -127,10 +191,10 @@ export async function storeEpisode(site, it) {
     if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); return false; }
     const file = path.join(mediaDir, `${id}.${ext}`);
     const t0 = Date.now();
-    const bytes = await download(it.enclosure.url, file);
+    const bytes = it.enclosure.type === 'ytdlp' ? await downloadYtdlp(it.enclosure.url, file) : await download(it.enclosure.url, file);
     try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
 
-    const html = tidy(DOMPurify.sanitize((it['content:encoded'] || it.content || ''), {
+    const html = tidy(DOMPurify.sanitize((it['content:encoded'] || it.content || '') + await tracklistHtml(it), {
       FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,
     }));
     const summary = (it.contentSnippet || '').replace(/\s+/g, ' ').trim();
