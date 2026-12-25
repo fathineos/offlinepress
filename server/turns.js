@@ -10,8 +10,8 @@ const HOLD_MS = 120e3;   // the syncing device: quiet this long and its turn end
 const WAIT_MS = 30e3;    // a waiting device: not asking for this long and it leaves the line
 const DEFAULT_SYNC_MS = 120e3;
 
-let holder = null;       // { device, since, alive }
-const line = [];         // [{ device, joined, asked }]
+let holder = null;       // { device, since, alive, left, leftAt }: left = seconds it said it still needs
+const line = [];         // [{ device, joined, asked, eta }]: eta = seconds it expects its sync to take
 const recent = [];       // durations of the last syncs, ms
 const streams = new Map(); // device -> open media downloads
 
@@ -39,13 +39,25 @@ function answer(device, now) {
   if (holder?.device === device) return { state: 'go' };
   const i = line.findIndex((w) => w.device === device);
   const avg = typical();
-  // What's left of the current sync (at least half a minute), then a typical sync per device ahead.
-  const left = holder ? Math.max(30e3, avg - (now - holder.since)) : 0;
-  return { state: 'queued', position: i + 1, waitSeconds: Math.round((left + i * avg) / 1000) };
+  // What the syncing device says it still needs (counted down since it said so),
+  // or else a typical sync less what it has done; then each device ahead's own
+  // estimate of its sync, or a typical one.
+  const left = !holder ? 0
+    : holder.left != null ? Math.max(5e3, holder.left * 1000 - (now - holder.leftAt))
+      : Math.max(30e3, avg - (now - holder.since));
+  const ahead = line.slice(0, i).reduce((t, w) => t + (w.eta != null ? w.eta * 1000 : avg), 0);
+  return { state: 'queued', position: i + 1, waitSeconds: Math.round((left + ahead) / 1000) };
 }
 
-/** op: 'join' (ask for the turn, or keep a place), 'beat', 'done' or 'leave'. */
-export function turn(device, op, now = Date.now()) {
+const seconds = (x) => (Number.isFinite(x) && x >= 0 && x < 86400 ? x : null);
+
+/**
+ * op: 'join' (ask for the turn, or keep a place), 'beat', 'done' or 'leave'.
+ * With join a device can say how long it expects its sync to take (eta), and
+ * with beat how long it still needs (left), so the others' waits are estimated
+ * from the real work.
+ */
+export function turn(device, op, now = Date.now(), { eta, left } = {}) {
   tidy(now);
   if (op === 'done' || op === 'leave') {
     if (holder?.device === device) finish(now, op === 'done');
@@ -53,15 +65,20 @@ export function turn(device, op, now = Date.now()) {
     if (i >= 0) line.splice(i, 1);
     return { state: 'done' };
   }
-  if (holder?.device === device) { holder.alive = now; return { state: 'go' }; }
+  if (holder?.device === device) {
+    holder.alive = now;
+    if (seconds(left) != null) { holder.left = seconds(left); holder.leftAt = now; }
+    return { state: 'go' };
+  }
   if (op === 'beat') return { state: 'lost' }; // its turn had ended: join again
   let w = line.find((x) => x.device === device);
   if (!w) { w = { device, joined: now, asked: now }; line.push(w); }
   w.asked = now;
+  if (seconds(eta) != null) w.eta = seconds(eta);
   // Free, and first in line: it's this device's turn.
   if (!holder && line[0] === w) {
     line.shift();
-    holder = { device, since: now, alive: now };
+    holder = { device, since: now, alive: now, left: w.eta ?? null, leftAt: now };
     return { state: 'go' };
   }
   return answer(device, now);

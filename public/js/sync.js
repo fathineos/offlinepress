@@ -46,23 +46,69 @@
     signal.addEventListener('abort', () => { clearTimeout(t); fail(new DOMException('Sync stopped', 'AbortError')); }, { once: true });
   });
   /** One device syncs at a time: ask the server for this device's turn ('join', 'beat', 'done', 'leave'). */
-  async function turnOp(op, signal) {
+  async function turnOp(op, signal, extra = {}) {
     const r = await get('api/sync', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, ...extra }),
       signal, keepalive: op === 'done' || op === 'leave',
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
   /** Wait in line until it's this device's turn. Offline, or a server without a line: just go. */
-  async function waitTurn(signal, onProgress) {
+  async function waitTurn(signal, onProgress, eta) {
     for (;;) {
       let t;
-      try { t = await turnOp('join', signal); } catch (e) { if (signal.aborted) throw e; return; }
+      try { t = await turnOp('join', signal, { eta }); } catch (e) { if (signal.aborted) throw e; return; }
       if (t.state !== 'queued') return;
-      onProgress({ phase: 'queued', position: t.position, wait: t.waitSeconds });
+      onProgress({ phase: 'queued', position: t.position, wait: t.waitSeconds, eta });
       await sleep(4000, signal);
     }
+  }
+
+  // Download speeds this device saw in earlier syncs (bytes a second, all
+  // overheads included), for estimating how long the next one takes.
+  const DEFAULT_RATES = { image: 1.5e6, media: 2e6 };
+  // One sync moves a speed at most 4× either way (a cache hit or a bad patch can't wreck it).
+  const learn = (old, bytes, ms, minBytes) => {
+    if (bytes < minBytes || ms < 2000) return old;
+    const seen = Math.min(old * 4, Math.max(old / 4, bytes / (ms / 1000)));
+    return Math.round(old * 0.5 + seen * 0.5);
+  };
+
+  /** Which cursor each selected site syncs from (shows: always their newest few). */
+  async function cursorsFor(settings, isShow) {
+    const ask = {};
+    for (const siteId of settings.sites) {
+      ask[siteId] = isShow(siteId) ? 0
+        : Math.max(await OPDB.getMeta('cursor:' + siteId, 0), Date.now() - settings.keepDays * 86400e3);
+    }
+    return ask;
+  }
+
+  /**
+   * What this sync will download, from the server's plan: articles, images at
+   * the quality they'll come in, and media files not on the device yet.
+   */
+  async function planSync(settings, ask, kinds, signal) {
+    const lowImages = settings.lowImagesOnCellular !== false && connection() === 'cellular';
+    const keep = {};
+    for (const id of Object.keys(ask)) if (kinds[id] === 'podcast' || kinds[id] === 'video') keep[id] = keepFor(settings, kinds[id]);
+    const r = await get('api/sync/plan', {
+      method: 'POST', cache: 'no-store', signal, headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sites: ask, quality: lowImages ? 'low' : quality(settings), inlineImageDays: settings.inlineImageDays ?? 2, keep }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const plan = await r.json();
+    plan.mediaBytes = 0;
+    if (hasCache && settings.downloadMedia && !(settings.wifiOnly && connection() === 'cellular')) {
+      const cache = await caches.open(MEDIA_CACHE);
+      const counted = new Set();
+      for (const a of await pendingMedia(settings)) { counted.add(fileKey(a.media.url)); plan.mediaBytes += mediaSize(a, settings); }
+      for (const e of plan.episodes) {
+        if (!counted.has(fileKey(e.url)) && !(await cache.match(e.url))) { counted.add(fileKey(e.url)); plan.mediaBytes += e.bytes; }
+      }
+    }
+    return plan;
   }
 
   /** Tell the server which items this device just saved (best effort). */
@@ -196,12 +242,26 @@
     const newArticles = [];
     const stopped = () => { if (signal.aborted) throw new DOMException('Sync stopped', 'AbortError'); };
     let beat = null, completed = false;
+    // Every progress report carries `eta`: seconds this sync still needs, from
+    // what is left to download and this device's speed (measured as it goes).
+    let etaNow = null;
+    const report_ = onProgress;
+    onProgress = (p) => { if (p.eta != null) etaNow = p.eta; report_(p); };
     running = (async () => {
      try {
-      await waitTurn(signal, onProgress);
-      // Keep the turn while syncing (sync requests and downloads keep it too).
-      beat = setInterval(() => turnOp('beat').catch(() => {}), 15e3);
       let settings = await OPDB.getSettings();
+      const rates = { ...DEFAULT_RATES, ...(await OPDB.getMeta('rates', {})) };
+      const preKinds = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.kind || 'news']));
+      let plan = null;
+      try { plan = await planSync(settings, await cursorsFor(settings, (id) => preKinds[id] === 'podcast' || preKinds[id] === 'video'), preKinds, signal); }
+      catch (e) { if (signal.aborted) throw e; /* older server or offline: no estimate */ }
+      const etaFrom = (imageBytesLeft, mediaBytesLeft, imageRate = rates.image, mediaRate = rates.media) =>
+        Math.round(1 + imageBytesLeft / imageRate + mediaBytesLeft / mediaRate);
+      const planned = plan ? etaFrom(plan.articleBytes + plan.imageBytes, plan.mediaBytes) : null;
+      await waitTurn(signal, onProgress, planned);
+      // Keep the turn while syncing (sync requests and downloads keep it too),
+      // telling the server how long this one still needs (for the others' wait).
+      beat = setInterval(() => turnOp('beat', undefined, { left: etaNow }).catch(() => {}), 15e3);
       const result = { added: 0, images: 0, media: 0, mediaSkipped: 0, removed: 0, errors: [] };
 
       // Refresh the site catalog so it's available offline.
@@ -220,20 +280,16 @@
       // Every site's new articles in one request (asked again for sites with more).
       const kinds = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.kind || 'news']));
       const isShow = (id) => kinds[id] === 'podcast' || kinds[id] === 'video';
-      let ask = {};
-      for (const siteId of settings.sites) {
-        // Shows: the server holds only their last few episodes, so take the newest
-        // N every time (raising "Keep episodes" brings older ones back). News:
-        // from the cursor, but no more history than we'd keep anyway.
-        ask[siteId] = isShow(siteId) ? 0
-          : Math.max(await OPDB.getMeta('cursor:' + siteId, 0), Date.now() - settings.keepDays * 86400e3);
-      }
+      // Shows: the server holds only their last few episodes, so take the newest
+      // N every time (raising "Keep episodes" brings older ones back). News:
+      // from the cursor, but no more history than we'd keep anyway.
+      let ask = await cursorsFor(settings, isShow);
       const total = settings.sites.length;
       let finished = 0;
       const refreshed = []; // articles we had, sent again with corrected pictures
       while (Object.keys(ask).length) {
         stopped();
-        onProgress({ phase: 'articles', done: finished, total, found: newArticles.length });
+        onProgress({ phase: 'articles', done: finished, total, found: newArticles.length, eta: planned });
         let answer;
         try {
           const r = await get('api/articles/batch', {
@@ -273,6 +329,13 @@
       const wanted = images ? [...new Set([...newArticles, ...refreshed, ...leftover].flatMap((a) => imagesToSync(a, settings)))] : [];
       let n = 0, imageBytes = 0;
       const lowImages = settings.lowImagesOnCellular !== false && connection() === 'cellular';
+      const imagesStart = Date.now();
+      const mediaPlanned = plan?.mediaBytes || 0;
+      // Image bytes in all: the plan's real sizes (scaled to the list we got),
+      // then, once enough have come, the average of the ones so far.
+      const imageTotal = () => n >= 20 && imageBytes ? (imageBytes / n) * wanted.length
+        : plan ? plan.imageBytes * (wanted.length / Math.max(1, plan.images)) : wanted.length * 30e3;
+      const imageRate = () => Date.now() - imagesStart > 2000 && imageBytes ? imageBytes / ((Date.now() - imagesStart) / 1000) : rates.image;
       // HTTP/2 carries these over one connection: many at once hides the round trips.
       await mapLimit(wanted, 16, async (url) => {
         if (signal.aborted) return;
@@ -281,9 +344,12 @@
           const r = await get(imageUrl(url, settings), { signal });
           if (r.ok) { imageBytes += Number(r.headers.get('content-length') || 0); await images.put(url, r); result.images++; }
         }
-        onProgress({ phase: 'images', done: ++n, total: wanted.length, bytes: imageBytes, low: lowImages });
+        n++;
+        onProgress({ phase: 'images', done: n, total: wanted.length, bytes: imageBytes, low: lowImages,
+          eta: etaFrom(Math.max(0, imageTotal() - imageBytes), mediaPlanned, imageRate()) });
       });
       stopped();
+      rates.image = learn(rates.image, imageBytes, Date.now() - imagesStart, 500e3);
       await OPDB.setMeta('imagesPending', []);
 
       // Video/audio: any stored article whose file isn't cached yet (new ones,
@@ -293,14 +359,27 @@
         if (settings.wifiOnly && connection() === 'cellular') {
           result.mediaSkipped = pending.length;
         } else {
+          const mediaStart = Date.now();
+          let mediaGot = 0; // bytes of the files finished so far
+          const sizes = pending.map((a) => mediaSize(a, settings));
           for (const [i, a] of pending.entries()) {
             stopped();
-            const total = mediaSize(a, settings);
+            const total = sizes[i];
             const kind = a.media.type.startsWith('video') ? 'video' : 'episode';
-            onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title, kind });
+            const later = sizes.slice(i + 1).reduce((t, x) => t + x, 0);
+            const etaAt = (bytes, size) => {
+              const ms = Date.now() - mediaStart, got = mediaGot + bytes;
+              const rate = ms > 3000 && got ? got / (ms / 1000) : rates.media;
+              return Math.round(1 + (Math.max(0, (size || total) - bytes) + later) / rate);
+            };
+            onProgress({ phase: 'media', done: i, total: pending.length, bytes: 0, size: total, title: a.title, kind, eta: etaAt(0, total) });
             try {
-              await downloadMedia(a, (bytes, size) =>
-                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: size || total, title: a.title, kind }), signal);
+              let last = 0;
+              await downloadMedia(a, (bytes, size) => {
+                last = bytes;
+                onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: size || total, title: a.title, kind, eta: etaAt(bytes, size) });
+              }, signal);
+              mediaGot += last;
               result.media++;
             } catch (e) {
               stopped();
@@ -308,12 +387,14 @@
               result.mediaErrors = [...(result.mediaErrors || []), e.message];
             }
           }
+          rates.media = learn(rates.media, mediaGot, Date.now() - mediaStart, 5e6);
         }
       }
 
-      onProgress({ phase: 'cleanup' });
+      onProgress({ phase: 'cleanup', eta: 1 });
       result.removed = (await prune(settings)) + (await removeDeselected(settings));
       await collectGarbage();
+      await OPDB.setMeta('rates', rates);
       await OPDB.setMeta('lastSync', { at: Date.now(), ...result });
       completed = true;
       return result;

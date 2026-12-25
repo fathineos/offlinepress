@@ -103,6 +103,11 @@ export const q = {
   pruneImages: db.prepare('DELETE FROM images WHERE seen_at < ?'),
   getImage: db.prepare('SELECT url FROM images WHERE hash = ?'),
   allImageHashes: db.prepare('SELECT hash FROM images ORDER BY seen_at DESC'),
+  // What a sync would bring: sizes, without the articles themselves.
+  planArticles: db.prepare(`SELECT image, content, published_at, length(content) + length(coalesce(excerpt, '')) AS len
+    FROM articles WHERE site_id = ? AND fetched_at > ? LIMIT 5000`),
+  newestEpisodes: db.prepare(`SELECT id, media_url, media_bytes FROM articles
+    WHERE site_id = ? AND media_url IS NOT NULL ORDER BY published_at DESC LIMIT ?`),
   textArticles: db.prepare('SELECT id, image, content FROM articles WHERE media_url IS NULL'),
   // fetched_at moves to now so phones get the article again (and update their copy).
   setPictures: db.prepare('UPDATE articles SET image = ?, content = ?, fetched_at = ? WHERE id = ?'),
