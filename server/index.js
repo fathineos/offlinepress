@@ -159,7 +159,10 @@ function apiStats(req, res, url) {
     waiting: qs.waiting,
     typicalSyncSeconds: qs.typicalSeconds,
     devices: q.deviceStats.get(today, week, month),
+    // Per source: how many devices downloaded from it; per kind, each device once.
     sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
+    kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
+      q.groupDeviceStats.get(today, week, month, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
 }
