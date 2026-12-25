@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '36'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '38'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -257,27 +257,28 @@ window.addEventListener('hashchange', render);
 
 /* ---------- home: article list ---------- */
 
-/** The chip in use. Older names: 'all' is now Unread, 'saved' is now Starred. */
-const getFilter = () => ({ all: 'unread', saved: 'starred' })[sessionStorage.getItem('filter')] || sessionStorage.getItem('filter') || 'unread';
+/** The chip in use. Older names: 'all' is now Unread, 'saved' is now Starred; the Read chip is gone. */
+const getFilter = () => ({ all: 'unread', saved: 'starred', read: 'unread' })[sessionStorage.getItem('filter')] || sessionStorage.getItem('filter') || 'unread';
+/** "Include read": type and site chips show read items too (Unread and Starred never change). */
+const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 
 const KINDS = [['news', 'News'], ['podcast', 'Podcasts'], ['video', 'Video']];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
 const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
 const articleKind = (a) => a.media ? (a.media.type.startsWith('video') ? 'video' : 'podcast') : siteKind(a.siteId);
 
-/** Read items live under the Read chip; every other chip but Starred shows unread ones only. */
-function applyFilter(list, f) {
-  if (f === 'read') return list.filter((a) => a.read);
+/** Starred shows everything starred; other chips show unread items, or all with "Include read". */
+function applyFilter(list, f, withRead = false) {
   if (f === 'starred') return list.filter((a) => a.starred);
-  const unread = list.filter((a) => !a.read);
-  if (f.startsWith('kind:')) return unread.filter((a) => articleKind(a) === f.slice(5));
-  if (f !== 'unread') return unread.filter((a) => a.siteId === f);
-  return unread;
+  const pool = withRead ? list : list.filter((a) => !a.read);
+  if (f.startsWith('kind:')) return pool.filter((a) => articleKind(a) === f.slice(5));
+  if (f !== 'unread') return pool.filter((a) => a.siteId === f);
+  return pool;
 }
 
 /** The next unread item after `id` in the list `filter` shows (wrapping round), or null. */
 async function nextUnread(id, filter) {
-  const list = applyFilter(await OPDB.listArticles(), filter === 'read' ? 'unread' : filter).filter((x) => !x.read && x.id !== id);
+  const list = applyFilter(await OPDB.listArticles(), filter).filter((x) => !x.read && x.id !== id);
   const all = await OPDB.listArticles();
   const at = all.findIndex((x) => x.id === id);
   const later = new Set(all.slice(at + 1).map((x) => x.id));
@@ -287,6 +288,8 @@ async function nextUnread(id, filter) {
 async function renderHome(restoreScroll) {
   const all = await OPDB.listArticles();
   const filter = getFilter();
+  const switchable = filter !== 'unread' && filter !== 'starred';
+  const withRead = getWithRead() && switchable;
 
   if (!settings.sites.length && !all.length) {
     $markAllBtn.disabled = true;
@@ -311,20 +314,25 @@ async function renderHome(restoreScroll) {
       onclick: () => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); },
     }, label, small);
   };
-  const unreadOf = (pred) => () => all.filter((a) => !a.read && pred(a)).length;
+  // The numbers count what the chip would show: unread items, or all of them with "Include read".
+  const unreadOf = (pred) => () => all.filter((a) => (withRead || !a.read) && pred(a)).length;
 
   // ★ Starred only shows while something is starred (or it is the current filter).
   const starredChip = chip('starred', [h('span', { class: 'star-glyph' }, '★'), ' Starred'], () => all.filter((a) => a.starred).length);
   counters.push(() => { starredChip.hidden = filter !== 'starred' && !all.some((a) => a.starred); });
 
   const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Filter' },
-    chip('unread', 'Unread', unreadOf(() => true)),
+    chip('unread', 'Unread', () => all.filter((a) => !a.read).length),
     starredChip,
-    chip('read', 'Read', () => all.filter((a) => a.read).length),
     kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null,
     sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), unreadOf((a) => a.siteId === id))));
 
-  const shown = applyFilter(all, filter);
+  const setWithRead = (on) => { sessionStorage.setItem('withRead', on ? '1' : '0'); scrollTo(0, 0); render(); };
+  const includeRead = !switchable ? null : h('label', { class: 'include-read' },
+    'Include read',
+    h('input', { type: 'checkbox', class: 'switch', checked: withRead, onchange: (e) => setWithRead(e.target.checked) }));
+
+  const shown = applyFilter(all, filter, withRead);
   const rows = new Map(); // article id -> { li, star }
 
   /** Show an article's read and starred state on its row. */
@@ -342,7 +350,7 @@ async function renderHome(restoreScroll) {
   };
   /** Draw the list again where it was (after Undo, or a change to many rows). */
   const redraw = async () => { const y = scrollY; await renderHome(); scrollTo(0, y); };
-  const fits = (a) => applyFilter([a], filter).length > 0;
+  const fits = (a) => applyFilter([a], filter, withRead).length > 0;
   /** Slide a row out and close the gap, so the next item moves up into its place. */
   const removeRow = (a) => {
     const row = rows.get(a.id);
@@ -423,14 +431,15 @@ async function renderHome(restoreScroll) {
     list.append(li);
   }
 
-  const caughtUp = all.length && !['read', 'starred'].includes(filter);
+  const caughtUp = all.length && filter !== 'starred' && !withRead;
   const body = shown.length ? list : h('div', { class: 'empty' },
     h('h2', {}, caughtUp ? 'All caught up' : all.length ? 'Nothing here' : 'No articles yet'),
-    h('p', {}, caughtUp ? 'Nothing unread here. What you have read is under Read.' : all.length ? 'Try another filter.' : navigator.onLine ? 'Tap sync to download articles from your sites.' : 'Connect to the internet once to download articles.'),
+    h('p', {}, caughtUp ? 'Nothing unread here.' : all.length ? 'Try another filter.' : navigator.onLine ? 'Tap sync to download articles from your sites.' : 'Connect to the internet once to download articles.'),
+    caughtUp && switchable && applyFilter(all, filter, true).length ? h('button', { class: 'btn secondary', type: 'button', onclick: () => setWithRead(true) }, 'Show what I have read') : null,
     !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now') : null);
 
   refresh();
-  $view.replaceChildren(chips, body);
+  $view.replaceChildren(chips, ...(includeRead ? [includeRead] : []), body);
   hideBroken(list);
   if (restoreScroll) scrollTo(0, Number(sessionStorage.getItem('scroll') || 0));
 }

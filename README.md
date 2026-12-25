@@ -54,8 +54,9 @@ efsyn.gr and other sites directly (CORS blocks it).
   90 s), how many synced today / in 7 and 30 days, and downloads per source (each item counts
   once per device). The app sends a random device id (`x-op-device`) with sync requests and
   reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers.
-- The list shows unread items; read ones move to the *Read* chip and starred ones are also under
-  *Starred*. Swipe a row right to star it and left to mark it read (it leaves the list, with Undo).
+- The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
+  Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read
+  (it leaves the list, with Undo, unless read items are included).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item doesn't mark it
   read: the reader's ✓ does, and opens the next unread item.
 - On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
