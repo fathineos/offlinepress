@@ -54,7 +54,7 @@ function run(cmd, args, timeoutMs) {
   });
 }
 
-const ytdlp = (args, timeoutMs) => run(config.ytdlp, ['--js-runtimes', 'node', '--no-progress', '--no-playlist', ...args], timeoutMs);
+export const ytdlp = (args, timeoutMs) => run(config.ytdlp, ['--js-runtimes', 'node', '--no-progress', '--no-playlist', ...args], timeoutMs);
 
 let lastUpdate = 0;
 /** The standalone yt-dlp binary can update itself; YouTube changes often. */
