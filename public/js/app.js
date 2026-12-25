@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '39'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '40'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -247,7 +247,13 @@ async function render() {
   const opened = r.name === 'article' && !(lastRoute === 'article' && lastArticle === r.id);
   lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
-  document.getElementById('sites-btn').classList.toggle('on', r.name === 'sites' || r.name === 'stats');
+  // The gear is lit on the settings pages; tapping it there goes back to the list.
+  const inSettings = r.name === 'sites' || r.name === 'stats';
+  const gear = document.getElementById('sites-btn');
+  gear.classList.toggle('on', inSettings);
+  gear.setAttribute('href', inSettings ? '#/' : '#/sites');
+  gear.setAttribute('aria-label', inSettings ? 'Close settings' : 'Sites and settings');
+  gear.title = inSettings ? 'Close settings' : 'Sites and settings';
   clearInterval(statsTimer);
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id, opened);
