@@ -8,7 +8,7 @@ import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config } from './config.js';
 import { q } from './db.js';
-import { proxyImage } from './extract.js';
+import { proxyImage } from './images.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
 export const mediaDir = path.join(config.dataDir, 'media');
@@ -82,7 +82,26 @@ function makeVariant(file, quality) {
   return making.get(out);
 }
 
+// ffmpeg is the heaviest work the server does: at most ENCODE_CONCURRENCY at
+// once (each niced, so news extraction and phones come first).
+let encoding = 0;
+const encodeQueue = [];
+function slot() {
+  if (encoding < config.encodes) { encoding++; return Promise.resolve(); }
+  return new Promise((resolve) => encodeQueue.push(resolve)); // handed a slot by release()
+}
+function release() {
+  const nextInLine = encodeQueue.shift();
+  if (nextInLine) nextInLine(); else encoding--;
+}
+
 async function encode(file, quality, out) {
+  if (fs.existsSync(out)) return fs.statSync(out).size;
+  await slot();
+  try { return await encodeNow(file, quality, out); } finally { release(); }
+}
+
+async function encodeNow(file, quality, out) {
   if (fs.existsSync(out)) return fs.statSync(out).size;
   const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
   const t0 = Date.now();

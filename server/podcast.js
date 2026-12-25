@@ -11,7 +11,7 @@ import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config } from './config.js';
 import { q } from './db.js';
-import { proxyImage } from './extract.js';
+import { proxyImage } from './images.js';
 import { makeVariants, mediaDir, pickEpisodes, ytdlp } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 

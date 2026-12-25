@@ -4,7 +4,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
 import { db, q } from './db.js';
-import { fetchAll, loadSites } from './fetcher.js';
+import { fetchAll, fetchMedia, fetchNews, lastMediaRun, loadSites } from './fetcher.js';
 import { convertOriginals, getImage } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { log } from './util.js';
@@ -168,8 +168,11 @@ async function apiFetch(req, res) {
   if (process.env.ADMIN_TOKEN && req.headers.authorization !== `Bearer ${process.env.ADMIN_TOKEN}`) {
     return send(req, res, 401, { error: 'unauthorized' }, CORS);
   }
-  fetchAll().catch((e) => log('fetch error', e));
-  send(req, res, 202, { started: true }, CORS);
+  // ?only=news or ?only=media; both by default.
+  const only = new URL(req.url, 'http://x').searchParams.get('only');
+  const run = only === 'news' ? fetchNews : only === 'media' ? fetchMedia : fetchAll;
+  run().catch((e) => log('fetch error', e));
+  send(req, res, 202, { started: true, only: only === 'news' || only === 'media' ? only : 'all' }, CORS);
 }
 
 /** Sizes of an episode's smaller versions: { low, medium }, null while one isn't made yet. */
@@ -275,8 +278,19 @@ const server = http.createServer(async (req, res) => {
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   convertOriginals().catch((e) => log('image conversion error', e)); // older caches only
+  // News every FETCH_INTERVAL_MIN; podcasts and videos every MEDIA_INTERVAL_HOURS,
+  // counted from the last media run (kept in the database), so a restart
+  // doesn't start the big downloads again.
   if (config.fetchIntervalMin > 0) {
-    fetchAll().catch((e) => log('fetch error', e));
-    setInterval(() => fetchAll().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);
+    fetchNews().catch((e) => log('fetch error', e));
+    setInterval(() => fetchNews().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);
+  }
+  if (config.mediaIntervalHours > 0) {
+    const due = () => Date.now() - lastMediaRun() >= config.mediaIntervalHours * 3600e3;
+    const check = () => { if (due()) fetchMedia().catch((e) => log('fetch error', e)); };
+    const next = lastMediaRun() + config.mediaIntervalHours * 3600e3;
+    log(`media: next run ${due() ? 'now' : new Date(next).toISOString()}`);
+    setTimeout(check, 5 * 60e3); // a few minutes in: news first after a restart
+    setInterval(check, 10 * 60e3);
   }
 });

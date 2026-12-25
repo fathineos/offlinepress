@@ -33,6 +33,12 @@ db.exec(`
     attempts  INTEGER NOT NULL,
     last_at   INTEGER NOT NULL
   );
+  -- What a feed's server last said about it, to ask "anything new since?" (HTTP 304).
+  CREATE TABLE IF NOT EXISTS feed_cache (
+    url           TEXT PRIMARY KEY,
+    etag          TEXT,
+    last_modified TEXT
+  );
   CREATE TABLE IF NOT EXISTS site_status (
     site_id    TEXT PRIMARY KEY,
     last_run   INTEGER,
@@ -131,6 +137,11 @@ export const q = {
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET last_run = excluded.last_run,
     last_ok = COALESCE(excluded.last_ok, last_ok), last_error = excluded.last_error, added = excluded.added`),
   allStatus: db.prepare('SELECT * FROM site_status'),
+  lastRun: db.prepare('SELECT MAX(last_run) AS at FROM site_status WHERE site_id IN (SELECT value FROM json_each(?))'),
+  getFeedCache: db.prepare('SELECT etag, last_modified FROM feed_cache WHERE url = ?'),
+  putFeedCache: db.prepare(`INSERT INTO feed_cache (url, etag, last_modified) VALUES (?1, ?2, ?3)
+    ON CONFLICT(url) DO UPDATE SET etag = ?2, last_modified = ?3`),
+  pruneFeedCache: db.prepare('DELETE FROM feed_cache WHERE url NOT IN (SELECT value FROM json_each(?))'),
   touchDevice: db.prepare(`INSERT INTO devices (id, first_seen, last_seen) VALUES (?1, ?2, ?2)
     ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen`),
   addDownload: db.prepare(`INSERT OR IGNORE INTO downloads (device, article_id, site_id, at)
