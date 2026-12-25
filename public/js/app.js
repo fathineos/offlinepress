@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '30'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '33'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -761,17 +761,40 @@ async function toggleSite(id, on) {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
     // Older versions registered background sync: take it back.
-    .then((reg) => { reg.update().catch(() => {}); reg.periodicSync?.unregister('op-sync').catch(() => {}); });
-  // A new version took over: reload into it, unless something is playing.
+    .then((reg) => {
+      reg.update().catch(() => {});
+      reg.periodicSync?.unregister('op-sync').catch(() => {});
+      // An app left open looks for a new version when you come back to it, and every 30 minutes.
+      const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 30 * 60e3);
+    });
+  // A new version took over: say so, and reload when you choose (not in the
+  // middle of reading, playing or syncing).
   const hadController = !!navigator.serviceWorker.controller;
-  let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloading) return;
-    const playing = [...document.querySelectorAll('video, audio')].some((m) => !m.paused);
-    if (playing) { toast('OfflinePress was updated — it will apply next time you open it'); return; }
-    reloading = true;
-    location.reload();
+    if (hadController) showUpdate();
   });
+}
+
+/** "A new version is available · Reload" bar, until reloaded or dismissed. */
+function showUpdate() {
+  if (document.querySelector('.update-bar')) return;
+  const bar = h('div', { class: 'update-bar', role: 'status' },
+    h('span', {}, 'A new version of OfflinePress is available.'),
+    h('button', {
+      class: 'toast-action', type: 'button',
+      onclick: () => {
+        if (OPSync.running && !confirm('A sync is running. Reload now and stop it?')) return;
+        location.reload();
+      },
+    }, 'Reload'),
+    h('button', {
+      class: 'update-close', type: 'button', 'aria-label': 'Dismiss',
+      onclick: () => { bar.remove(); document.body.classList.remove('has-update'); },
+    }, '×'));
+  document.body.append(bar);
+  document.body.classList.add('has-update');
 }
 
 /* ---------- boot ---------- */

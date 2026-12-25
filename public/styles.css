@@ -8,6 +8,7 @@
   --ok: #2f7a55;
   --star: #e8a400;
   --unread: #2f6fb5;
+  --info-bg: #e2e4e7; --info-line: #cfd3d8;
   --serif: "Literata", "Noto Serif", Georgia, "Times New Roman", serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --fs: 1;
@@ -15,12 +16,12 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f; --star: #f2c14e; --unread: #4a8fd6;
+    --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f; --star: #f2c14e; --unread: #4a8fd6; --info-bg: #323840; --info-line: #3f4650;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f; --star: #f2c14e; --unread: #4a8fd6;
+  --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f; --star: #f2c14e; --unread: #4a8fd6; --info-bg: #323840; --info-line: #3f4650;
   color-scheme: dark;
 }
 
@@ -235,3 +236,13 @@ a.row { color: inherit; text-decoration: none; }
 @keyframes wait-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .bar-progress.waiting { animation: none; } }
 .status.queued .progress-label { white-space: normal; }
+
+/* New version available: a bar at the bottom until you reload or dismiss it. */
+.update-bar {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 32px); z-index: 19;
+  display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 10px;
+  background: var(--info-bg); color: var(--ink); border: 1px solid var(--info-line); box-shadow: 0 6px 24px #0003; font-size: .9rem;
+}
+.update-close { border: 0; background: none; color: var(--muted); font-size: 1.3rem; line-height: 1; padding: 4px 8px; cursor: pointer; }
+body.has-update .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
