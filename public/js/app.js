@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '45'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '47'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -130,12 +130,21 @@ function applyAppearance() {
 /* ---------- status line ---------- */
 
 /** "Queued · you're next · starts in about 2 min (11:42)": another device is syncing. */
-function queueLabel({ position, wait }) {
+/** "a few seconds", "about 40 s", "about 3 min", "about 1 h 20 min": rounded so it doesn't jitter. */
+function duration(s) {
+  if (s < 10) return 'a few seconds';
+  if (s < 60) return `about ${Math.round(s / 10) * 10} s`;
+  if (s < 3600) return `about ${Math.max(1, Math.round(s / 60))} min`;
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 300) * 5;
+  return `about ${h} h${m ? ` ${m} min` : ''}`;
+}
+
+function queueLabel({ position, wait, eta }) {
   const place = position <= 1 ? 'you’re next' : `${position}${['th', 'st', 'nd', 'rd'][position % 100 > 10 && position % 100 < 14 ? 0 : position % 10] || 'th'} in line`;
   const mins = Math.round(wait / 60);
   const when = wait < 45 ? 'starts in under a minute'
     : `starts in about ${mins} min (${new Date(Date.now() + wait * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
-  return `Queued · ${place} · ${when}`;
+  return `Queued · ${place} · ${when}${eta ? ` · yours takes ${duration(eta)}` : ''}`;
 }
 
 async function renderStatus() {
@@ -166,10 +175,12 @@ async function renderStatus() {
     // Built once per sync and updated in place (no flicker while it counts).
     if (!$status.querySelector('.progress-label')) {
       $status.replaceChildren(
-        h('div', { class: 'progress-row' }, h('span', { class: 'progress-label' })),
+        h('div', { class: 'progress-row' }, h('span', { class: 'progress-label' }), h('span', { class: 'progress-eta' })),
         h('div', { class: 'bar-progress' }, h('i', {})));
     }
     $status.querySelector('.progress-label').textContent = label;
+    // Time left, from what remains to download and this device's speed.
+    $status.querySelector('.progress-eta').textContent = progress.eta != null && progress.phase !== 'queued' ? `${duration(progress.eta)} left` : '';
     $status.querySelector('.bar-progress').classList.toggle('waiting', progress.phase === 'queued');
     $status.querySelector('.progress-label').title = progress.phase === 'queued' ? 'Another device is syncing; this one starts when it is done' : '';
     $status.querySelector('.bar-progress i').style.width = (progress.phase === 'queued' ? 0 : progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';

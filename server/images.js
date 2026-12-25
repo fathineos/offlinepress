@@ -145,6 +145,11 @@ export function prepareStoredImages() {
   prepareImages(q.allImageHashes.all().map((r) => r.hash));
 }
 
+/** Size on disk of an image at a quality, or null when it isn't ready. */
+export function imageSize(h, quality) {
+  try { return fs.statSync(variantFile(h, quality)).size; } catch { return null; }
+}
+
 /** Return { file, type } for an image at the given quality, making them on first request. */
 export async function getImage(h, quality = 'high') {
   if (!/^[a-f0-9]{24}$/.test(h) || !Object.hasOwn(QUALITIES, quality)) return null;

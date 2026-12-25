@@ -75,6 +75,12 @@ efsyn.gr and other sites directly (CORS blocks it).
   inside articles* (default: last 2 days) limits which articles get all their pictures with a
   sync; older ones keep their main picture, and the rest load when opened online. *Lower image
   quality on mobile data* (on by default) roughly halves the image download there.
+- **Time left:** before syncing, the app asks the server what it would bring
+  (`POST /api/sync/plan`: articles, images with their real sizes at the quality they'll come
+  in, episodes), and estimates from the download speeds it saw in earlier syncs. During the
+  sync it shows the time left from what remains and the speed so far. In the queue, a waiting
+  device sends its estimate and the syncing one how long it still needs, so the wait shown
+  comes from the real work, not from an average sync.
 - Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
   "next unread", text size and dark mode.
 - It asks the browser for persistent storage, so Android won't clear your offline articles
@@ -202,6 +208,8 @@ versions (see the table above). Episode notes become the article text.
   `since`, plus `more` and `cursor` for paging
 - `POST /api/articles/batch` `{"sites": {"<id>": <since>, ...}}`: the same for many sites in one
   request (at most 600 articles in all; a site cut short says `more`)
+- `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
+  what a sync from those cursors would download (counts and bytes)
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two

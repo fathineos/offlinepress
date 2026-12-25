@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import { config } from './config.js';
 import { db, q } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
-import { convertOriginals, getImage, prepareStoredImages } from './images.js';
+import { convertOriginals, getImage, imageSize, prepareStoredImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
@@ -90,6 +90,54 @@ async function apiPrepare(req, res) {
   send(req, res, 200, { states }, { 'cache-control': 'no-store' });
 }
 
+const IMG_RE = /src="\/?img\/([a-f0-9]{24})"/g;
+const QUALITY_NAMES = ['low', 'medium', 'high'];
+
+/**
+ * POST /api/sync/plan {sites: {id: since}, quality, inlineImageDays, keep: {showId: n}}:
+ * what a sync with these cursors would bring, to estimate how long it takes.
+ * News: articles, their images and the real file sizes at that quality (the
+ * same images the app would fetch); shows: the newest n episodes and their
+ * sizes, for the app to drop the ones it has.
+ */
+async function apiSyncPlan(req, res) {
+  seen(req);
+  const b = await readJson(req);
+  if (!b?.sites || typeof b.sites !== 'object') return send(req, res, 400, { error: 'expected {sites}' }, CORS);
+  const quality = QUALITY_NAMES.includes(b.quality) ? b.quality : 'high';
+  const days = Number(b.inlineImageDays) || 0;
+  const sites = new Map(loadSites().map((s) => [s.id, s]));
+  let articles = 0, articleBytes = 0;
+  const images = new Set();
+  const episodes = [];
+  for (const [id, since] of Object.entries(b.sites)) {
+    const site = sites.get(id);
+    if (!site) continue;
+    if (site.type === 'podcast' || site.type === 'youtube') {
+      const n = Math.min(50, Math.max(1, Number(b.keep?.[id]) || 2));
+      for (const e of q.newestEpisodes.all(id, n)) {
+        const sizes = variantSizes(e.media_url);
+        episodes.push({ id: e.id, url: e.media_url, bytes: (quality !== 'high' && sizes[quality]) || e.media_bytes || 0 });
+      }
+      continue;
+    }
+    const recent = Date.now() - days * 86400e3;
+    for (const r of q.planArticles.all(id, Number(since) || 0)) {
+      articles++;
+      articleBytes += r.len;
+      const lead = r.image && /img\/([a-f0-9]{24})/.exec(r.image)?.[1];
+      if (lead) images.add(lead);
+      if (!days || r.published_at >= recent) for (const m of r.content.matchAll(IMG_RE)) images.add(m[1]);
+    }
+  }
+  let imageBytes = 0, known = 0;
+  for (const h of images) { const s = imageSize(h, quality); if (s != null) { imageBytes += s; known++; } }
+  if (known < images.size) imageBytes += (images.size - known) * (known ? imageBytes / known : 40e3); // not ready yet: as the rest
+  // Article JSON travels brotli-compressed: about a quarter of its size.
+  send(req, res, 200, { articles, articleBytes: Math.round(articleBytes / 4), images: images.size, imageBytes: Math.round(imageBytes), episodes },
+    { ...CORS, 'cache-control': 'no-store' });
+}
+
 const BATCH = 600; // articles in one batch response, over all sites
 
 /**
@@ -160,9 +208,10 @@ async function readJson(req, max = 65536) {
 async function apiSync(req, res) {
   const d = seen(req);
   if (!d) return send(req, res, 400, { error: 'device id missing' });
-  const op = (await readJson(req))?.op;
+  const body = await readJson(req);
+  const op = body?.op;
   if (!['join', 'beat', 'done', 'leave'].includes(op)) return send(req, res, 400, { error: 'bad op' });
-  send(req, res, 200, turn(d, op), { 'cache-control': 'no-store' });
+  send(req, res, 200, turn(d, op, Date.now(), { eta: Number(body.eta), left: Number(body.left) }), { 'cache-control': 'no-store' });
 }
 
 /** POST {ids: [...]}: items this device has just saved. */
@@ -292,6 +341,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
+    if (url.pathname === '/api/sync/plan' && req.method === 'POST') return await apiSyncPlan(req, res);
     const dev = seen(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
     if (url.pathname === '/api/sites') return apiSites(req, res);
