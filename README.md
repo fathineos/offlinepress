@@ -33,8 +33,13 @@ efsyn.gr and other sites directly (CORS blocks it).
   has one (the app keeps them at least that long too). Podcasts and video channels keep their
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
   On the phone, *Keep podcast and video episodes* chooses how many of those to keep (default 2).
+  Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)
+- The list shows unread items; read ones move to the *Read* chip and starred ones are also under
+  *Starred*. Swipe a row right to star it and left to mark it read (it leaves the list, with Undo).
+  On a keyboard, `s` and `r` do the same on the focused row. Opening an item doesn't mark it
+  read: the reader's ✓ does, and opens the next unread item.
 - On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
   (using a per-site cursor) into IndexedDB, then downloads every image those articles use into
   Cache Storage.

@@ -6,6 +6,8 @@
   --faint: #e4ddcf;
   --accent: #c8553d;
   --ok: #2f7a55;
+  --star: #e8a400;
+  --unread: #2f6fb5;
   --serif: "Literata", "Noto Serif", Georgia, "Times New Roman", serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --fs: 1;
@@ -13,12 +15,12 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f;
+    --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f; --star: #f2c14e; --unread: #4a8fd6;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f;
+  --paper: #14181d; --card: #1b2027; --ink: #e7e2d8; --muted: #9aa3ad; --faint: #2a313a; --accent: #e07a5f; --star: #f2c14e; --unread: #4a8fd6;
   color-scheme: dark;
 }
 
@@ -51,7 +53,7 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 }
 .icon-btn:hover { background: var(--faint); }
 .icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.icon-btn.on svg { fill: var(--accent); stroke: var(--accent); }
+.icon-btn.on svg { fill: var(--star); stroke: var(--star); }
 /* While syncing, the sync button becomes a stop button: a square in a spinning ring. */
 #sync-btn { position: relative; }
 #sync-btn .stop-icon { display: none; }
@@ -87,22 +89,37 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 /* Article list */
 .list { list-style: none; margin: 0; padding: 0; }
 .day { font: 600 .75rem/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 20px 0 8px; }
-.item { display: flex; align-items: flex-start; border-bottom: 1px solid var(--faint); }
+.item { position: relative; overflow: hidden; border-bottom: 1px solid var(--faint); }
 .item a {
-  flex: 1; min-width: 0;
-  display: grid; grid-template-columns: 1fr 96px; gap: 14px; align-items: start;
-  padding: 14px 0; text-decoration: none;
+  position: relative; display: grid; grid-template-columns: 1fr 96px; gap: 14px; align-items: start;
+  padding: 14px 0; text-decoration: none; background: var(--paper);
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transition: transform .2s ease;
 }
-/* ✓ on each row: grey outline when unread, filled accent when read. */
-.tick {
-  flex: none; width: 36px; height: 36px; margin: 12px -8px 0 4px; border: 0; border-radius: 50%;
-  background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer;
+.item.swiping a { transition: none; }
+/* Behind the row while swiping: ★ on the left (swipe right), ✓ on the right (swipe left). */
+.swipe-bg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 18px; background: var(--faint); color: var(--muted); visibility: hidden;
 }
-.tick svg, #mark-all-btn svg, .on-tick svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.tick svg { width: 18px; height: 18px; }
-.tick:hover { background: var(--faint); }
-.tick[aria-pressed="true"] { color: var(--accent); }
-.tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.item.swiping .swipe-bg { visibility: visible; }
+.item[data-dir="right"] .swipe-read, .item[data-dir="left"] .swipe-star { visibility: hidden; }
+.item.armed .swipe-bg { background: var(--accent); color: #fff; }
+.swipe-bg svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.item.armed .swipe-star svg { fill: currentColor; }
+.item.armed[data-dir="right"] .swipe-bg { background: var(--star); color: #3d2c00; }
+/* Undoing is told apart: unstar is grey with an empty star, unread is blue. */
+.item.armed.starred[data-dir="right"] .swipe-bg { background: var(--muted); color: #fff; }
+.item.armed.starred .swipe-star svg { fill: none; }
+.item.armed.read[data-dir="left"] .swipe-bg { background: var(--unread); color: #fff; }
+.item .star, .star-glyph { color: var(--star); }
+/* A row leaving the list: it slides out the way it was swiped, then the gap closes. */
+.item.gone { opacity: 0; border-bottom-color: transparent; transition: height .22s ease .12s, opacity .2s ease .1s; height: 0 !important; }
+.item.gone a { transition: transform .2s ease; }
+.item.gone[data-dir="left"] a { transform: translateX(-110%); }
+.item.gone[data-dir="right"] a { transform: translateX(110%); }
+.item .star[hidden], .chip[hidden] { display: none; }
+#mark-all-btn svg, .on-tick svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .on-tick[aria-pressed="true"] { color: var(--accent); }
 /* ✓✓ in the top bar (list only) */
 #mark-all-btn[hidden] { display: none; }
