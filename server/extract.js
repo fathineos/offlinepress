@@ -1,7 +1,7 @@
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import createDOMPurify from 'dompurify';
-import { hash } from './util.js';
+import { hash, isThemeImage, samePictureKey } from './util.js';
 
 const quiet = new VirtualConsole(); // swallow CSS parse errors etc.
 
@@ -124,7 +124,7 @@ function rewriteContent(html, baseUrl, title) {
   for (const img of frag.querySelectorAll('img')) {
     // An empty src resolves to the page itself (efsyn galleries do this).
     const raw = (img.getAttribute('src') || '').trim();
-    if (!raw || img.src === baseUrl) { img.remove(); continue; }
+    if (!raw || img.src === baseUrl || isThemeImage(img.src)) { img.remove(); continue; }
     const p = imageRef(img.src);
     if (p) { img.setAttribute('src', p); img.setAttribute('loading', 'lazy'); }
     else img.remove();
@@ -198,6 +198,10 @@ export function extractArticle(html, url, feedItem = {}, site = {}) {
 
   let lead = feedItem.image || ogImage;
   try { lead = lead ? new URL(lead, url).href : null; } catch { lead = null; }
+  // The main picture is often in the text too, at another size: use that one,
+  // so the reader (which skips a main picture the text already has) shows it once.
+  const inText = lead && found.find(([, src]) => src !== lead && samePictureKey(src) === samePictureKey(lead));
+  if (inText) lead = inText[1];
 
   return {
     title: (article.title || feedItem.title || '').trim(),

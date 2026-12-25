@@ -26,11 +26,14 @@ efsyn.gr and other sites directly (CORS blocks it).
 - It sanitises the HTML with DOMPurify, strips related-article and promo blocks, and stores the
   result in SQLite (`data/offlinepress.db`). This uses Node's built-in `node:sqlite`, so there is
   no native module to build.
-- It rewrites article images to `/img/<hash>`. The first request downloads an image and caches
-  it on disk. Only image URLs found in articles can be fetched, so the proxy can't reach
+- It rewrites article images to `/img/<hash>`, and downloads and converts each image as soon as
+  its article is stored, so a phone syncing only reads files from disk. An image the site won't
+  serve isn't asked for again for 6 hours. When the main picture is also in the text at another
+  size (photo.jpg / photo-980x642.jpg), the text's copy is used, so the reader shows it once;
+  theme images (`/wp-content/themes/…` buttons) are dropped from the text. Only image URLs found in articles can be fetched, so the proxy can't reach
   arbitrary hosts.
 - Phones never get the original image. With [sharp](https://sharp.pixelplumbing.com/) the
-  server makes three WebP versions the first time an image is asked for, then deletes the
+  server makes three WebP versions of each image, then deletes the
   original: **high** (at most 1080 px wide, quality 70, about 85% smaller than the original
   and no visible difference on a phone), **medium** (720 px, quality 55) and **low** (480 px,
   quality 40, about 96% smaller). The app's *Download quality* setting picks one
@@ -67,6 +70,11 @@ efsyn.gr and other sites directly (CORS blocks it).
 - **Sync timing:** only when you press a sync button; nothing downloads on its own. With
   *Only on Wi-Fi* on, videos and podcasts wait for Wi-Fi even then. Only Chrome on Android
   can tell Wi-Fi from mobile data.
+- **Sync speed:** one request brings every site's new articles (`POST /api/articles/batch`),
+  then images download 16 at a time over HTTP/2. Responses are brotli-compressed. *Pictures
+  inside articles* (default: last 2 days) limits which articles get all their pictures with a
+  sync; older ones keep their main picture, and the rest load when opened online. *Lower image
+  quality on mobile data* (on by default) roughly halves the image download there.
 - Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
   "next unread", text size and dark mode.
 - It asks the browser for persistent storage, so Android won't clear your offline articles
@@ -192,6 +200,8 @@ versions (see the table above). Episode notes become the article text.
 - `GET /api/sites`: the catalog, with article counts and the last fetch error
 - `GET /api/articles?site=<id>&since=<fetchedAt ms>`: up to 200 articles fetched after
   `since`, plus `more` and `cursor` for paging
+- `POST /api/articles/batch` `{"sites": {"<id>": <since>, ...}}`: the same for many sites in one
+  request (at most 600 articles in all; a site cut short says `more`)
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two

@@ -44,6 +44,8 @@
     // keepVideos: newest N per video channel (unset: same as keepEpisodes, as it once covered both)
     downloadMedia: true, // video/audio from YouTube sources
     // quality: 'low' | 'medium' | 'high' (unset: 'high', or 'low' if the old dataSaver was on; see OPSync.quality)
+    inlineImageDays: 2,  // sync downloads pictures inside articles this recent (0: all); older keep their main picture
+    lowImagesOnCellular: true, // images on low quality over mobile data
     fontScale: 1,
     theme: 'auto',
   };
@@ -87,6 +89,23 @@
           if (!exists) { s.put({ ...a, read: false, starred: false }); added.push(a); }
         }
         return added;
+      });
+    },
+    /**
+     * Articles the server sent again with a corrected picture or text: update
+     * this device's copy (read and starred stay). Returns the ones changed.
+     */
+    refreshArticles(list) {
+      return tx('articles', 'readwrite', async (s) => {
+        const changed = [];
+        for (const a of list) {
+          const old = await done(s.get(a.id));
+          if (old && (old.image !== a.image || old.content !== a.content)) {
+            s.put({ ...old, image: a.image, content: a.content });
+            changed.push(a);
+          }
+        }
+        return changed;
       });
     },
     updateArticle(id, patch) {

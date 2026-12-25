@@ -1,6 +1,24 @@
 import crypto from 'node:crypto';
 import { config } from './config.js';
 
+/**
+ * A key that is the same for one picture at different sizes, as sites name
+ * them: photo.jpg, photo-980x642.jpg, photo-scaled.jpg, photo-ogimage.jpg,
+ * photo-1.jpg, …/standard/240/… and …/standard/1024/… (BBC).
+ */
+export function samePictureKey(src) {
+  try {
+    const u = new URL(src);
+    let p = decodeURIComponent(u.pathname).toLowerCase().replace(/\/standard\/\d+\//, '/standard/n/');
+    p = p.replace(/\.(jpe?g|png|webp|gif|avif)$/, '');
+    for (let i = 0; i < 3; i++) p = p.replace(/[-_](\d{2,4}x\d{2,4}|scaled|ogimage|og-branded|branded|thumb|\d{3,4}|\d)$/, '');
+    return u.hostname.replace(/^www\./, '') + p;
+  } catch { return src; }
+}
+
+/** Theme files (buttons, logos) that some sites put inside the article body. */
+export const isThemeImage = (src) => /\/wp-content\/themes\//.test(src);
+
 export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 
 export async function fetchWithTimeout(url, opts = {}) {

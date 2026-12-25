@@ -5,7 +5,7 @@ importScripts('js/db.js', 'js/sync.js');
 const BASE = new URL('./', self.location).pathname;
 
 // Bump with APP_VERSION in js/app.js on every client change.
-const SHELL_CACHE = 'op-shell-v41';
+const SHELL_CACHE = 'op-shell-v45';
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -48,7 +48,7 @@ async function imageFirst(req) {
   const hit = await cache.match(req.url);
   if (hit) return hit;
   try {
-    const res = await fetch(OPSync.withQuality(req.url, await OPDB.getSettings()));
+    const res = await fetch(OPSync.imageUrl(req.url, await OPDB.getSettings()));
     if (res.ok) cache.put(req.url, res.clone());
     return res;
   } catch {
