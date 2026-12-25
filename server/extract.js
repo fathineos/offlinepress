@@ -1,7 +1,6 @@
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import createDOMPurify from 'dompurify';
-import { q } from './db.js';
 import { hash } from './util.js';
 
 const quiet = new VirtualConsole(); // swallow CSS parse errors etc.
@@ -51,11 +50,15 @@ function fixLazyImages(doc) {
   }
 }
 
-/** Register an absolute image URL and return the proxy path the client will use. */
-export function proxyImage(absUrl) {
+// Runs in worker threads (see extract-pool.js), so no database here: images an
+// article uses are collected in `found` and the main thread registers them.
+let found = [];
+
+/** The proxy path the client will use for an absolute image URL (recorded in `found`). */
+function imageRef(absUrl) {
   if (!absUrl || !/^https?:\/\//i.test(absUrl)) return null;
   const h = hash(absUrl);
-  q.putImage.run(h, absUrl, Date.now());
+  found.push([h, absUrl]);
   return `img/${h}`;
 }
 
@@ -122,7 +125,7 @@ function rewriteContent(html, baseUrl, title) {
     // An empty src resolves to the page itself (efsyn galleries do this).
     const raw = (img.getAttribute('src') || '').trim();
     if (!raw || img.src === baseUrl) { img.remove(); continue; }
-    const p = proxyImage(img.src);
+    const p = imageRef(img.src);
     if (p) { img.setAttribute('src', p); img.setAttribute('loading', 'lazy'); }
     else img.remove();
   }
@@ -165,6 +168,7 @@ function rewriteContent(html, baseUrl, title) {
  * find an article (index pages, paywalls, video-only pages...).
  */
 export function extractArticle(html, url, feedItem = {}, site = {}) {
+  found = [];
   const dom = new JSDOM(html, { url, virtualConsole: quiet });
   const doc = dom.window.document;
   fixLazyImages(doc);
@@ -200,8 +204,9 @@ export function extractArticle(html, url, feedItem = {}, site = {}) {
     byline: article.byline?.trim() || feedItem.creator || null,
     excerpt: (article.excerpt || feedItem.contentSnippet || '').trim().slice(0, 400) || null,
     content,
-    image: proxyImage(lead),
+    image: imageRef(lead),
     lang: article.lang || null,
     wordCount,
+    images: found, // [hash, url] pairs to register
   };
 }

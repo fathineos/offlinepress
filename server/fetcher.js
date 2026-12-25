@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import Parser from 'rss-parser';
 import { config } from './config.js';
 import { q } from './db.js';
-import { extractArticle } from './extract.js';
+import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, mapLimit, log, itemDate } from './util.js';
 import { pruneImageCache } from './images.js';
 import { fetchYouTubeSite, makeMissingVariants, pruneMedia } from './youtube.js';
@@ -26,10 +26,20 @@ const RETRY_LIMIT = 3;
 // Some feeds glue alternate titles together ("Title|||Title").
 const cleanTitle = (t) => (t || '').split('|||')[0].replace(/\s+/g, ' ').trim();
 
+const isMedia = (site) => site.type === 'youtube' || site.type === 'podcast';
+
 async function fetchSite(site) {
-  const res = await fetchWithTimeout(site.feed, { headers: { accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5' } });
+  // Ask only for changes: most feeds answer 304 "not modified" in a few ms.
+  const cached = q.getFeedCache.get(site.feed);
+  const res = await fetchWithTimeout(site.feed, { headers: {
+    accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5',
+    ...(cached?.etag ? { 'if-none-match': cached.etag } : {}),
+    ...(cached?.last_modified ? { 'if-modified-since': cached.last_modified } : {}),
+  } });
+  if (res.status === 304) return 0;
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
   const feed = await parser.parseString(await res.text());
+  const etag = res.headers.get('etag'), modified = res.headers.get('last-modified');
 
   const items = feed.items
     .filter((it) => it.link)
@@ -46,10 +56,11 @@ async function fetchSite(site) {
       const r = await fetchWithTimeout(it.link, { headers: { accept: 'text/html,application/xhtml+xml' } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const finalUrl = r.url || it.link;
-      const art = extractArticle(await r.text(), finalUrl, {
+      const art = await extract(await r.text(), finalUrl, {
         title: it.title, creator: it.creator, contentSnippet: it.contentSnippet, image: itemImage(it),
-      }, site);
+      }, { contentSelector: site.contentSelector });
       if (!art) throw new Error('no readable content');
+      for (const [h, u] of art.images) q.putImage.run(h, u, Date.now());
       const published = itemDate(it) || Date.now();
       q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
         art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
@@ -60,50 +71,100 @@ async function fetchSite(site) {
     }
   });
 
+  // Remembered only now, so a run cut short asks for the whole feed again.
+  if (etag || modified) q.putFeedCache.run(site.feed, etag, modified);
   return added;
 }
 
-let running = null;
+const day = 86400e3;
 
-/** Fetch every site in the catalog. Concurrent calls share one run. */
-export function fetchAll() {
-  if (running) return running;
-  running = (async () => {
-    const sites = loadSites();
-    log(`fetch: ${sites.length} sites`);
-    for (const site of sites) {
-      const started = Date.now();
-      try {
-        const n = site.type === 'youtube' ? await fetchYouTubeSite(site)
-          : site.type === 'podcast' ? await fetchPodcastSite(site) : await fetchSite(site);
-        q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
-        log(`  [${site.id}] +${n}`);
-      } catch (e) {
-        q.setStatus.run(site.id, Date.now(), null, e.message, 0);
-        log(`  [${site.id}] FAILED: ${e.message}`);
-      }
-    }
-    await makeMissingVariants();
-    // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
-    // fortnightly podcast); images and failures follow the longest of them.
-    const day = 86400e3;
-    // Podcasts and video channels keep their newest N episodes instead.
-    let changes = 0;
-    for (const site of sites) {
-      changes += site.type === 'youtube' || site.type === 'podcast'
-        ? q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow, Date.now() - 30 * day).changes
-        : q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
-    }
-    changes += q.pruneRemovedSites.run(JSON.stringify(sites.map((s) => s.id))).changes;
-    q.pruneEpisodeList.run(Date.now() - 7 * day, JSON.stringify(sites.map((s) => s.id)));
-    q.touchMediaImages.run(Date.now());
-    const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
-    const cutoff = Date.now() - longest * day;
-    q.pruneFailures.run(cutoff);
-    q.pruneImages.run(cutoff);
-    pruneImageCache(cutoff);
-    pruneMedia();
-    log(`fetch: done, pruned ${changes} old articles`);
-  })().finally(() => { running = null; });
-  return running;
+async function runSite(site) {
+  const started = Date.now();
+  try {
+    const n = site.type === 'youtube' ? await fetchYouTubeSite(site)
+      : site.type === 'podcast' ? await fetchPodcastSite(site) : await fetchSite(site);
+    q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
+    log(`  [${site.id}] +${n}`);
+  } catch (e) {
+    q.setStatus.run(site.id, Date.now(), null, e.message, 0);
+    log(`  [${site.id}] FAILED: ${e.message}`);
+  }
 }
+
+/** Housekeeping both runs share: removed sites, old images and failures. */
+function pruneShared(sites) {
+  const ids = JSON.stringify(sites.map((s) => s.id));
+  const changes = q.pruneRemovedSites.run(ids).changes;
+  q.pruneEpisodeList.run(Date.now() - 7 * day, ids);
+  q.pruneFeedCache.run(JSON.stringify(sites.map((s) => s.feed)));
+  q.touchMediaImages.run(Date.now());
+  // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
+  // fortnightly podcast); images and failures follow the longest of them.
+  const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
+  const cutoff = Date.now() - longest * day;
+  q.pruneFailures.run(cutoff);
+  q.pruneImages.run(cutoff);
+  pruneImageCache(cutoff);
+  return changes;
+}
+
+let news = null, media = null;
+
+/**
+ * News sites, several at once. Sites on the same website go one after another,
+ * so no website gets more than FETCH_CONCURRENCY requests from us at a time.
+ * Concurrent calls share one run.
+ */
+export function fetchNews() {
+  if (news) return news;
+  news = (async () => {
+    const all = loadSites();
+    const sites = all.filter((s) => !isMedia(s));
+    const t0 = Date.now();
+    log(`news: ${sites.length} sites`);
+    const byHost = new Map();
+    for (const s of sites) {
+      const host = new URL(s.feed).hostname.replace(/^www\./, '');
+      byHost.set(host, [...(byHost.get(host) || []), s]);
+    }
+    await mapLimit([...byHost.values()], config.siteConcurrency, async (group) => {
+      for (const site of group) await runSite(site);
+    });
+    let changes = 0;
+    for (const site of sites) changes += q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
+    changes += pruneShared(all);
+    log(`news: done in ${((Date.now() - t0) / 1000).toFixed(0)}s, pruned ${changes} old articles`);
+  })().finally(() => { news = null; });
+  return news;
+}
+
+/**
+ * Podcasts and video channels: MEDIA_DOWNLOADS shows at once, each downloading
+ * its new episodes one after another. Runs on its own, so news never waits.
+ */
+export function fetchMedia() {
+  if (media) return media;
+  media = (async () => {
+    const all = loadSites();
+    const sites = all.filter(isMedia);
+    const t0 = Date.now();
+    log(`media: ${sites.length} shows`);
+    await mapLimit(sites, config.mediaDownloads, runSite);
+    await makeMissingVariants();
+    // Podcasts and video channels keep their newest N episodes instead of days.
+    let changes = 0;
+    for (const site of sites) changes += q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow, Date.now() - 30 * day).changes;
+    changes += pruneShared(all);
+    pruneMedia();
+    log(`media: done in ${((Date.now() - t0) / 60e3).toFixed(0)} min, pruned ${changes} old episodes`);
+  })().finally(() => { media = null; });
+  return media;
+}
+
+/** When the last media run started (from the shows' status), so restarts don't repeat it. */
+export function lastMediaRun() {
+  return q.lastRun.get(JSON.stringify(loadSites().filter(isMedia).map((s) => s.id)))?.at || 0;
+}
+
+/** News and media, both (the CLI, and POST /api/fetch). */
+export const fetchAll = () => Promise.all([fetchNews(), fetchMedia()]);

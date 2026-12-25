@@ -14,8 +14,11 @@ export const config = {
   // Optional sub-path the app is also served under, e.g. /news behind a proxy
   // that keeps the prefix. The app keeps working at / too.
   basePath: (process.env.BASE_PATH || '').replace(/\/+$/, '').replace(/^(?=[^/])/, '/'),
-  // How often the built-in scheduler fetches feeds (minutes). 0 disables it.
+  // How often the built-in scheduler fetches news (minutes). 0 disables it.
   fetchIntervalMin: num(process.env.FETCH_INTERVAL_MIN, 30),
+  // Podcasts and video channels: checked separately, every this many hours
+  // (big downloads never hold up news). 0 disables it.
+  mediaIntervalHours: num(process.env.MEDIA_INTERVAL_HOURS, 12),
   // Articles older than this are dropped from the server.
   retentionDays: num(process.env.RETENTION_DAYS, 7),
   // Podcasts and video channels: the server keeps each show's newest N episodes
@@ -23,7 +26,15 @@ export const config = {
   episodesPerShow: num(process.env.EPISODES_PER_SHOW, 5),
   // Newest N feed items considered per site on each run.
   maxItemsPerFeed: num(process.env.MAX_ITEMS_PER_FEED, 30),
+  // News sites fetched at once, and article pages at once per site (so no
+  // website gets more than this many requests from us at a time).
+  siteConcurrency: num(process.env.FETCH_SITES, 6),
   concurrency: num(process.env.FETCH_CONCURRENCY, 4),
+  // Worker threads for article extraction; 0: from the number of CPU cores (1–4).
+  extractWorkers: num(process.env.EXTRACT_WORKERS, 0),
+  // Podcast/video episodes downloaded at once, and ffmpeg encodes at once.
+  mediaDownloads: num(process.env.MEDIA_DOWNLOADS, 2),
+  encodes: num(process.env.ENCODE_CONCURRENCY, 2),
   requestTimeoutMs: num(process.env.REQUEST_TIMEOUT_MS, 20000),
   ytdlp: process.env.YTDLP || 'yt-dlp',
   maxImageBytes: num(process.env.MAX_IMAGE_BYTES, 4 * 1024 * 1024),

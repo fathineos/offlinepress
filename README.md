@@ -14,8 +14,15 @@ efsyn.gr and other sites directly (CORS blocks it).
 ## How it works
 
 **Server** (`server/`)
-- Every `FETCH_INTERVAL_MIN` minutes it reads each feed in `server/sites.json`, downloads new
-  articles, and extracts the readable text with Mozilla Readability.
+- Every `FETCH_INTERVAL_MIN` minutes it reads each news feed in `server/sites.json`, downloads
+  new articles, and extracts the readable text with Mozilla Readability.
+- News sites are fetched several at a time (`FETCH_SITES`), but never more than
+  `FETCH_CONCURRENCY` requests at once to the same website. Extraction runs in worker threads, so
+  the server keeps answering phones during a big fetch. Feeds are asked only for changes
+  (ETag / Last-Modified), and most answer "not modified" at once.
+- Podcasts and video channels are a separate run every `MEDIA_INTERVAL_HOURS` hours (counted from
+  the last one, across restarts). It never holds up news. Downloads and ffmpeg encodes are
+  limited (`MEDIA_DOWNLOADS`, `ENCODE_CONCURRENCY`), and encodes run at low CPU priority.
 - It sanitises the HTML with DOMPurify, strips related-article and promo blocks, and stores the
   result in SQLite (`data/offlinepress.db`). This uses Node's built-in `node:sqlite`, so there is
   no native module to build.
@@ -97,11 +104,16 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 |---|---|---|
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
 | `DATA_DIR` | `./data` | SQLite database and image cache |
-| `FETCH_INTERVAL_MIN` | `30` | `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
+| `FETCH_INTERVAL_MIN` | `30` | news; `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
+| `MEDIA_INTERVAL_HOURS` | `12` | podcasts and video channels; `0` turns it off |
 | `RETENTION_DAYS` | `7` | how long the server keeps news articles |
 | `EPISODES_PER_SHOW` | `5` | newest episodes the server keeps per podcast/video channel (the most a phone can ask for) |
 | `MAX_ITEMS_PER_FEED` | `30` | newest feed items checked on each run |
-| `FETCH_CONCURRENCY` | `4` | parallel article downloads per site |
+| `FETCH_SITES` | `6` | news sites fetched at once |
+| `FETCH_CONCURRENCY` | `4` | parallel article downloads per website |
+| `EXTRACT_WORKERS` | `0` | worker threads for article extraction; `0`: from the CPU count (1–4) |
+| `MEDIA_DOWNLOADS` | `2` | podcast/video shows downloading at once |
+| `ENCODE_CONCURRENCY` | `2` | ffmpeg encodes (smaller versions) at once |
 | `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>` |
 
 ## Adding a site
@@ -181,7 +193,7 @@ versions (see the table above). Episode notes become the article text.
   `since`, plus `more` and `cursor` for paging
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
-- `POST /api/fetch`: starts a fetch run
+- `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two
 
 ## Later
 

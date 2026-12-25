@@ -3,7 +3,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { config } from './config.js';
 import { q } from './db.js';
-import { fetchWithTimeout, log } from './util.js';
+import { fetchWithTimeout, hash, log } from './util.js';
 
 const dir = path.join(config.dataDir, 'images');
 fs.mkdirSync(dir, { recursive: true });
@@ -21,6 +21,14 @@ export const QUALITIES = {
   medium: { width: 720, quality: 55 },
   low: { width: 480, quality: 40 },
 };
+
+/** Register an absolute image URL and return the proxy path the client will use. */
+export function proxyImage(absUrl) {
+  if (!absUrl || !/^https?:\/\//i.test(absUrl)) return null;
+  const h = hash(absUrl);
+  q.putImage.run(h, absUrl, Date.now());
+  return `img/${h}`;
+}
 
 const inflight = new Map();
 
