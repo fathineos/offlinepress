@@ -229,3 +229,9 @@ table.stats th { white-space: nowrap; font-weight: 600; font-size: .72rem; color
 table.stats tfoot td { font-weight: 600; border-bottom: 0; }
 .hint.small { font-size: .75rem; margin-top: 16px; }
 a.row { color: inherit; text-decoration: none; }
+
+/* Waiting for another device to finish syncing: a slow pulse instead of progress. */
+.bar-progress.waiting { animation: wait-pulse 1.6s ease-in-out infinite; }
+@keyframes wait-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .bar-progress.waiting { animation: none; } }
+.status.queued .progress-label { white-space: normal; }

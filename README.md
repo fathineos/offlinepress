@@ -36,6 +36,9 @@ efsyn.gr and other sites directly (CORS blocks it).
   Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)
+- One device syncs at a time. Others wait in line (`POST /api/sync` join/beat/done/leave) and
+  show their place and an estimated start, from the median of recent sync times. A device that
+  goes quiet for 2 minutes loses its turn (a download still streaming to it keeps it).
 - *Settings → Usage stats* shows how many devices are syncing now (a sync request in the last
   90 s), how many synced today / in 7 and 30 days, and downloads per source (each item counts
   once per device). The app sends a random device id (`x-op-device`) with sync requests and
