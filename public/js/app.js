@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '24'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '28'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -218,6 +218,7 @@ function route() {
   let m;
   if ((m = hash.match(/^\/a\/([\w-]+)$/))) return { name: 'article', id: m[1] };
   if (hash === '/sites') return { name: 'sites' };
+  if (hash === '/stats') return { name: 'stats' };
   return { name: 'home' };
 }
 
@@ -225,10 +226,12 @@ let lastRoute = null;
 async function render() {
   const r = route();
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
-  document.getElementById('sites-btn').classList.toggle('on', r.name === 'sites');
+  document.getElementById('sites-btn').classList.toggle('on', r.name === 'sites' || r.name === 'stats');
+  clearInterval(statsTimer);
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id);
   else if (r.name === 'sites') await renderSites();
+  else if (r.name === 'stats') await renderStats();
   else await renderHome(lastRoute === 'article');
   lastRoute = r.name;
 }
@@ -421,7 +424,7 @@ async function renderArticle(id) {
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Article not found'), h('a', { class: 'btn', href: '#/' }, 'Back'))); return; }
 
   const starBtn = h('button', {
-    class: 'icon-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
+    class: 'icon-btn star-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
     'aria-label': 'Star (keep this article)', title: 'Star · starred items are never removed automatically',
     onclick: async () => {
       a.starred = !a.starred;
@@ -557,6 +560,61 @@ function svg(d) {
   return s;
 }
 
+/* ---------- stats ---------- */
+
+let statsTimer = null;
+
+/** Devices syncing now, and how many times each source was downloaded. Refreshes every 10 s. */
+async function renderStats() {
+  const num = (n) => (n ? n.toLocaleString() : '–');
+  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': 'Back to settings', title: 'Back' }, svg('M15 5l-7 7 7 7'));
+  const box = h('div', {}, h('p', { class: 'hint' }, 'Loading…'));
+  $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, 'Stats')), box);
+
+  const draw = async () => {
+    let s;
+    try {
+      const midnight = new Date().setHours(0, 0, 0, 0);
+      const r = await fetch(`api/stats?today=${midnight}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      s = await r.json();
+    } catch {
+      box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? 'Could not load stats from the server.' : 'Stats need a connection to the server.'));
+      return;
+    }
+    if (route().name !== 'stats') return;
+    const by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
+    const d = s.devices;
+    const tile = (n, label) => h('div', { class: 'tile' }, h('b', {}, String(n)), h('span', {}, label));
+    const head = h('tr', {}, h('th', {}, 'Source'), h('th', {}, 'Today'), h('th', {}, '7 days'), h('th', {}, '30 days'), h('th', {}, 'Total'));
+    const sections = KINDS.map(([k, label]) => {
+      const list = catalog.filter((x) => (x.kind || 'news') === k)
+        .sort((x, y) => (by[y.id]?.total || 0) - (by[x.id]?.total || 0) || x.name.localeCompare(y.name));
+      if (!list.length) return null;
+      const sum = (f) => list.reduce((t, x) => t + (by[x.id]?.[f] || 0), 0);
+      return [
+        h('h3', { class: 'stats-kind' }, label),
+        h('div', { class: 'panel' }, h('table', { class: 'stats' },
+          h('thead', {}, head.cloneNode(true)),
+          h('tbody', {}, list.map((x) => h('tr', {},
+            h('td', { lang: x.lang }, x.short || x.name),
+            ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(by[x.id]?.[f])))))),
+          h('tfoot', {}, h('tr', {}, h('td', {}, 'All'), ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(sum(f)))))))),
+      ];
+    });
+    box.replaceChildren(
+      h('div', { class: 'tiles' },
+        h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)), h('span', {}, s.syncingNow === 1 ? 'device syncing now' : 'devices syncing now'))),
+      h('p', { class: 'hint' }, 'Devices that synced'),
+      h('div', { class: 'tiles' }, tile(d.today, 'today'), tile(d.week, '7 days'), tile(d.month, '30 days'), tile(d.total, 'ever')),
+      h('p', { class: 'hint' }, 'Downloads: each item counts once per device that saved it.'),
+      ...sections.flat().filter(Boolean),
+      h('p', { class: 'hint small' }, `Updated ${new Date(s.serverTime).toLocaleTimeString()} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.`));
+  };
+  await draw();
+  statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
+}
+
 /* ---------- sites & settings ---------- */
 
 async function renderSites() {
@@ -577,10 +635,11 @@ async function renderSites() {
   };
   const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
+    const about = s.description ? h('small', { class: 'about' }, s.description) : null;
     const sub = s.lastError ? h('small', { class: 'err' }, 'Server could not fetch this site recently')
-      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('br'), counts(s));
+      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s));
     return h('label', { class: 'row' },
-      h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), sub),
+      h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), about, sub),
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
   };
   const SECTIONS = {
@@ -646,6 +705,10 @@ async function renderSites() {
     h('div', { class: 'panel' },
       select('theme', 'Theme', [['auto', 'Match system'], ['light', 'Light'], ['dark', 'Dark']], applyAppearance),
       select('fontScale', 'Text size', [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Extra large']], applyAppearance)),
+
+    h('h2', { class: 'section-title' }, 'Stats'),
+    h('div', { class: 'panel' },
+      h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, 'Usage stats', h('small', {}, 'Devices syncing now and downloads per source')), h('span', { 'aria-hidden': 'true' }, '›'))),
 
     h('h2', { class: 'section-title' }, 'Storage'),
     h('p', { class: 'hint' }, `App version ${APP_VERSION}`),
