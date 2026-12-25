@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '23'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '24'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -601,10 +601,18 @@ async function renderSites() {
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
     h('input', { type: 'checkbox', class: 'switch', checked: settings[key], onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: e.target.checked }); } }));
 
-  const select = (key, label, options, after) => h('label', { class: 'row' },
+  const select = (key, label, options, after, current = settings[key]) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label),
     h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: isNaN(e.target.value) ? e.target.value : Number(e.target.value) }); after?.(); } },
-      options.map(([v, t]) => h('option', { value: v, selected: String(settings[key]) === String(v) }, t))));
+      options.map(([v, t]) => h('option', { value: v, selected: String(current) === String(v) }, t))));
+
+  const EPISODES = [[1, 'Latest only'], [2, 'Latest 2'], [3, 'Latest 3'], [5, 'Latest 5']];
+  /** Fewer: free the space now. More: fetch the older ones. */
+  const keepChanged = (what) => async () => {
+    const n = await OPSync.prune(settings);
+    await OPSync.collectGarbage();
+    toast(n ? `Removed ${n} older ${what}${n === 1 ? '' : 's'}` : `Press sync to download the older ${what}s`);
+  };
 
   let usage = '';
   if (navigator.storage?.estimate) {
@@ -631,12 +639,8 @@ async function renderSites() {
           [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([v, t]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, t)))),
       toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
       select('keepDays', 'Keep news for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings)),
-      select('keepEpisodes', 'Keep podcast and video episodes', [[1, 'Latest only'], [2, 'Latest 2'], [3, 'Latest 3'], [5, 'Latest 5']], async () => {
-        // Fewer: free the space now. More: fetch the older ones.
-        const n = await OPSync.prune(settings);
-        await OPSync.collectGarbage();
-        toast(n ? `Removed ${n} older episode${n === 1 ? '' : 's'}` : 'Press sync to download the older episodes');
-      })),
+      select('keepEpisodes', 'Keep podcast episodes', EPISODES, keepChanged('episode')),
+      select('keepVideos', 'Keep videos', EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes)),
 
     h('h2', { class: 'section-title' }, 'Reading'),
     h('div', { class: 'panel' },

@@ -40,7 +40,8 @@
     sites: [],          // selected site ids
     wifiOnly: true,     // ...but only on Wi-Fi (where the browser can tell)
     keepDays: 7,        // news articles
-    keepEpisodes: 2,    // podcasts and videos: newest N per show
+    keepEpisodes: 2,    // podcasts: newest N per show
+    // keepVideos: newest N per video channel (unset: same as keepEpisodes, as it once covered both)
     downloadMedia: true, // video/audio from YouTube sources
     // quality: 'low' | 'medium' | 'high' (unset: 'high', or 'low' if the old dataSaver was on; see OPSync.quality)
     fontScale: 1,
