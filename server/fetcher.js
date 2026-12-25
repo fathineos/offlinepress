@@ -27,7 +27,6 @@ const RETRY_LIMIT = 3;
 const cleanTitle = (t) => (t || '').split('|||')[0].replace(/\s+/g, ' ').trim();
 
 async function fetchSite(site) {
-  const started = Date.now();
   const res = await fetchWithTimeout(site.feed, { headers: { accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5' } });
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
   const feed = await parser.parseString(await res.text());
@@ -61,7 +60,6 @@ async function fetchSite(site) {
     }
   });
 
-  q.setStatus.run(site.id, started, Date.now(), null, added);
   return added;
 }
 
@@ -74,9 +72,11 @@ export function fetchAll() {
     const sites = loadSites();
     log(`fetch: ${sites.length} sites`);
     for (const site of sites) {
+      const started = Date.now();
       try {
         const n = site.type === 'youtube' ? await fetchYouTubeSite(site)
           : site.type === 'podcast' ? await fetchPodcastSite(site) : await fetchSite(site);
+        q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
         log(`  [${site.id}] +${n}`);
       } catch (e) {
         q.setStatus.run(site.id, Date.now(), null, e.message, 0);

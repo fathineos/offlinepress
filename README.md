@@ -32,7 +32,7 @@ efsyn.gr and other sites directly (CORS blocks it).
 - It deletes news articles after `RETENTION_DAYS`, or after the site's own `"keepDays"` if it
   has one (the app keeps them at least that long too). Podcasts and video channels keep their
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
-  On the phone, *Keep podcast and video episodes* chooses how many of those to keep (default 2).
+  On the phone, *Keep podcast episodes* and *Keep videos* choose how many of those to keep (default 2 each).
   Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)

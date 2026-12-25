@@ -17,6 +17,9 @@
   }
 
   /** The URL to download an image or video from: the small version in data saver mode. */
+  /** Episodes to keep per show: videos and podcasts are set apart. */
+  const keepFor = (settings, kind) => kind === 'video' ? settings.keepVideos ?? settings.keepEpisodes : settings.keepEpisodes;
+
   /** 'low', 'medium' or 'high'. Phones that had the old "Data saver" switch on start on low. */
   const quality = (settings) => settings.quality || (settings.dataSaver ? 'low' : 'high');
   const withQuality = (url, settings) => quality(settings) === 'high' ? url : `${url}?q=${quality(settings)}`;
@@ -159,7 +162,7 @@
             // N every time, so raising "Keep episodes" brings older ones back.
             const r = await fetch(`api/articles?site=${encodeURIComponent(siteId)}&since=0`, { cache: 'no-store', signal });
             if (!r.ok) throw new Error('HTTP ' + r.status);
-            const eps = (await r.json()).articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, settings.keepEpisodes);
+            const eps = (await r.json()).articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, keepFor(settings, kinds[siteId]));
             newArticles.push(...(await OPDB.addArticles(eps)));
             continue;
           }
@@ -250,8 +253,11 @@
     const extra = new Set();
     const byShow = {};
     for (const a of await OPDB.listArticles()) if (a.media) (byShow[a.siteId] ||= []).push(a);
-    for (const eps of Object.values(byShow)) {
-      eps.sort((x, y) => y.publishedAt - x.publishedAt).slice(settings.keepEpisodes).forEach((a) => extra.add(a.id));
+    const kinds = Object.fromEntries(catalog.map((s) => [s.id, s.kind]));
+    for (const [siteId, eps] of Object.entries(byShow)) {
+      // Older catalogs have no kind: tell by the file.
+      const kind = kinds[siteId] || (eps[0].media.type.startsWith('video') ? 'video' : 'podcast');
+      eps.sort((x, y) => y.publishedAt - x.publishedAt).slice(keepFor(settings, kind)).forEach((a) => extra.add(a.id));
     }
     return (await OPDB.deleteWhere((a) => !a.starred && (a.media ? extra.has(a.id) : a.fetchedAt < cutoff(a)))).length;
   }
