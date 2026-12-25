@@ -57,8 +57,8 @@ efsyn.gr and other sites directly (CORS blocks it).
 - The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read
   (it leaves the list, with Undo, unless read items are included).
-  On a keyboard, `s` and `r` do the same on the focused row. Opening an item doesn't mark it
-  read: the reader's ✓ does, and opens the next unread item.
+  On a keyboard, `s` and `r` do the same on the focused row. Opening an item marks it read;
+  the reader's ✓ marks it unread again.
 - On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
   (using a per-site cursor) into IndexedDB, then downloads every image those articles use into
   Cache Storage.

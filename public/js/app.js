@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '38'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '39'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -239,14 +239,18 @@ function route() {
   return { name: 'home' };
 }
 
-let lastRoute = null;
+let lastRoute = null, lastArticle = null;
 async function render() {
   const r = route();
+  // Opening an article marks it read; a redraw of the same one (after a sync,
+  // say) doesn't, so "mark unread" in the reader sticks.
+  const opened = r.name === 'article' && !(lastRoute === 'article' && lastArticle === r.id);
+  lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
   document.getElementById('sites-btn').classList.toggle('on', r.name === 'sites' || r.name === 'stats');
   clearInterval(statsTimer);
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
-  if (r.name === 'article') await renderArticle(r.id);
+  if (r.name === 'article') await renderArticle(r.id, opened);
   else if (r.name === 'sites') await renderSites();
   else if (r.name === 'stats') await renderStats();
   else if (r.name === 'show') await renderShow(r.id);
@@ -446,9 +450,10 @@ async function renderHome(restoreScroll) {
 
 /* ---------- reader ---------- */
 
-async function renderArticle(id) {
+async function renderArticle(id, opened = false) {
   const a = await OPDB.getArticle(id);
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Article not found'), h('a', { class: 'btn', href: '#/' }, 'Back'))); return; }
+  if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
 
   const starBtn = h('button', {
     class: 'icon-btn star-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
@@ -462,8 +467,8 @@ async function renderArticle(id) {
     },
   }, svg(STAR));
 
-  // ✓ marks it read and moves on to the next unread item (Back keeps it unread).
-  // On something already read, ✓ marks it unread again.
+  // Opening it marked it read; ✓ marks it unread again. On one marked unread,
+  // ✓ marks it read and moves on to the next unread item.
   const next = await nextUnread(id, getFilter());
   const doneAndNext = async () => {
     a.read = true;
