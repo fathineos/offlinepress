@@ -150,10 +150,14 @@ async function apiArticlesBatch(req, res) {
   seen(req);
   const want = (await readJson(req))?.sites;
   if (!want || typeof want !== 'object') return send(req, res, 400, { error: 'expected {sites: {id: since}}' }, CORS);
-  const known = new Set(loadSites().map((s) => s.id));
+  const types = new Map(loadSites().map((s) => [s.id, s.type]));
+  const known = new Set(types.keys());
   const out = {};
   let budget = BATCH;
-  for (const [site, since] of Object.entries(want)) {
+  // Shows first: a few episodes each, so the batch size never cuts them off.
+  const isShow = ([id]) => types.get(id) === 'podcast' || types.get(id) === 'youtube';
+  const order = Object.entries(want).sort((x, y) => isShow(y) - isShow(x));
+  for (const [site, since] of order) {
     if (!known.has(site)) { out[site] = { error: 'unknown site' }; continue; }
     const from = Number(since) || 0;
     if (budget <= 0) { out[site] = { articles: [], more: true, cursor: from }; continue; }
