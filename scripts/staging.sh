@@ -40,6 +40,12 @@ if [ "$mode" = "--stop" ]; then
 fi
 
 docker build -q -t "$IMAGE" . >/dev/null
+# Each beta deploy gets a service worker of its own (its shell cache name with a build
+# stamp), so phones that have beta open see "A new version is available" and reload into
+# the new code, as after a release. The live image is left as it is.
+BUILD=$(date -u +%Y%m%d%H%M%S)
+printf 'FROM %s\nUSER root\nRUN sed -i "s/const SHELL_CACHE = '"'"'op-shell-v\\([^'"'"']*\\)'"'"'/const SHELL_CACHE = '"'"'op-shell-v\\1-beta.%s'"'"'/" /app/public/sw.js && grep -q "beta.%s" /app/public/sw.js\nUSER node\n' "$IMAGE" "$BUILD" "$BUILD" \
+  | docker build -q -t "$IMAGE" - >/dev/null
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 if ! docker volume inspect "$VOLUME" >/dev/null 2>&1; then
   docker volume create "$VOLUME" >/dev/null
