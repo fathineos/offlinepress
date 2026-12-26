@@ -94,9 +94,8 @@ efsyn.gr and other sites directly (CORS blocks it).
   device. Offline, it searches the articles on the device.
 - **What's new:** when a new version is out, the update prompt lists every change since the
   version the device runs, above *Reload*; after reloading, a note offers the same once. Settings ›
-  *What's new* keeps the whole history. Notes live in `public/changelog.json`, newest first:
-  each release bumps `APP_VERSION` (app.js) and `SHELL_CACHE` (sw.js) and adds an entry with
-  the changes a user would notice.
+  *What's new* keeps the whole history. Notes live in `public/changelog.json`, newest first
+  (see *Releases*).
 - **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
   `s/<slug>` on the server, the source, day and title in Latin letters
   (`efsyn-2026-12-24-vrazilia-oi-limnes-ston-amazonio-…`): the article alone, readable by anyone who can reach the server, with
@@ -223,6 +222,26 @@ versions (see the table above). Episode notes become the article text.
 - `"feedType": "nts"`: `feed` is an NTS Radio show's API URL
   (`https://www.nts.live/api/v2/shows/<show>`). The audio is on SoundCloud or Mixcloud,
   so yt-dlp downloads it; the tracklist is added under the episode notes.
+
+## Releases
+
+The app has a semantic version (`0.55.0`), the same in four places: `APP_VERSION` in
+`public/js/app.js`, `SHELL_CACHE` (`op-shell-v0.55.0`) in `public/sw.js`, `package.json`, and
+the newest entry of `public/changelog.json`. The browser only notices an update when `sw.js`
+changes, so the version is written out there too; activation deletes the older shell caches.
+
+- **Minor** (`0.55.0` → `0.56.0`): new features, and anything that resets or invalidates what
+  is stored on the phone. While on 0.x, breaking changes go here too.
+- **Patch** (`0.55.0` → `0.55.1`): fixes and wording.
+- **`1.0.0`**: when the app is declared stable.
+
+Every release changes all four in the same commit, with a changelog entry listing what a user
+would notice, in plain words (server internals and setup are left out). Versions before
+0.55.0 were whole numbers; `N` became `0.N.0`. Before deploying:
+
+```sh
+npm run check-version
+```
 
 ## API
 

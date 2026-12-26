@@ -5,7 +5,9 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '54'; // keep in step with SHELL_CACHE in sw.js, and add its notes to changelog.json
+// Semantic version: minor for features (or anything that resets what's stored here), patch for fixes.
+// Keep in step with SHELL_CACHE in sw.js and the top entry of changelog.json (npm run check-version).
+const APP_VERSION = '0.55.0';
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -1124,8 +1126,16 @@ async function loadChanges() {
   return [];
 }
 
-/** Versions after `from`, up to and including `to`. */
-const changesBetween = (list, from, to = Infinity) => list.filter((e) => +e.version > +from && +e.version <= +to);
+/** -1, 0 or 1 as version a is before, the same as or after b. Old whole numbers N count as 0.N.0. */
+function compareVersions(a, b) {
+  const parts = (v) => { const s = String(v); return (s.includes('.') ? s : `0.${s}.0`).split('.').map((n) => parseInt(n, 10) || 0); };
+  const x = parts(a), y = parts(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0) ? -1 : 1;
+  return 0;
+}
+
+/** Versions after `from`, up to and including `to` (or the newest). */
+const changesBetween = (list, from, to) => list.filter((e) => compareVersions(e.version, from) > 0 && (to == null || compareVersions(e.version, to) <= 0));
 
 /** One version's notes. */
 const versionBlock = (e) => h('section', { class: 'version' },
@@ -1192,16 +1202,17 @@ await render();
 renderStatus();
 
 // Just updated: offer what changed since the version this device last ran
-// (once). Devices from before this note started with the version before it.
+// (once). A first install has nothing to compare with, and sees no note.
 {
-  const seen = await OPDB.getMeta('seenVersion', settings.sites.length ? String(+APP_VERSION - 1) : APP_VERSION);
-  if (+seen < +APP_VERSION) {
+  const stored = await OPDB.getMeta('seenVersion', null);
+  const seen = stored ?? APP_VERSION;
+  if (compareVersions(seen, APP_VERSION) < 0) {
     setTimeout(async () => {
       const news = changesBetween(await loadChanges(), seen, APP_VERSION);
       if (news.length) toast(`Updated to version ${APP_VERSION}`, 10000, { label: "What's new", run: () => showChanges(news) });
     }, 1200);
   }
-  if (seen !== APP_VERSION) OPDB.setMeta('seenVersion', APP_VERSION);
+  if (stored !== APP_VERSION) OPDB.setMeta('seenVersion', APP_VERSION); // first install too, so its next update is noted
 }
 OPSync.runPicks(); // carry on with episodes asked for before the app was closed
 setInterval(renderStatus, 60e3);
