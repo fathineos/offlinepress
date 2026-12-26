@@ -826,6 +826,8 @@ const fold = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLo
  * from a source this device hasn't added ask to add it first. Offline, only
  * this device's articles are searched.
  */
+/** Search waits for this many letters, and for a pause in typing (Enter searches at once). */
+const SEARCH_MIN = 3, SEARCH_PAUSE_MS = 600;
 async function renderSearch() {
   const input = h('input', {
     type: 'search', class: 'search-input', placeholder: t('Search titles and sources'), 'aria-label': t('Search'),
@@ -839,7 +841,7 @@ async function renderSearch() {
     const text = input.value.trim();
     sessionStorage.setItem('search', input.value);
     const mine = ++seq;
-    if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < 2) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least two letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.'))); return; }
+    if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < SEARCH_MIN) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least three letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.'))); return; }
     let found, offline = !navigator.onLine;
     if (!offline) {
       try {
@@ -852,14 +854,14 @@ async function renderSearch() {
       const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
       const has = (hay) => words.every((w) => hay.includes(w));
       found = {
-        sites: catalog.filter((s) => has(fold([s.id, s.name, s.short, s.description, s.url].join(' ')))).map((s) => s.id),
+        sites: catalog.filter((s) => has(fold([s.id, s.name, s.short, s.url].join(' ')))).map((s) => s.id),
         articles: (await OPDB.listArticles()).filter((a) => has(fold(a.title) + ' ' + (a.slug || '').replaceAll('-', ' '))).slice(0, 50),
       };
     }
     if (mine !== seq) return; // a newer search is on its way
     showResults(found, offline);
   };
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, SEARCH_PAUSE_MS); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(); input.blur(); } });
 
   const added = (id) => settings.sites.includes(id);
