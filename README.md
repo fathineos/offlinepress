@@ -89,11 +89,18 @@ efsyn.gr and other sites directly (CORS blocks it).
   comes from the real work, not from an average sync.
 - **Search** (magnifier in the top bar): article titles on the server and source names, as
   you type. Greek matches with or without accents and capitals, and in Latin letters too
-  (`limnes` finds "Λίμνες"); each word also matches longer words it starts. A result from a
-  source you haven't added asks to add it first; opening one brings that article to the
-  device. Offline, it searches the articles on the device.
-- **What's new:** when a new version is out, the update prompt lists every change since the
-  version the device runs, above *Reload*; after reloading, a note offers the same once. Settings ›
+  (`limnes` finds "Λίμνες"); each word also matches longer words it starts. Podcast episodes
+  count too: every episode a show's feed lists, downloaded on the server or not. A result from
+  a source you haven't added asks to add it first; opening one brings that article to the
+  device. A podcast episode or video opens on its own page, where it plays online and
+  *Download for offline* keeps it on the device (the server fetches it first if needed).
+  Offline, it searches the articles on the device.
+- **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
+  Settings › *Language* picks one by hand (kept on the device). Articles stay in their own
+  language. See *Languages* below.
+- **What's new:** when a new version is out, a short prompt offers *Reload*; after reloading, a
+  note "Updated to version X · What's new" offers every change since the version the device ran
+  before, once. Settings ›
   *What's new* keeps the whole history. Notes live in `public/changelog.json`, newest first
   (see *Releases*).
 - **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
@@ -102,6 +109,10 @@ efsyn.gr and other sites directly (CORS blocks it).
   no list, stars or read state, and nothing stored on their device. Opened offline where the
   app is installed, the link opens the app's own copy instead. A link stops working once the
   server deletes the article (see retention).
+  Sharing a podcast episode the server hasn't downloaded shows "Preparing to share…" with a
+  progress bar while the server downloads it (and makes its smaller versions), then the share
+  sheet: the link plays from your server. Episodes found in search play online before that,
+  from the podcast's own host.
 - Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
   "next unread", text size and dark mode.
 - It asks the browser for persistent storage, so Android won't clear your offline articles
@@ -241,11 +252,27 @@ changes, so the version is written out there too; activation deletes the older s
 
 Every release changes all four in the same commit, with a changelog entry listing what a user
 would notice, in plain words (server internals and setup are left out). Versions before
-0.55.0 were whole numbers; `N` became `0.N.0`. Before deploying:
+0.55.0 were whole numbers; `N` became `0.N.0`. An entry can carry the same notes in another
+language under its code (`"el": [...]`); the app shows those when it runs in that language.
+Before deploying:
 
 ```sh
 npm run check-version
+npm run check-i18n
 ```
+
+## Languages
+
+The UI is written in English in the code, wrapped in `t()` (`t('Synced {when}', { when })`,
+`t.n(n, '{n} episode', '{n} episodes')` for plurals). `public/js/i18n.js` holds a dictionary
+per language, from the English text to its own with the same `{placeholders}`; anything
+missing shows in English. The language is the one picked in Settings, or the first of the
+browser's languages the app has; dates and numbers follow it.
+
+To add a language: add its dictionary and its name (in that language) to `i18n.js`;
+`npm run check-i18n` lists the strings it still lacks and placeholders that don't match
+(`-- --keys` prints them all). New UI strings need an entry in every dictionary, or the check
+fails.
 
 ## API
 
@@ -256,7 +283,11 @@ npm run check-version
   request (at most 600 articles in all; a site cut short says `more`)
 - `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
   what a sync from those cursors would download (counts and bytes)
-- `GET /api/search?q=`: matching source ids and articles (by title, newest first, at most 50)
+- `GET /api/search?q=`: matching source ids, articles (by title, newest first, at most 50) and
+  listed podcast episodes the server hasn't downloaded (`episodes`, at most 30)
+- `GET /api/episode?id=`: a podcast episode or video: the stored one, or a preview of a listed
+  episode the server hasn't downloaded (its notes, and `media.streamUrl` to play it from the
+  podcast's host)
 - `GET /api/article?id=`: one whole article
 - `GET /s/<slug>`: one article as a page of its own (the share link); `s/<id>` redirects there
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)

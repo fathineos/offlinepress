@@ -1,5 +1,68 @@
 [
   {
+    "version": "0.60.0",
+    "date": "2026-12-26",
+    "changes": [
+      "Each source shows a flag for its country, and its description in its own language: Greek for Greek sources, English for English ones."
+    ],
+    "el": [
+      "Κάθε πηγή δείχνει μια σημαία για τη χώρα της, και την περιγραφή της στη δική της γλώσσα: ελληνικά για τις ελληνικές πηγές, αγγλικά για τις αγγλικές."
+    ]
+  },
+  {
+    "version": "0.59.1",
+    "date": "2026-12-26",
+    "changes": [
+      "Source descriptions are in Greek too."
+    ],
+    "el": [
+      "Οι περιγραφές των πηγών εμφανίζονται και στα ελληνικά."
+    ]
+  },
+  {
+    "version": "0.59.0",
+    "date": "2026-12-26",
+    "changes": [
+      "The app speaks Greek on a phone set to Greek, and English otherwise. Settings › Language picks one by hand.",
+      "The update prompt now just says “A new version is available.”"
+    ],
+    "el": [
+      "Η εφαρμογή μιλά ελληνικά σε κινητό ρυθμισμένο στα ελληνικά, αλλιώς αγγλικά. Από τις Ρυθμίσεις › Γλώσσα διαλέγετε και με το χέρι.",
+      "Η ειδοποίηση ενημέρωσης λέει πλέον απλώς «Υπάρχει νέα έκδοση.»"
+    ]
+  },
+  {
+    "version": "0.58.0",
+    "date": "2026-12-26",
+    "changes": [
+      "Podcast episodes and videos found in search can be shared, and play online straight away, before you download them.",
+      "Sharing an episode the server doesn't have yet shows “Preparing to share…” with a progress bar while the server downloads it, then shares a link that plays from your server.",
+      "The update prompt is shorter: what's new shows after you reload.",
+      "Stats show when the device syncing now should finish."
+    ]
+  },
+  {
+    "version": "0.57.0",
+    "date": "2026-12-26",
+    "changes": [
+      "A podcast episode or video found in search opens straight away, with its notes and a Download for offline button, even from a show you don't follow."
+    ]
+  },
+  {
+    "version": "0.56.1",
+    "date": "2026-12-26",
+    "changes": [
+      "An episode picked in search is shown, highlighted, on its show's page while it downloads."
+    ]
+  },
+  {
+    "version": "0.56.0",
+    "date": "2026-12-26",
+    "changes": [
+      "Search finds every podcast episode a show has ever listed, not only the downloaded ones. Tap one to download it."
+    ]
+  },
+  {
     "version": "0.55.0",
     "date": "2026-12-26",
     "changes": [

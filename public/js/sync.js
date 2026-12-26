@@ -1,6 +1,7 @@
 /* Sync engine, shared by the page and the service worker.
  * Depends on db.js. */
 (function () {
+  const t = self.OPI18N?.t || ((s) => s); // the page's language (i18n.js); English in the service worker
   const IMAGE_CACHE = 'op-images';
   const MEDIA_CACHE = 'op-media';
   // Cache Storage (and service workers) only exist on HTTPS or localhost.
@@ -174,7 +175,7 @@
     try {
       await cache.put(url, new Response(counted, { status: 200, headers }));
     } catch (e) {
-      throw new Error(e.name === 'QuotaExceededError' ? 'not enough storage on this device' : e.message || String(e));
+      throw new Error(e.name === 'QuotaExceededError' ? t('not enough storage on this device') : e.message || String(e));
     }
     // A connection that drops mid-way can end the stream "cleanly": don't keep half a video.
     if (expected && got !== expected) {
@@ -536,7 +537,7 @@
             continue;
           }
           if (st.state !== 'ready') {
-            pickState.set(id, { state: 'failed', error: st.error || 'not available any more' });
+            pickState.set(id, { state: 'failed', error: st.error || t('not available any more') });
             await setPicks((p) => p.filter((x) => x !== id));
             changed();
             continue;
