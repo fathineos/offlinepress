@@ -82,6 +82,11 @@ efsyn.gr and other sites directly (CORS blocks it).
   sync it shows the time left from what remains and the speed so far. In the queue, a waiting
   device sends its estimate and the syncing one how long it still needs, so the wait shown
   comes from the real work, not from an average sync.
+- **Search** (magnifier in the top bar): article titles on the server and source names, as
+  you type. Greek matches with or without accents and capitals, and in Latin letters too
+  (`limnes` finds "Λίμνες"); each word also matches longer words it starts. A result from a
+  source you haven't added asks to add it first; opening one brings that article to the
+  device. Offline, it searches the articles on the device.
 - **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
   `s/<slug>` on the server, the source, day and title in Latin letters
   (`efsyn-2026-12-24-vrazilia-oi-limnes-ston-amazonio-…`): the article alone, readable by anyone who can reach the server, with
@@ -217,6 +222,8 @@ versions (see the table above). Episode notes become the article text.
   request (at most 600 articles in all; a site cut short says `more`)
 - `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
   what a sync from those cursors would download (counts and bytes)
+- `GET /api/search?q=`: matching source ids and articles (by title, newest first, at most 50)
+- `GET /api/article?id=`: one whole article
 - `GET /s/<slug>`: one article as a page of its own (the share link); `s/<id>` redirects there
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)

@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
-import { slugify, ymd } from './util.js';
+import { fold, slugify, ymd } from './util.js';
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 export const db = new DatabaseSync(path.join(config.dataDir, 'offlinepress.db'));
@@ -83,6 +83,13 @@ const have = new Set(db.prepare('PRAGMA table_info(articles)').all().map((c) => 
 for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['media_bytes', 'INTEGER'], ['duration', 'INTEGER'], ['slug', 'TEXT']]) {
   if (!have.has(col)) db.exec(`ALTER TABLE articles ADD COLUMN ${col} ${type}`);
 }
+// Title search: the folded title plus its Latin slug, so "λιμνες", "Λίμνες"
+// and "limnes" all find "Λίμνες". Rows share the article's rowid.
+const ftsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'articles_fts'").get();
+db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(text, tokenize = 'unicode61');
+  CREATE TRIGGER IF NOT EXISTS articles_fts_delete AFTER DELETE ON articles BEGIN
+    DELETE FROM articles_fts WHERE rowid = old.rowid;
+  END`);
 // The share link's name: <site>-<date>-<title>, e.g. efsyn-2026-12-24-vrazilia-oi-limnes-…
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug);
   CREATE INDEX IF NOT EXISTS idx_articles_noslug ON articles(id) WHERE slug IS NULL`);
@@ -173,11 +180,12 @@ export const q = {
     COALESCE(SUM(last_seen >= ?2), 0) AS week, COALESCE(SUM(last_seen >= ?3), 0) AS month FROM devices`),
 };
 
-const noSlug = db.prepare('SELECT id, site_id, title, published_at FROM articles WHERE slug IS NULL');
+const noSlug = db.prepare('SELECT rowid, id, site_id, title, published_at FROM articles WHERE slug IS NULL');
+const indexTitle = db.prepare('INSERT OR REPLACE INTO articles_fts (rowid, text) VALUES (?, ?)');
 const slugTaken = db.prepare('SELECT 1 FROM articles WHERE slug = ?');
 const setSlug = db.prepare('UPDATE articles SET slug = ? WHERE id = ?');
 
-/** Give every article without one its slug; a second article with the same name on the same day gets -2, -3, … */
+/** Give every article without one its slug (and put its title in the search index); a second article with the same name on the same day gets -2, -3, … */
 export function fillSlugs() {
   let n = 0;
   const rows = noSlug.all();
@@ -189,9 +197,29 @@ export function fillSlugs() {
     let slug = base;
     for (let i = 2; slugTaken.get(slug); i++) slug = `${base}-${i}`;
     setSlug.run(slug, r.id);
+    indexTitle.run(r.rowid, `${fold(r.title)} ${slug.slice(r.site_id.length + 12).replaceAll('-', ' ')}`);
     n++;
   }
   db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   return n;
+}
+
+// A database from before search: index the titles of the articles it has.
+if (ftsNew) {
+  const all = db.prepare('SELECT rowid, site_id, title, slug FROM articles WHERE slug IS NOT NULL').all();
+  db.exec('BEGIN');
+  for (const r of all) indexTitle.run(r.rowid, `${fold(r.title)} ${r.slug.slice(r.site_id.length + 12).replaceAll('-', ' ')}`);
+  db.exec('COMMIT');
+}
+
+const searchTitles = db.prepare(`SELECT a.id, a.slug, a.site_id, a.title, a.excerpt, a.image, a.published_at, a.media_type, a.duration
+  FROM articles_fts f JOIN articles a ON a.rowid = f.rowid
+  WHERE articles_fts MATCH ? ORDER BY a.published_at DESC LIMIT ?`);
+
+/** Articles whose title has every word of `text` (each word also as the start of a longer one), newest first. */
+export function searchArticles(text, limit = 50) {
+  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+  if (!words.length) return [];
+  return searchTitles.all(words.slice(0, 8).map((w) => `"${w}"*`).join(' '), limit);
 }

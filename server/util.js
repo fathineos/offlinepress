@@ -32,6 +32,9 @@ export function slugify(text, max = 80) {
   return s;
 }
 
+/** Text for searching: lower case, no accents, ς as σ ("Λίμνες" and "λιμνες" match). */
+export const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
+
 /** A day as YYYY-MM-DD in Greek time. */
 export const ymd = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Athens' });
 
