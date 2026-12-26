@@ -10,7 +10,7 @@ import Parser from 'rss-parser';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config } from './config.js';
-import { q, fillSlugs } from './db.js';
+import { q, fillSlugs, indexEpisodeTitle } from './db.js';
 import { proxyImage } from './images.js';
 import { makeVariants, mediaDir, pickEpisodes, ytdlp } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
@@ -178,6 +178,7 @@ function recordEpisodes(site, items, feed, cover) {
     q.upsertEpisode.run(episodeId(it), site.id, it.title || '', itemDate(it) || null,
       seconds(it.itunesDuration || it.itunes?.duration) || null, Number(it.enclosure.length) || null,
       JSON.stringify({ ...it, feedTitle: feed.title || site.name, cover: cover || null }), now);
+    indexEpisodeTitle(episodeId(it), it.title || '');
   }
 }
 
