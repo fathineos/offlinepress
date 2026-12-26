@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.62.0",
+    "date": "2026-12-26",
+    "changes": [
+      "At the end of each article, a row like the one at the top: back, 👍 👎, share, star and next.",
+      "In an article, swipe left to mark it read and open the next unread one, and swipe right to star it, as in the list.",
+      "👍 and 👎 are now simple icons, like the others.",
+      "Search starts once you've typed three letters and paused, and stays fast as the archive grows.",
+      "Sources are found by their name or web address, no longer by words in their description."
+    ],
+    "el": [
+      "Στο τέλος κάθε άρθρου, μια σειρά όπως αυτή στην κορυφή: πίσω, 👍 👎, κοινοποίηση, αστέρι και επόμενο.",
+      "Σε ένα άρθρο, σύρετε αριστερά για να το σημειώσετε διαβασμένο και να ανοίξει το επόμενο αδιάβαστο, και δεξιά για να του βάλετε αστέρι, όπως στη λίστα.",
+      "Τα 👍 και 👎 είναι πλέον απλά εικονίδια, όπως τα υπόλοιπα.",
+      "Η αναζήτηση ξεκινά μόλις γράψετε τρία γράμματα και σταματήσετε για λίγο, και μένει γρήγορη όσο μεγαλώνει το αρχείο.",
+      "Οι πηγές βρίσκονται από το όνομα ή τη διεύθυνσή τους, όχι πια από λέξεις της περιγραφής τους."
+    ]
+  },
+  {
     "version": "0.61.0",
     "date": "2026-12-26",
     "changes": [

@@ -7,7 +7,7 @@ const $markAllBtn = document.getElementById('mark-all-btn');
 
 // Semantic version: minor for features (or anything that resets what's stored here), patch for fixes.
 // Keep in step with SHELL_CACHE in sw.js and the top entry of changelog.json (npm run check-version).
-const APP_VERSION = '0.61.0';
+const APP_VERSION = '0.62.0';
 const WORDS_PER_MIN = 220;
 const t = OPI18N.t; // the UI's text in the device's language (i18n.js); English when there is none
 const QUALITY_LABEL = { high: 'high quality', medium: 'medium quality', low: 'low quality' };
@@ -94,6 +94,9 @@ function toast(msg, ms = 3000, action) {
 
 const TICK = 'M5 12.5l4.5 4.5L19 7.5';
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z';
+// Line thumbs, drawn like the other icons: the hand, and the cuff beside it.
+const THUMB_UP = 'M7.5 10.5l3.6-6.8a1.9 1.9 0 0 1 3.3 1.6l-1 4.2h5.2a2 2 0 0 1 2 2.4l-1.3 6.2a2 2 0 0 1-2 1.6H7.5zM3.5 10.5h4v9.2h-4z';
+const THUMB_DOWN = 'M7.5 13.5l3.6 6.8a1.9 1.9 0 0 0 3.3-1.6l-1-4.2h5.2a2 2 0 0 0 2-2.4l-1.3-6.2a2 2 0 0 0-2-1.6H7.5zM3.5 13.5h4V4.3h-4z';
 const SHARE = 'M12 14.5V3.5M7.5 8L12 3.5 16.5 8M6 11.5H5v8h14v-8h-1';
 
 /**
@@ -138,13 +141,16 @@ function swipeable(li, el, { onLeft, onRight }) {
 }
 
 /**
- * An article: a swipe to the left (by touch or pen) calls onNext. The article
- * follows the finger a little. Not from the screen's edges (the phone's own back
- * gesture), nor on what scrolls sideways (a wide table) or plays (players, sliders).
+ * An article: a swipe to the left (by touch or pen) calls onLeft, to the right
+ * onRight. As in the list, the article follows the finger and what the swipe does
+ * shows behind it: ★ on the left (yellow; grey to unstar), ✓ on the right, in colour
+ * once far enough. Not from the screen's edges (the phone's own back gesture), nor
+ * on what scrolls sideways (a wide table) or plays (players, sliders).
  */
-function swipeToNext(el, onNext) {
+function swipeArticle(el, { onLeft, onRight, starred }) {
   const FAR = 90, EDGE = 28;
   let id = null, x0 = 0, y0 = 0, dx = 0, swiping = false, swiped = false;
+  const bg = articleSwipeBg(el);
   const scrollsSideways = (n) => {
     for (; n && n !== el; n = n.parentElement) {
       if (n.scrollWidth > n.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
@@ -162,30 +168,69 @@ function swipeToNext(el, onNext) {
     const mx = e.clientX - x0, my = e.clientY - y0;
     if (!swiping) {
       if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { id = null; return; } // scrolling
-      if (mx > 10) { id = null; return; } // only to the left
-      if (mx > -12) return;
+      if (Math.abs(mx) < 12) return;
       swiping = swiped = true;
       el.setPointerCapture(id);
       el.classList.add('swiping');
+      bg.show();
+      bg.classList.toggle('starred', !!starred());
     }
-    const far = -mx; // how far left
-    dx = Math.max(0, far <= FAR ? far : FAR + (far - FAR) / 3);
-    el.style.transform = `translateX(${-dx}px)`;
-    el.style.opacity = String(1 - Math.min(dx, FAR) / FAR * 0.35);
-    el.classList.toggle('armed', dx >= FAR);
+    // Follow the finger up to the threshold, then resist.
+    dx = Math.sign(mx) * (Math.abs(mx) <= FAR ? Math.abs(mx) : FAR + (Math.abs(mx) - FAR) / 3);
+    el.style.transform = `translateX(${dx}px)`;
+    bg.dataset.dir = dx > 0 ? 'right' : 'left';
+    bg.classList.toggle('armed', Math.abs(dx) >= FAR);
   });
   const end = (e) => {
     if (e.pointerId !== id) return;
     id = null;
     if (!swiping) return;
     swiping = false;
-    el.classList.remove('swiping', 'armed');
-    el.style.transform = el.style.opacity = '';
-    if (e.type === 'pointerup' && dx >= FAR) onNext();
+    el.classList.remove('swiping');
+    el.style.transform = '';
+    const go = e.type === 'pointerup' && Math.abs(dx) >= FAR;
+    setTimeout(() => bg.classList.remove('on', 'armed'), go ? 250 : 200); // once the article is back
+    if (!go) return;
+    if (dx < 0) { OPDB.setMeta('swipeHintArrow', 1); onLeft(); } // learned: no more hints
+    else onRight();
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.addEventListener('click', (e) => { if (swiped) { e.preventDefault(); e.stopPropagation(); swiped = false; } }, true);
+}
+
+/** What shows behind an article while it is swiped (fixed to the screen, under the article). */
+function articleSwipeBg(el) {
+  const bg = h('div', { class: 'reader-swipe-bg', 'aria-hidden': 'true' },
+    h('span', { class: 'swipe-star' }, svg(STAR)), h('span', { class: 'swipe-read' }, svg(TICK)));
+  el.before(bg);
+  // Covers the screen, with its icons at the middle, but hidden above the article's top
+  // edge (not behind the status line), when shown.
+  bg.show = (...classes) => { bg.style.clipPath = `inset(${Math.max(0, el.getBoundingClientRect().top)}px 0 0 0)`; bg.classList.add('on', ...classes); };
+  return bg;
+}
+
+/**
+ * Show what swiping does, once, on the first article opened (or not at all if a
+ * swipe left came first): the article slides left a little, showing the ✓ behind
+ * it, then right, showing the ★, as when swiped. Stops at the first touch.
+ */
+async function swipeHint(reader) {
+  const v = await OPDB.getMeta('swipeHintArrow', 0), shown = typeof v === 'number' ? v : 0; // true: an older text hint, doesn't count
+  if (shown >= 1) return;
+  await OPDB.setMeta('swipeHintArrow', shown + 1);
+  const bg = reader.previousElementSibling; // from articleSwipeBg
+  const said = h('div', { class: 'sr-only', role: 'status' }, t('Swipe left for the next unread article'));
+  document.body.append(said);
+  bg.show('hint');
+  reader.classList.add('nudge');
+  const done = () => {
+    reader.classList.remove('nudge'); bg.classList.remove('on', 'hint'); said.remove();
+    removeEventListener('pointerdown', done, true);
+  };
+  addEventListener('pointerdown', done, true);
+  addEventListener('hashchange', done, { once: true });
+  reader.addEventListener('animationend', done, { once: true });
 }
 
 /** Hide images that aren't cached while offline instead of showing a broken icon. */
@@ -630,16 +675,17 @@ async function renderArticle(id, opened = false) {
 
   // ★ at the top and at the bottom: both show the same state.
   const starBtns = [];
+  const toggleStar = async () => {
+    a.starred = !a.starred;
+    await OPDB.updateArticle(id, { starred: a.starred });
+    for (const x of starBtns) { x.classList.toggle('on', a.starred); x.setAttribute('aria-pressed', String(a.starred)); }
+    toast(a.starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
+  };
   const starButton = () => {
     const b = h('button', {
       class: 'icon-btn star-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
       'aria-label': t('Star (keep this article)'), title: t('Star · starred items are never removed automatically'),
-      onclick: async () => {
-        a.starred = !a.starred;
-        await OPDB.updateArticle(id, { starred: a.starred });
-        for (const x of starBtns) { x.classList.toggle('on', a.starred); x.setAttribute('aria-pressed', String(a.starred)); }
-        toast(a.starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
-      },
+      onclick: toggleStar,
     }, svg(STAR));
     starBtns.push(b);
     return b;
@@ -705,17 +751,18 @@ async function renderArticle(id, opened = false) {
     // The end of the article: the top row's Back, Share and Star again, and the vote.
     ((v) => h('div', { class: 'reader-tools bottom' },
       h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
-      h('div', { class: 'group' }, v.yes, v.no, shareButton(a), starButton())))(voteButtons(a)),
+      h('div', { class: 'group' }, v.yes, v.no, shareButton(a), starButton(),
+        // › as a swipe left does: marked read, on to the next unread item.
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Mark as read and open the next unread'), title: t('Mark as read · next unread'), onclick: doneAndNext },
+          svg('M9 5l7 7-7 7')))))(voteButtons(a)),
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗'))));
   // Swipe left: marked read, on to the next unread item (or back to the list).
-  swipeToNext(reader, doneAndNext);
+  // Swipe right: star it, or unstar it (as the ★ buttons do).
   $view.replaceChildren(reader);
+  swipeArticle(reader, { onLeft: doneAndNext, onRight: toggleStar, starred: () => a.starred });
   hideBroken($view);
-  if (!(await OPDB.getMeta('swipeHint', false))) { // once, now that there's no button for it
-    await OPDB.setMeta('swipeHint', true);
-    toast(t('Swipe left for the next unread article'), 5000);
-  }
+  swipeHint(reader);
   scrollTo(0, 0);
 }
 
@@ -812,7 +859,7 @@ function voteButtons(a) {
     class: 'icon-btn vote-btn', type: 'button', 'aria-label': `${question} ${label}`, title: `${question} ${label}`, 'aria-pressed': 'false', 'data-vote': String(v),
     onclick: async () => { current = current === v ? 0 : v; show(); await OPSync.vote(a.id, current); },
   }, icon);
-  const yes = btn(1, '👍', t('Yes')), no = btn(-1, '👎', t('No'));
+  const yes = btn(1, svg(THUMB_UP), t('Yes')), no = btn(-1, svg(THUMB_DOWN), t('No'));
   const show = () => { for (const b of [yes, no]) b.setAttribute('aria-pressed', String(Number(b.dataset.vote) === current)); };
   OPSync.votes().then((all) => { current = all[a.id]?.vote || 0; show(); });
   return { question, yes, no };
