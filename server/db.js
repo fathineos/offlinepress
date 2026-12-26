@@ -260,15 +260,29 @@ if (ftsNew) {
   db.exec('COMMIT');
 }
 
+// The newest matches straight from the index (rowids follow the order articles were
+// stored, close to their dates), then those few by date: never a sort of every match,
+// which grows with the archive (a common word matches tens of thousands of titles).
 const searchTitles = db.prepare(`SELECT a.id, a.slug, a.site_id, a.title, a.excerpt, a.image, a.published_at, a.media_type, a.duration
-  FROM articles_fts f JOIN articles a ON a.rowid = f.rowid
-  WHERE articles_fts MATCH ? ORDER BY a.published_at DESC LIMIT ?`);
+  FROM (SELECT rowid FROM articles_fts WHERE articles_fts MATCH ?1 ORDER BY rowid DESC LIMIT ?2) m
+  JOIN articles a ON a.rowid = m.rowid ORDER BY a.published_at DESC`);
+
+/** At least this many letters before searching (the app waits for them too). */
+export const SEARCH_MIN = 3;
+/**
+ * Search words for FTS: each also as the start of a longer word, except single
+ * letters (as a start they match almost everything), or null under SEARCH_MIN letters.
+ */
+export function ftsQuery(text) {
+  const words = (fold(text).match(/[\p{L}\p{N}]+/gu) || []).slice(0, 8);
+  if (words.join('').length < SEARCH_MIN) return null;
+  return words.map((w) => (w.length > 1 ? `"${w}"*` : `"${w}"`)).join(' ');
+}
 
 /** Articles whose title has every word of `text` (each word also as the start of a longer one), newest first. */
 export function searchArticles(text, limit = 50) {
-  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
-  if (!words.length) return [];
-  return searchTitles.all(words.slice(0, 8).map((w) => `"${w}"*`).join(' '), limit);
+  const q = ftsQuery(text);
+  return q ? searchTitles.all(q, limit) : [];
 }
 
 /** An article's text, unpacked if it is archived. */
@@ -300,7 +314,6 @@ const searchEpisodeTitles = db.prepare(`SELECT e.id, e.site_id, e.title, e.publi
 
 /** Listed podcast episodes not stored on the server whose title has every word of `text`, newest first. */
 export function searchEpisodes(text, limit = 30) {
-  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
-  if (!words.length) return [];
-  return searchEpisodeTitles.all(words.slice(0, 8).map((w) => `"${w}"*`).join(' '), limit);
+  const q = ftsQuery(text);
+  return q ? searchEpisodeTitles.all(q, limit) : [];
 }

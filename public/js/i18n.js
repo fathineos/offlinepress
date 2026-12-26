@@ -242,7 +242,7 @@
     'Try again': 'Δοκιμάστε ξανά',
     'Try another filter.': 'Δοκιμάστε άλλο φίλτρο.',
     'Trying again… ({error})': 'Νέα προσπάθεια… ({error})',
-    'Type at least two letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.': 'Γράψτε τουλάχιστον δύο γράμματα. Τα ελληνικά πιάνουν με ή χωρίς τόνους, και με λατινικούς χαρακτήρες. Ψάχνει και στα επεισόδια podcast, είτε έχουν κατέβει είτε όχι.',
+    'Type at least three letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.': 'Γράψτε τουλάχιστον τρία γράμματα. Τα ελληνικά πιάνουν με ή χωρίς τόνους, και με λατινικούς χαρακτήρες. Ψάχνει και στα επεισόδια podcast, είτε έχουν κατέβει είτε όχι.',
     'Undo': 'Αναίρεση',
     'Unread': 'Αδιάβαστα',
     'Unstarred': 'Το αστέρι αφαιρέθηκε',

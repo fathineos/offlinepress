@@ -130,7 +130,7 @@ function apiSearch(req, res, url) {
   const text = (url.searchParams.get('q') || '').slice(0, 200);
   const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
   const sites = words.length ? loadSites().filter((s) => {
-    const hay = fold([s.id, s.name, s.short, s.description, s.url].join(' '));
+    const hay = fold([s.id, s.name, s.short, s.url].join(' ')); // not its description
     return words.every((w) => hay.includes(w));
   }).map((s) => s.id) : [];
   const articles = searchArticles(text).map((r) => ({
