@@ -46,7 +46,10 @@ function apiSites(req, res) {
   const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
   const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
   const sites = loadSites().map((s) => ({
-    id: s.id, name: s.name, short: s.short || null, description: s.description || null, url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
+    id: s.id, name: s.name, short: s.short || null, description: s.description || null,
+    // Where it's from (ISO 3166 code, for its flag): set in sites.json, or by its language.
+    country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
+    url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
     articles: counts[s.id]?.n || 0,
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,

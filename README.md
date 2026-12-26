@@ -158,9 +158,13 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 Add an entry to `server/sites.json`:
 
 ```json
-{ "id": "mysite", "name": "My Site", "short": "MS", "url": "https://example.com",
-  "feed": "https://example.com/rss", "lang": "el" }
+{ "id": "mysite", "name": "My Site", "short": "MS", "description": "Τι καλύπτει",
+  "url": "https://example.com", "feed": "https://example.com/rss", "lang": "el" }
 ```
+
+`description` is a one-line summary written in the source's own language (`lang`), as its
+articles are. `country` (an ISO code such as `"GB"`) sets its flag; without it the flag follows
+the language (`el` → 🇬🇷, `en` → 🇬🇧).
 
 If the site splits its article body into several blocks and Readability keeps only one,
 add a `"contentSelector"` (see the Ars Technica entry). Some sites, like Kathimerini, block
