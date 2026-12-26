@@ -158,6 +158,38 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 .reader { padding-top: 16px; font-size: calc(1.125rem * var(--fs)); }
 .reader { touch-action: pan-y pinch-zoom; transition: transform .2s ease, opacity .2s ease; }
 .reader.swiping { transition: none; }
+/* Behind an article while it is swiped, as in the list: ★ on the left, ✓ on the right. */
+.reader { position: relative; z-index: 1; background: var(--paper); }
+/* A swiped article must not make the page wider (the phone would shift the view, and
+   what is behind the article with it). */
+#view { overflow-x: clip; }
+.reader-swipe-bg {
+  position: fixed; inset: 0; z-index: 0; display: none; align-items: center; justify-content: space-between;
+  padding: 0 20px; background: var(--paper); color: var(--muted);
+}
+.reader-swipe-bg.on { display: flex; }
+.reader-swipe-bg svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
+.reader-swipe-bg[data-dir="right"] .swipe-read, .reader-swipe-bg[data-dir="left"] .swipe-star { visibility: hidden; }
+/* Far enough: the icon takes its colour (★ yellow and filled, ✓ accent); unstar stays a grey outline. */
+.reader-swipe-bg.armed svg { transform: scale(1.2); }
+.reader-swipe-bg.armed[data-dir="left"] .swipe-read { color: var(--accent); }
+.reader-swipe-bg.armed[data-dir="left"] .swipe-read svg { stroke-width: 2.6; }
+.reader-swipe-bg.armed[data-dir="right"] .swipe-star { color: var(--star); }
+.reader-swipe-bg.armed[data-dir="right"] .swipe-star svg { fill: currentColor; }
+/* Starred already: the ★ starts yellow and filled, and empties to grey once far enough (unstar). */
+.reader-swipe-bg.starred[data-dir="right"] .swipe-star { color: var(--star); }
+.reader-swipe-bg.starred[data-dir="right"] .swipe-star svg { fill: currentColor; }
+.reader-swipe-bg.armed.starred[data-dir="right"] .swipe-star { color: var(--muted); }
+.reader-swipe-bg.armed.starred[data-dir="right"] .swipe-star svg { fill: none; }
+/* The first article: a nudge left (✓ shows) and right (★ shows), each in its colour. */
+.reader-swipe-bg.hint .swipe-star { color: var(--star); }
+.reader-swipe-bg.hint .swipe-star svg { fill: currentColor; }
+.reader-swipe-bg.hint .swipe-read { color: var(--accent); }
+.reader-swipe-bg.hint .swipe-read svg { stroke-width: 2.6; }
+.reader.nudge { animation: nudge 2.4s ease-in-out .6s 1; }
+@keyframes nudge { 0%, 45%, 100% { transform: none; } 15%, 30% { transform: translateX(-64px); } 60%, 80% { transform: translateX(64px); } }
+@media (prefers-reduced-motion: reduce) { .reader.nudge { animation-duration: .01s; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .reader-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .reader-tools .group { display: flex; gap: 2px; }
 .reader .kicker { font-size: .8rem; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
@@ -178,8 +210,9 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 .content time { color: var(--muted); font: .8rem var(--sans); }
 .reader-tools.bottom { margin: 32px 0 0; padding: 8px 0; border-top: 1px solid var(--faint); border-bottom: 1px solid var(--faint); }
 .reader-tools.bottom + .reader-foot { margin-top: 12px; padding-top: 0; border-top: none; }
-.vote-btn { font-size: 1.25rem; line-height: 1; filter: grayscale(1); opacity: 0.7; }
-.vote-btn[aria-pressed="true"] { filter: none; opacity: 1; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* 👍 👎 as line icons like the others; the chosen one in the accent colour, lightly filled. */
+.vote-btn[aria-pressed="true"] { color: var(--accent); }
+.vote-btn[aria-pressed="true"] svg { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 .reader-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--faint); display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; font-size: 1rem; }
 
 /* Sites & settings */

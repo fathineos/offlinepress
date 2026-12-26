@@ -6,7 +6,7 @@ const BASE = new URL('./', self.location).pathname;
 
 // The same version as APP_VERSION in js/app.js, written out here: the browser only
 // sees an update when this file changes. Activation deletes this app's older shell caches.
-const SHELL_CACHE = 'op-shell-v0.61.0';
+const SHELL_CACHE = 'op-shell-v0.62.0';
 // The beta app's shell cache has a name of its own (see OP_NS in js/db.js), so
 // neither app deletes the other's.
 const SHELL_PREFIX = 'op-shell' + self.OP_NS + '-v';
