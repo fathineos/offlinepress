@@ -92,6 +92,8 @@ const BOILERPLATE = [
   /^(ΔΙΑΦΗΜΙΣΗ|ADVERTISEMENT|ADVERTISING|SPONSORED)$/,
   /^ΔΙΑΒΑΣΤΕ (ΑΚΟΜΑ|ΕΠΙΣΗΣ|ΠΕΡΙΣΣΟΤΕΡΑ)\b/,
   /^(ΑΚΟΛΟΥΘ(Η|Ε)ΙΣΤΕ|FOLLOW)\b.*GOOGLE NEWS/,
+  /^ADS?$/, // luben's ad slots
+  /ΕΓΓΡΑΦ\S* ΣΤΟ NEWSLETTER|^ΓΙΑ ΝΑ ΛΑΜΒΑΝΕΤΕ .*(EMAIL|NEWSLETTER)/, // lifo's sign-up box
 ];
 
 function dropBoilerplate(root) {
@@ -100,6 +102,22 @@ function dropBoilerplate(root) {
     const t = fold(el.textContent);
     const promo = el.querySelector('a[href*="news.google.com/publications"]');
     if (promo || BOILERPLATE.some((re) => re.test(t))) el.remove();
+  }
+}
+
+/**
+ * "Related stories" at the end, one per paragraph (gossip-tv): trailing
+ * paragraphs that are nothing but a link to another page of the same site.
+ */
+function dropTrailingRelated(root, baseUrl) {
+  const host = new URL(baseUrl).hostname.replace(/^www\./, '');
+  for (let el = lastLeaf(root); el; el = lastLeaf(root)) {
+    const p = el.closest('p') || el;
+    const a = p.tagName === 'P' && p.querySelectorAll('a[href]').length === 1 ? p.querySelector('a[href]') : null;
+    if (!a || textLen(a) < textLen(p) - 2 || p.querySelector('img')) break;
+    let h; try { h = new URL(a.href).hostname.replace(/^www\./, ''); } catch { break; }
+    if (h !== host) break;
+    p.remove();
   }
 }
 
@@ -136,6 +154,7 @@ function rewriteContent(html, baseUrl, title) {
   }
   dropLinkFarms(frag.body);
   dropBoilerplate(frag.body);
+  dropTrailingRelated(frag.body, baseUrl);
   // The reader shows the title itself; drop headings that repeat it.
   const norm = (t) => t.replace(/\s+/g, ' ').trim().toLowerCase();
   for (const h of frag.querySelectorAll('h1, h2')) {
