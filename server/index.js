@@ -352,6 +352,7 @@ function apiStats(req, res, url) {
     syncingNow: qs.syncing,
     waiting: qs.waiting,
     typicalSyncSeconds: qs.typicalSeconds,
+    syncStartedAt: qs.since, syncEndsAt: qs.endsAt, syncEndsFromDevice: qs.estimated,
     devices: q.deviceStats.get(today, week, month),
     // Per source: how many devices downloaded from it; per kind, each device once.
     sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),

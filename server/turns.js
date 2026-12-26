@@ -35,16 +35,23 @@ function typical() {
   return s[Math.floor(s.length / 2)];
 }
 
+/**
+ * How long the syncing device still needs, ms: what it says it still needs
+ * (counted down since it said so), or else a typical sync less what it has done.
+ */
+function holderLeft(now) {
+  if (!holder) return 0;
+  return holder.left != null ? Math.max(5e3, holder.left * 1000 - (now - holder.leftAt))
+    : Math.max(30e3, typical() - (now - holder.since));
+}
+
 function answer(device, now) {
   if (holder?.device === device) return { state: 'go' };
   const i = line.findIndex((w) => w.device === device);
   const avg = typical();
-  // What the syncing device says it still needs (counted down since it said so),
-  // or else a typical sync less what it has done; then each device ahead's own
-  // estimate of its sync, or a typical one.
-  const left = !holder ? 0
-    : holder.left != null ? Math.max(5e3, holder.left * 1000 - (now - holder.leftAt))
-      : Math.max(30e3, avg - (now - holder.since));
+  // The syncing device's time left, then each device ahead's own estimate of
+  // its sync, or a typical one.
+  const left = holderLeft(now);
   const ahead = line.slice(0, i).reduce((t, w) => t + (w.eta != null ? w.eta * 1000 : avg), 0);
   return { state: 'queued', position: i + 1, waitSeconds: Math.round((left + ahead) / 1000) };
 }
@@ -101,5 +108,9 @@ export function streaming(device, res) {
 
 export function queueState(now = Date.now()) {
   tidy(now);
-  return { syncing: holder ? 1 : 0, waiting: line.length, typicalSeconds: Math.round(typical() / 1000) };
+  return {
+    syncing: holder ? 1 : 0, waiting: line.length, typicalSeconds: Math.round(typical() / 1000),
+    // The syncing device: when it started, and its expected end (from its own estimate if it gave one).
+    since: holder?.since ?? null, endsAt: holder ? now + holderLeft(now) : null, estimated: holder ? holder.left != null : null,
+  };
 }
