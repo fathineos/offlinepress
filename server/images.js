@@ -155,6 +155,8 @@ export async function getImage(h, quality = 'high') {
   if (!/^[a-f0-9]{24}$/.test(h) || !Object.hasOwn(QUALITIES, quality)) return null;
   const hit = cached(variantFile(h, quality));
   if (hit) return hit;
+  // Archived: only the low version is kept, whatever quality was asked for.
+  if (q.getImage.get(h)?.demoted) return cached(variantFile(h, 'low'));
   if (!(await ensureVariants(h))) return null;
   return cached(variantFile(h, quality));
 }
@@ -174,10 +176,45 @@ export async function convertOriginals() {
   log(`images: converted ${originals.length} originals, freed ${(freed / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }
 
-export function pruneImageCache(cutoffMs) {
-  for (const [h, at] of failed) if (Date.now() - at > FAILED_FOR_MS) failed.delete(h);
-  for (const name of fs.readdirSync(dir)) {
-    const f = path.join(dir, name);
-    try { if (fs.statSync(f).mtimeMs < cutoffMs) fs.unlinkSync(f); } catch {}
+const rm = (h, versions) => {
+  for (const v of versions) for (const f of [v ? `${h}.${v}` : h]) {
+    fs.rmSync(path.join(dir, f), { force: true });
+    fs.rmSync(path.join(dir, f + '.type'), { force: true });
   }
+};
+
+/**
+ * Pictures no live article has used since `cutoffMs`: those of archived
+ * articles keep only their low version; the rest are deleted.
+ * Returns { dropped, demoted }.
+ */
+export function pruneImageCache(cutoffMs) {
+  const now = Date.now();
+  for (const [h, at] of failed) if (now - at > FAILED_FOR_MS) failed.delete(h);
+  const drop = q.imagesToDrop.all(cutoffMs, now);
+  for (const { hash: h } of drop) rm(h, ['', ...Object.keys(QUALITIES)]);
+  q.pruneImages.run(cutoffMs, now);
+  const demote = q.imagesToDemote.all(cutoffMs, now);
+  for (const { hash: h } of demote) { rm(h, ['', 'high', 'medium']); q.setDemoted.run(h); }
+  return { dropped: drop.length, demoted: demote.length };
+}
+
+/**
+ * At startup: picture files no database row knows (from before pruning went
+ * by the database, or an interrupted run), older than `cutoffMs`. Streams the
+ * folder, so a large archive doesn't hold up the server.
+ */
+export async function pruneOrphanImages(cutoffMs) {
+  let n = 0, seen = 0;
+  const known = new Map();
+  for await (const e of await fs.promises.opendir(dir)) {
+    if (++seen % 5000 === 0) { known.clear(); await new Promise((r) => setImmediate(r)); } // let requests through
+    const h = e.name.slice(0, 24);
+    if (!/^[a-f0-9]{24}$/.test(h)) continue;
+    if (!known.has(h)) known.set(h, !!q.getImage.get(h));
+    if (known.get(h)) continue;
+    const f = path.join(dir, e.name);
+    try { if ((await fs.promises.stat(f)).mtimeMs < cutoffMs) { await fs.promises.unlink(f); n++; } } catch {}
+  }
+  if (n) log(`images: removed ${n} files no article uses`);
 }

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
+import zlib from 'node:zlib';
 import { fold, slugify, ymd } from './util.js';
 
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -80,9 +81,18 @@ db.exec(`
 
 // Columns added after the first release (media for video/audio sources).
 const have = new Set(db.prepare('PRAGMA table_info(articles)').all().map((c) => c.name));
-for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['media_bytes', 'INTEGER'], ['duration', 'INTEGER'], ['slug', 'TEXT']]) {
+for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['media_bytes', 'INTEGER'], ['duration', 'INTEGER'], ['slug', 'TEXT'],
+  // Archived (past retention): the text is brotli in content_z, content is ''.
+  ['archived', 'INTEGER NOT NULL DEFAULT 0'], ['content_z', 'BLOB']]) {
   if (!have.has(col)) db.exec(`ALTER TABLE articles ADD COLUMN ${col} ${type}`);
 }
+// Pictures of archived articles: kept in low quality until keep_low_until;
+// demoted once the high and medium versions are deleted.
+const haveImg = new Set(db.prepare('PRAGMA table_info(images)').all().map((c) => c.name));
+for (const [col, type] of [['keep_low_until', 'INTEGER'], ['demoted', 'INTEGER']]) {
+  if (!haveImg.has(col)) db.exec(`ALTER TABLE images ADD COLUMN ${col} ${type}`);
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_articles_archive ON articles(archived, fetched_at)');
 // Title search: the folded title plus its Latin slug, so "λιμνες", "Λίμνες"
 // and "limnes" all find "Λίμνες". Rows share the article's rowid.
 const ftsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'articles_fts'").get();
@@ -107,26 +117,35 @@ export const q = {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   articlesSince: db.prepare(`SELECT id, slug, site_id, url, title, byline, excerpt, content, image, lang,
       word_count, published_at, fetched_at, media_url, media_type, media_bytes, duration
-    FROM articles WHERE site_id = ? AND fetched_at > ? ORDER BY fetched_at ASC LIMIT ?`),
-  countBySite: db.prepare('SELECT site_id, COUNT(*) AS n, MAX(fetched_at) AS latest FROM articles GROUP BY site_id'),
+    FROM articles WHERE site_id = ? AND fetched_at > ? AND archived = 0 ORDER BY fetched_at ASC LIMIT ?`),
+  countBySite: db.prepare('SELECT site_id, COUNT(*) AS n, MAX(fetched_at) AS latest FROM articles WHERE archived = 0 GROUP BY site_id'),
+  // A picture used again by a new article is whole again (demoted ones are made anew).
   putImage: db.prepare(`INSERT INTO images (hash, url, seen_at) VALUES (?, ?, ?)
-    ON CONFLICT(hash) DO UPDATE SET seen_at = excluded.seen_at`),
-  pruneImages: db.prepare('DELETE FROM images WHERE seen_at < ?'),
-  getImage: db.prepare('SELECT url FROM images WHERE hash = ?'),
-  allImageHashes: db.prepare('SELECT hash FROM images ORDER BY seen_at DESC'),
+    ON CONFLICT(hash) DO UPDATE SET seen_at = excluded.seen_at, demoted = NULL`),
+  // ?1: no live article uses it since; ?2: now (archived ones keep theirs until keep_low_until).
+  imagesToDrop: db.prepare('SELECT hash FROM images WHERE seen_at < ?1 AND coalesce(keep_low_until, 0) < ?2'),
+  pruneImages: db.prepare('DELETE FROM images WHERE seen_at < ?1 AND coalesce(keep_low_until, 0) < ?2'),
+  imagesToDemote: db.prepare('SELECT hash FROM images WHERE seen_at < ?1 AND keep_low_until >= ?2 AND demoted IS NULL'),
+  setDemoted: db.prepare('UPDATE images SET demoted = 1 WHERE hash = ?'),
+  keepLow: db.prepare('UPDATE images SET keep_low_until = max(coalesce(keep_low_until, 0), ?) WHERE hash = ?'),
+  getImage: db.prepare('SELECT url, demoted FROM images WHERE hash = ?'),
+  allImageHashes: db.prepare('SELECT hash FROM images WHERE demoted IS NULL ORDER BY seen_at DESC'),
   // What a sync would bring: sizes, without the articles themselves.
   planArticles: db.prepare(`SELECT image, content, published_at, length(content) + length(coalesce(excerpt, '')) AS len
-    FROM articles WHERE site_id = ? AND fetched_at > ? LIMIT 5000`),
+    FROM articles WHERE site_id = ? AND fetched_at > ? AND archived = 0 LIMIT 5000`),
   newestEpisodes: db.prepare(`SELECT id, media_url, media_bytes FROM articles
     WHERE site_id = ? AND media_url IS NOT NULL ORDER BY published_at DESC LIMIT ?`),
-  textArticles: db.prepare('SELECT id, image, content FROM articles WHERE media_url IS NULL'),
+  textArticles: db.prepare('SELECT id, image, content FROM articles WHERE media_url IS NULL AND archived = 0'),
+  toArchive: db.prepare(`SELECT id, image, content, fetched_at FROM articles
+    WHERE site_id = ? AND archived = 0 AND media_url IS NULL AND fetched_at < ?`),
+  archiveOne: db.prepare("UPDATE articles SET archived = 1, content_z = ?, content = '' WHERE id = ?"),
+  pruneArchive: db.prepare('DELETE FROM articles WHERE archived = 1 AND fetched_at < ?'),
   // fetched_at moves to now so phones get the article again (and update their copy).
   setPictures: db.prepare('UPDATE articles SET image = ?, content = ?, fetched_at = ? WHERE id = ?'),
   getFailure: db.prepare('SELECT attempts, last_at FROM failures WHERE url = ?'),
   putFailure: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 1, ?)
     ON CONFLICT(url) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at`),
   pruneArticles: db.prepare('DELETE FROM articles WHERE fetched_at < ?'),
-  pruneSite: db.prepare('DELETE FROM articles WHERE site_id = ? AND fetched_at < ?'),
   // Keeps the newest N, and older ones a device asked for since ?3.
   pruneEpisodes: db.prepare(`DELETE FROM articles WHERE site_id = ?1 AND id NOT IN
     (SELECT id FROM articles WHERE site_id = ?1 ORDER BY published_at DESC LIMIT ?2)
@@ -147,9 +166,9 @@ export const q = {
   pruneEpisodeList: db.prepare(`DELETE FROM episodes WHERE (seen_at < ?1 OR site_id NOT IN (SELECT value FROM json_each(?2)))
     AND id NOT IN (SELECT id FROM articles)`),
   pruneRemovedSites: db.prepare('DELETE FROM articles WHERE site_id NOT IN (SELECT value FROM json_each(?))'),
-  // Episode thumbnails live as long as their episode, which can be months.
-  touchMediaImages: db.prepare(`UPDATE images SET seen_at = ?1 WHERE hash IN
-    (SELECT substr(image, 5) FROM articles WHERE media_url IS NOT NULL AND image LIKE 'img/%')`),
+  // Pictures of every article still syncing (news and shows) are in use: pruning goes by this, not by age.
+  liveArticles: db.prepare('SELECT image, content FROM articles WHERE archived = 0'),
+  touchImage: db.prepare('UPDATE images SET seen_at = ? WHERE hash = ?'),
   mediaFiles: db.prepare('SELECT media_url FROM articles WHERE media_url IS NOT NULL'),
   markDead: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 99, ?)
     ON CONFLICT(url) DO UPDATE SET attempts = 99, last_at = excluded.last_at`),
@@ -223,3 +242,6 @@ export function searchArticles(text, limit = 50) {
   if (!words.length) return [];
   return searchTitles.all(words.slice(0, 8).map((w) => `"${w}"*`).join(' '), limit);
 }
+
+/** An article's text, unpacked if it is archived. */
+export const contentOf = (r) => r.archived && r.content_z ? zlib.brotliDecompressSync(r.content_z).toString() : r.content;

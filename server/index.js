@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
-import { db, q, fillSlugs, searchArticles } from './db.js';
+import { db, q, contentOf, fillSlugs, searchArticles } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
-import { convertOriginals, getImage, imageSize, prepareStoredImages } from './images.js';
+import { convertOriginals, getImage, imageSize, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
@@ -60,7 +60,7 @@ const rel = (s) => s && s.replaceAll('src="/img/', 'src="img/');
 /** An articles row as the app stores it. */
 const toArticle = (r) => ({
   id: r.id, slug: r.slug || null, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
-  content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
+  content: rel(contentOf(r)), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
   publishedAt: r.published_at, fetchedAt: r.fetched_at,
   media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
 });
@@ -447,7 +447,8 @@ server.listen(config.port, config.host, () => {
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
   try { const n = fillSlugs(); if (n) log(`slugs: named ${n} articles`); } catch (e) { log('slug error', e); }
   convertOriginals().catch((e) => log('image conversion error', e)) // older caches only
-    .then(prepareStoredImages); // and any stored article's images not ready yet
+    .then(prepareStoredImages) // and any stored article's images not ready yet
+    .then(() => pruneOrphanImages(Date.now() - 86400e3)).catch((e) => log('image clean-up error', e));
   // News every FETCH_INTERVAL_MIN; podcasts and videos every MEDIA_INTERVAL_HOURS,
   // counted from the last media run (kept in the database), so a restart
   // doesn't start the big downloads again.
