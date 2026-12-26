@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '52'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '54'; // keep in step with SHELL_CACHE in sw.js, and add its notes to changelog.json
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -291,6 +291,7 @@ function route() {
   if (hash === '/sites') return { name: 'sites' };
   if (hash === '/stats') return { name: 'stats' };
   if (hash === '/search') return { name: 'search' };
+  if (hash === '/whatsnew') return { name: 'whatsnew' };
   if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
   return { name: 'home' };
 }
@@ -304,7 +305,7 @@ async function render() {
   lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
   // The gear is lit on the settings pages; tapping it there goes back to the list.
-  const inSettings = r.name === 'sites' || r.name === 'stats';
+  const inSettings = r.name === 'sites' || r.name === 'stats' || r.name === 'whatsnew';
   const gear = document.getElementById('sites-btn');
   gear.classList.toggle('on', inSettings);
   gear.setAttribute('href', inSettings ? '#/' : '#/sites');
@@ -322,6 +323,7 @@ async function render() {
   else if (r.name === 'stats') await renderStats();
   else if (r.name === 'show') await renderShow(r.id);
   else if (r.name === 'search') await renderSearch();
+  else if (r.name === 'whatsnew') await renderWhatsNew();
   else await renderHome(lastRoute === 'article');
   lastRoute = r.name;
 }
@@ -1055,8 +1057,11 @@ async function renderSites() {
     h('div', { class: 'panel' },
       h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, 'Usage stats', h('small', {}, 'Devices syncing now and devices per source')), h('span', { 'aria-hidden': 'true' }, '›'))),
 
+    h('h2', { class: 'section-title' }, 'About'),
+    h('div', { class: 'panel' },
+      h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, "What's new", h('small', {}, `Version ${APP_VERSION} · what changed in each version`)), h('span', { 'aria-hidden': 'true' }, '›'))),
+
     h('h2', { class: 'section-title' }, 'Storage'),
-    h('p', { class: 'hint' }, `App version ${APP_VERSION}`),
     h('p', { class: 'hint' }, usage),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now'),
@@ -1108,24 +1113,72 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-/** "A new version is available · Reload" bar, until reloaded or dismissed. */
-function showUpdate() {
+/* ---------- what's new ---------- */
+
+/** Release notes, newest first: [{ version, date, changes: [...] }] (public/changelog.json). */
+async function loadChanges() {
+  try {
+    const r = await fetch('changelog.json', { cache: 'no-cache' });
+    if (r.ok) return await r.json();
+  } catch { /* offline: the copy the service worker keeps */ }
+  return [];
+}
+
+/** Versions after `from`, up to and including `to`. */
+const changesBetween = (list, from, to = Infinity) => list.filter((e) => +e.version > +from && +e.version <= +to);
+
+/** One version's notes. */
+const versionBlock = (e) => h('section', { class: 'version' },
+  h('h3', {}, `Version ${e.version}`, e.date ? h('small', {}, new Date(e.date + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'medium' })) : null),
+  h('ul', {}, e.changes.map((c) => h('li', {}, c))));
+
+/** A sheet with the notes of `entries`; with `reload`, a Reload button too. */
+function showChanges(entries, { title = "What's new", reload = false } = {}) {
+  document.querySelector('.sheet-backdrop')?.remove();
+  const close = () => box.remove();
+  const box = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === box) close(); } },
+    h('div', { class: 'sheet changes', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('h2', {}, title),
+      h('div', { class: 'changes-list' }, entries.length ? entries.map(versionBlock) : h('p', { class: 'hint' }, 'No notes for this version.')),
+      h('div', { class: 'sheet-actions' },
+        h('button', { class: 'btn secondary', type: 'button', onclick: close }, 'Close'),
+        reload ? h('button', { class: 'btn', type: 'button', onclick: reloadApp }, 'Reload') : null)));
+  document.body.append(box);
+  box.querySelector('.sheet-actions .btn:last-child').focus();
+}
+
+/** Every version's notes (settings › What's new). */
+async function renderWhatsNew() {
+  const list = await loadChanges();
+  $view.replaceChildren(h('div', { class: 'whatsnew' },
+    h('h2', { class: 'section-title' }, "What's new"),
+    h('p', { class: 'hint' }, `You have version ${APP_VERSION}.`),
+    list.length ? h('div', { class: 'panel changes-list' }, list.map(versionBlock)) : h('p', { class: 'hint' }, 'Connect to the internet to see the notes.')));
+}
+
+function reloadApp() {
+  if (OPSync.running && !confirm('A sync is running. Reload now and stop it?')) return;
+  location.reload();
+}
+
+/** "A new version is available", what's new in it, and Reload: until reloaded or dismissed. */
+async function showUpdate() {
   if (document.querySelector('.update-bar')) return;
-  const bar = h('div', { class: 'update-bar', role: 'status' },
-    h('span', {}, 'A new version of OfflinePress is available.'),
-    h('button', {
-      class: 'toast-action', type: 'button',
-      onclick: () => {
-        if (OPSync.running && !confirm('A sync is running. Reload now and stop it?')) return;
-        location.reload();
-      },
-    }, 'Reload'),
-    h('button', {
-      class: 'update-close', type: 'button', 'aria-label': 'Dismiss',
-      onclick: () => { bar.remove(); document.body.classList.remove('has-update'); },
-    }, '×'));
+  // This page still runs the old version: the notes are those after it.
+  const news = changesBetween(await loadChanges(), APP_VERSION);
+  if (document.querySelector('.update-bar')) return;
+  const bar = h('div', { class: 'update-bar' + (news.length ? ' with-notes' : ''), role: 'status' },
+    h('div', { class: 'update-head' },
+      h('span', {}, 'A new version of OfflinePress is available.'),
+      h('button', { class: 'toast-action', type: 'button', onclick: reloadApp }, 'Reload'),
+      h('button', {
+        class: 'update-close', type: 'button', 'aria-label': 'Dismiss',
+        onclick: () => { bar.remove(); document.body.classList.remove('has-update', 'has-update-notes'); },
+      }, '×')),
+    news.length ? h('div', { class: 'update-notes' }, h('b', {}, "What's new"), news.map(versionBlock)) : null);
   document.body.append(bar);
   document.body.classList.add('has-update');
+  if (news.length) document.body.classList.add('has-update-notes');
 }
 
 /* ---------- boot ---------- */
@@ -1137,5 +1190,18 @@ if (!catalog.length && navigator.onLine) {
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
 await render();
 renderStatus();
+
+// Just updated: offer what changed since the version this device last ran
+// (once). Devices from before this note started with the version before it.
+{
+  const seen = await OPDB.getMeta('seenVersion', settings.sites.length ? String(+APP_VERSION - 1) : APP_VERSION);
+  if (+seen < +APP_VERSION) {
+    setTimeout(async () => {
+      const news = changesBetween(await loadChanges(), seen, APP_VERSION);
+      if (news.length) toast(`Updated to version ${APP_VERSION}`, 10000, { label: "What's new", run: () => showChanges(news) });
+    }, 1200);
+  }
+  if (seen !== APP_VERSION) OPDB.setMeta('seenVersion', APP_VERSION);
+}
 OPSync.runPicks(); // carry on with episodes asked for before the app was closed
 setInterval(renderStatus, 60e3);
