@@ -44,4 +44,20 @@ export const config = {
   maxImageBytes: num(process.env.MAX_IMAGE_BYTES, 4 * 1024 * 1024),
   userAgent: process.env.USER_AGENT ||
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 OfflinePress/0.1',
+  // NO_EXTERNAL=1 (staging): never contact another server. No scheduled runs, no
+  // yt-dlp, and fetch() refuses any address but this machine; it serves what it has.
+  noExternal: process.env.NO_EXTERNAL === '1',
 };
+
+if (config.noExternal) {
+  config.fetchIntervalMin = 0;
+  config.mediaIntervalHours = 0;
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
+  const ownFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    let host = '';
+    try { host = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).hostname; } catch { /* not a URL */ }
+    if (!local.test(host)) return Promise.reject(new Error(`no outside requests here (NO_EXTERNAL): ${host || input}`));
+    return ownFetch(input, init);
+  };
+}

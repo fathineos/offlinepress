@@ -2,8 +2,8 @@
  * Depends on db.js. */
 (function () {
   const t = self.OPI18N?.t || ((s) => s); // the page's language (i18n.js); English in the service worker
-  const IMAGE_CACHE = 'op-images';
-  const MEDIA_CACHE = 'op-media';
+  const IMAGE_CACHE = 'op-images' + (self.OP_NS || '');
+  const MEDIA_CACHE = 'op-media' + (self.OP_NS || '');
   // Cache Storage (and service workers) only exist on HTTPS or localhost.
   // Over plain HTTP articles are still saved; images/media just aren't kept offline.
   const hasCache = typeof caches !== 'undefined';
@@ -110,6 +110,62 @@
       }
     }
     return plan;
+  }
+
+  /**
+   * "Should more people read this?": this device's votes, kept in meta 'votes' as
+   * { [articleId]: { vote: 1 | -1 | 0, sent } } and sent to the server when online
+   * (now, at every sync, and when the connection comes back).
+   */
+  const votes = () => OPDB.getMeta('votes', {});
+  async function vote(id, v) {
+    const all = await votes();
+    all[id] = { vote: v, sent: false };
+    await OPDB.setMeta('votes', all);
+    sendVotes();
+  }
+  let sendingVotes = null;
+  function sendVotes() {
+    return sendingVotes ||= (async () => {
+      try {
+        const all = await votes();
+        const list = Object.entries(all).filter(([, x]) => !x.sent).map(([id, x]) => ({ id, vote: x.vote }));
+        if (!list.length || !navigator.onLine) return;
+        const r = await fetch('api/votes', {
+          method: 'POST', keepalive: true,
+          headers: { 'content-type': 'application/json', 'x-op-device': await device() },
+          body: JSON.stringify({ votes: list }),
+        });
+        if (!r.ok) return;
+        const now = await votes(); // a vote may have changed meanwhile: mark only what was sent
+        for (const { id, vote: v } of list) if (now[id]?.vote === v) { if (v) now[id].sent = true; else delete now[id]; }
+        await OPDB.setMeta('votes', now);
+        refreshRecommended();
+      } catch { /* offline: next time */ } finally { sendingVotes = null; }
+    })();
+  }
+  if (self.addEventListener && self.window) self.addEventListener('online', () => sendVotes());
+
+  /**
+   * Recommended: articles anyone gave a 👍 in the last week, from the server, as
+   * { at, items: [{ id, up, down }] } in meta 'recommended'. Refreshed at each sync,
+   * after this device's votes are sent, and when the Recommended chip opens.
+   * Pages hear 'op-recommended' when it changes.
+   */
+  const recommended = () => OPDB.getMeta('recommended', { at: 0, items: [] });
+  let refreshing = null;
+  function refreshRecommended() {
+    return refreshing ||= (async () => {
+      try {
+        if (!navigator.onLine) return;
+        const r = await fetch('api/recommended', { cache: 'no-store' }); // no device id: not a sync
+        if (!r.ok) return;
+        const items = (await r.json()).items.map(({ id, up, down }) => ({ id, up, down }));
+        const old = await recommended();
+        await OPDB.setMeta('recommended', { at: Date.now(), items });
+        if (JSON.stringify(old.items) !== JSON.stringify(items) && self.window) self.dispatchEvent(new Event('op-recommended'));
+      } catch { /* offline: keep the last list */ } finally { refreshing = null; }
+    })();
   }
 
   /** Tell the server which items this device just saved (best effort). */
@@ -248,6 +304,8 @@
     let etaNow = null;
     const report_ = onProgress;
     onProgress = (p) => { if (p.eta != null) etaNow = p.eta; report_(p); };
+    sendVotes();
+    refreshRecommended();
     running = (async () => {
      try {
       let settings = await OPDB.getSettings();
@@ -435,7 +493,9 @@
       const kind = kinds[siteId] || (eps[0].media.type.startsWith('video') ? 'video' : 'podcast');
       eps.sort((x, y) => y.publishedAt - x.publishedAt).slice(keepFor(settings, kind)).forEach((a) => extra.add(a.id));
     }
-    return (await OPDB.deleteWhere((a) => !a.starred && !a.picked && (a.media ? extra.has(a.id) : a.fetchedAt < cutoff(a)))).length;
+    // Recommended articles stay while they're recommended (a week from the last 👍).
+    const kept = new Set((await recommended()).items.map((x) => x.id));
+    return (await OPDB.deleteWhere((a) => !a.starred && !a.picked && !kept.has(a.id) && (a.media ? extra.has(a.id) : a.fetchedAt < cutoff(a)))).length;
   }
 
   /** Drop articles of sites that are no longer turned on (kept ones stay). */
@@ -583,7 +643,7 @@
 
   self.OPSync = {
     run, prune, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
-    isMediaCached, pendingMedia, downloadMedia,
+    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };

@@ -45,12 +45,14 @@ const siteKind = (s) => s.type === 'podcast' || (s.type === 'youtube' && s.media
 function apiSites(req, res) {
   const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
   const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
+  const listed = Object.fromEntries(q.listedBySite.all().map((r) => [r.site_id, r.n]));
   const sites = loadSites().map((s) => ({
     id: s.id, name: s.name, short: s.short || null, description: s.description || null,
     // Where it's from (ISO 3166 code, for its flag): set in sites.json, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
     url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
     articles: counts[s.id]?.n || 0,
+    listed: listed[s.id] || 0, // podcasts: episodes its feed lists, stored or not
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,
   }));
@@ -331,6 +333,32 @@ async function apiSync(req, res) {
 }
 
 /** POST {ids: [...]}: items this device has just saved. */
+/**
+ * "Should more people read this?" votes: { votes: [{ id, vote }] }, vote 1 (yes),
+ * -1 (no) or 0 (taken back). Sent whenever the phone is online; not a sync, so the
+ * device isn't marked as syncing.
+ */
+// An article is recommended for a week after its latest 👍, and never more than two
+// weeks after its first.
+const RECOMMENDED_DAYS = 7, RECOMMENDED_MAX_DAYS = 14;
+
+async function apiVotes(req, res) {
+  const d = req.headers['x-op-device'];
+  if (typeof d !== 'string' || !DEVICE.test(d)) return send(req, res, 400, { error: 'device id missing' });
+  const votes = (await readJson(req))?.votes;
+  if (!Array.isArray(votes)) return send(req, res, 400, { error: 'votes missing' });
+  const now = Date.now();
+  db.exec('BEGIN');
+  try {
+    for (const v of votes.slice(0, 500)) {
+      if (typeof v?.id !== 'string' || ![1, -1, 0].includes(v.vote)) continue;
+      if (v.vote) q.setVote.run(d, v.id, v.vote, now); else q.clearVote.run(d, v.id);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  send(req, res, 204, '');
+}
+
 async function apiDownloads(req, res) {
   const d = seen(req);
   if (!d) return send(req, res, 400, { error: 'device id missing' });
@@ -361,11 +389,14 @@ function apiStats(req, res, url) {
     sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
     kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
       q.groupDeviceStats.get(today, week, month, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
+    // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
+    votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
 }
 
 async function apiFetch(req, res) {
+  if (config.noExternal) return send(req, res, 403, { error: 'fetching is off here (NO_EXTERNAL)' });
   if (process.env.ADMIN_TOKEN && req.headers.authorization !== `Bearer ${process.env.ADMIN_TOKEN}`) {
     return send(req, res, 401, { error: 'unauthorized' }, CORS);
   }
@@ -432,6 +463,11 @@ function serveStatic(req, res, pathname, prefix) {
     let body = fs.readFileSync(file);
     // All client URLs are relative; <base> anchors them to wherever the app is mounted.
     if (ext === '.html') body = Buffer.from(body.toString().replace('<head>', `<head>\n  <base href="${prefix}/">`));
+    // The beta app (served under a path ending in "beta") installs under a name of its own.
+    if (rel === 'manifest.webmanifest' && /beta$/.test(prefix)) {
+      const m = JSON.parse(body);
+      body = Buffer.from(JSON.stringify({ ...m, name: `${m.name} beta`, short_name: `${m.short_name} β` }));
+    }
     // The service worker handles offline caching; always revalidate here so
     // deploys show up immediately.
     send(req, res, 200, body, {
@@ -455,6 +491,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
+    if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
@@ -465,6 +502,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
     if (url.pathname === '/api/episodes') return apiEpisodes(req, res, url);
     if (url.pathname === '/api/search') return apiSearch(req, res, url);
+    if (url.pathname === '/api/recommended') {
+      // Articles with a 👍 in the last week, and their first 👍 at most two weeks ago, most 👍
+      // first (the app orders ties by date).
+      const now = Date.now();
+      const items = q.recommended.all(now - RECOMMENDED_DAYS * 86400e3, now - RECOMMENDED_MAX_DAYS * 86400e3)
+        .map(({ id, up, down }) => ({ id, up, down }));
+      return send(req, res, 200, { items, days: RECOMMENDED_DAYS, maxDays: RECOMMENDED_MAX_DAYS }, { 'cache-control': 'no-store' });
+    }
     if (url.pathname === '/api/article') return apiArticle(req, res, url);
     if (url.pathname === '/api/episode') return apiEpisode(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);

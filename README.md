@@ -95,6 +95,13 @@ efsyn.gr and other sites directly (CORS blocks it).
   device. A podcast episode or video opens on its own page, where it plays online and
   *Download for offline* keeps it on the device (the server fetches it first if needed).
   Offline, it searches the articles on the device.
+- **👍 / 👎:** each article ends with "Should more people read this article?". The vote is kept
+  on the phone and sent when online (`POST /api/votes`); tapping it again takes it back. The
+  **👍 Recommended** chip lists the articles on the device that anyone gave a 👍 in the last
+  week (`GET /api/recommended`), most 👍 first, then newest; at most two weeks after an
+  article's first 👍, it leaves the list. They stay on the device while listed. Stats counts the reactions per day, week, month and ever.
+- **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
+  are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
   Settings › *Language* picks one by hand (kept on the device). Articles stay in their own
   language. See *Languages* below.
@@ -162,6 +169,7 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `EXTRACT_WORKERS` | `0` | worker threads for article extraction; `0`: from the CPU count (1–4) |
 | `MEDIA_DOWNLOADS` | `2` | podcast/video shows downloading at once |
 | `ENCODE_CONCURRENCY` | `2` | ffmpeg encodes (smaller versions) at once |
+| `NO_EXTERNAL` | unset | `1`: never contact another server (staging): no scheduled runs, no yt-dlp, `fetch()` only to this machine, `POST /api/fetch` refused |
 | `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>` |
 
 ## Adding a site
@@ -261,6 +269,41 @@ npm run check-version
 npm run check-i18n
 ```
 
+## Staging
+
+A second container runs the working copy's code, for trying changes by hand before a
+release, next to the live one:
+
+```sh
+npm run staging                  # build and (re)start it with the code as it is now
+npm run staging -- --fresh-data  # also rebuild its data: a sample, one source per kind
+npm run staging -- --full-data   # also rebuild its data: every source, no media files
+npm run staging -- --stop        # stop it (its data volume stays)
+```
+
+It listens on `127.0.0.1:8081` under `/newsbeta`, with its own volume (`offlinepress-staging-data`) and the same
+`.env`, and never contacts another server (`NO_EXTERNAL=1`): no news or media fetches, no
+picture or episode downloads, no yt-dlp. It serves what the copy gave it; rebuild its data to
+bring newer articles over. Its stats start empty.
+
+- **Sample** (the default, and what its first start builds): the live data cut down to
+  `STAGING_SITES` (default `efsyn,dekaakoma,istoriagiaagrious`: a news site, a podcast and a
+  video channel), with their pictures and media files copied from the live server (about
+  550 MB). Staging then lists only those sources.
+- **Full**: every source, without downloaded episodes and videos (their files stay on the
+  live server) or pictures (only those already copied show).
+
+The app at a path ending in `beta/` keeps its storage apart from the live app's on the same
+address (its database, caches and language setting get a `-beta` suffix; see `OP_NS` in
+`public/js/db.js`), so both can be open, or installed, on one phone. It shows a BETA badge
+next to the name, and installs as "OfflinePress beta" (home screen: "OfflinePress β"). With Tailscale, next to
+`/news` (on an address with Funnel on, this is public too; use `funnel`, as `serve` on that
+port turns Funnel off):
+
+```sh
+tailscale funnel --bg --set-path=/newsbeta http://127.0.0.1:8081/newsbeta
+```
+
 ## Languages
 
 The UI is written in English in the code, wrapped in `t()` (`t('Synced {when}', { when })`,
@@ -285,6 +328,8 @@ fails.
   what a sync from those cursors would download (counts and bytes)
 - `GET /api/search?q=`: matching source ids, articles (by title, newest first, at most 50) and
   listed podcast episodes the server hasn't downloaded (`episodes`, at most 30)
+- `POST /api/votes` `{votes: [{id, vote}]}` (vote 1, -1, or 0 to take it back; `x-op-device` header) and
+  `GET /api/recommended`: articles with a 👍 in the last 7 days and their first 👍 at most 14 days ago, most 👍 first.
 - `GET /api/episode?id=`: a podcast episode or video: the stored one, or a preview of a listed
   episode the server hasn't downloaded (its notes, and `media.streamUrl` to play it from the
   podcast's host)

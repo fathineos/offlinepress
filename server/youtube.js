@@ -39,6 +39,8 @@ const MIN_SECONDS = 90; // skip Shorts
 const RETRY_LIMIT = 3;
 
 function run(cmd, args, timeoutMs) {
+  // yt-dlp only ever talks to other servers (downloads, its own updates).
+  if (config.noExternal && cmd === config.ytdlp) return Promise.reject(new Error('no outside requests here (NO_EXTERNAL): yt-dlp'));
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';

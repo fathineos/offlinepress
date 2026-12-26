@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.61.0",
+    "date": "2026-12-26",
+    "changes": [
+      "At the end of each article, tell with 👍 or 👎 whether more people should read it. The new 👍 Recommended chip lists the articles readers gave a 👍 in the last week (for two weeks at most), most 👍 first; they stay on your device while listed. Stats shows how many reactions there were each day, week and month.",
+      "Sources with nothing on the server yet are hidden from the source list and search, unless you have them turned on."
+    ],
+    "el": [
+      "Στο τέλος κάθε άρθρου, πείτε με 👍 ή 👎 αν αξίζει να το διαβάσουν κι άλλοι. Το νέο φίλτρο 👍 Προτεινόμενα δείχνει τα άρθρα που πήραν 👍 από αναγνώστες την τελευταία εβδομάδα (για δύο εβδομάδες το πολύ), με τα περισσότερα 👍 πρώτα· μένουν στη συσκευή σας όσο εμφανίζονται εκεί. Τα στατιστικά δείχνουν πόσες αντιδράσεις υπήρξαν ανά ημέρα, εβδομάδα και μήνα.",
+      "Οι πηγές που δεν έχουν ακόμη τίποτα στον διακομιστή δεν εμφανίζονται στη λίστα πηγών και στην αναζήτηση, εκτός αν τις έχετε ενεργοποιήσει."
+    ]
+  },
+  {
     "version": "0.60.0",
     "date": "2026-12-26",
     "changes": [

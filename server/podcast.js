@@ -202,7 +202,7 @@ export function episodePreview(site, e) {
     image: proxyImage(it.itunesImage?.$?.href || it.cover), lang: site.lang || null,
     publishedAt: e.published_at, fetchedAt: e.seen_at,
     // Streams from the podcast's host until downloaded (not those only yt-dlp can fetch).
-    media: { url: null, streamUrl: it.enclosure?.type !== 'ytdlp' && /^https:\/\//.test(it.enclosure?.url || '') ? it.enclosure.url : null,
+    media: { url: null, streamUrl: !config.noExternal && it.enclosure?.type !== 'ytdlp' && /^https:\/\//.test(it.enclosure?.url || '') ? it.enclosure.url : null,
       type: TYPE[extOf(it.enclosure)] || 'audio/mpeg', bytes: e.bytes, duration: e.duration },
     preview: true,
   };

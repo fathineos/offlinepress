@@ -5,21 +5,25 @@ importScripts('js/db.js', 'js/sync.js');
 const BASE = new URL('./', self.location).pathname;
 
 // The same version as APP_VERSION in js/app.js, written out here: the browser only
-// sees an update when this file changes. Activation deletes every other op-shell- cache.
-const SHELL_CACHE = 'op-shell-v0.60.0';
+// sees an update when this file changes. Activation deletes this app's older shell caches.
+const SHELL_CACHE = 'op-shell-v0.61.0';
+// The beta app's shell cache has a name of its own (see OP_NS in js/db.js), so
+// neither app deletes the other's.
+const SHELL_PREFIX = 'op-shell' + self.OP_NS + '-v';
+const SHELL_NAME = SHELL_CACHE.replace('op-shell-v', SHELL_PREFIX);
 const SHELL = [
   './', 'index.html', 'styles.css', 'js/i18n.js', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'changelog.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL_NAME).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key.startsWith('op-shell-') && key !== SHELL_CACHE) await caches.delete(key);
+      if (key.startsWith(SHELL_PREFIX) && key !== SHELL_NAME) await caches.delete(key);
     }
     await self.clients.claim();
   })());
@@ -108,7 +112,7 @@ async function mediaFromCache(req) {
  */
 const SHELL_TIMEOUT_MS = 3000;
 async function networkFirst(req, event) {
-  const cache = await caches.open(SHELL_CACHE);
+  const cache = await caches.open(SHELL_NAME);
   const net = fetch(req).then((res) => {
     if (res.ok) cache.put(req, res.clone());
     return res;

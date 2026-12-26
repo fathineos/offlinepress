@@ -1,0 +1,41 @@
+// Cut a copy of the live database down to a few sources, for staging. Runs in
+// the app's image on the staging volume (see scripts/staging.sh):
+//   node staging-sample.cjs /data/offlinepress.db efsyn,dekaakoma,istoriagiaagrious
+// Prints, one per line, "media <file>" and "image <hash>" for the files those
+// sources use, so they can be copied over from the live server.
+const { DatabaseSync } = require('node:sqlite');
+
+const [file, list] = process.argv.slice(2);
+const keep = list.split(',').map((s) => s.trim()).filter(Boolean);
+const d = new DatabaseSync(file);
+const ids = JSON.stringify(keep);
+const inKeep = (col) => `${col} IN (SELECT value FROM json_each('${ids.replace(/'/g, "''")}'))`;
+
+d.exec('BEGIN');
+const gone = {
+  articles: d.prepare(`DELETE FROM articles WHERE NOT ${inKeep('site_id')}`).run().changes,
+  episodes: d.prepare(`DELETE FROM episodes WHERE NOT ${inKeep('site_id')}`).run().changes,
+  site_status: d.prepare(`DELETE FROM site_status WHERE NOT ${inKeep('site_id')}`).run().changes,
+  // Stats start empty: phones that use staging register here on their own.
+  downloads: d.prepare('DELETE FROM downloads').run().changes,
+  devices: d.prepare('DELETE FROM devices').run().changes,
+};
+// Votes too (the table exists once a server with votes has run on the live data).
+if (d.prepare("SELECT 1 FROM sqlite_master WHERE name = 'votes'").get()) d.exec('DELETE FROM votes');
+
+// Pictures the kept articles use (lead image and inline), by hash; drop the rest.
+const hashes = new Set();
+for (const r of d.prepare('SELECT image, content FROM articles').iterate()) {
+  for (const m of `${r.image || ''} ${r.content || ''}`.matchAll(/img\/([a-f0-9]{24})/g)) hashes.add(m[1]);
+}
+const imgs = d.prepare('SELECT hash FROM images').all().map((r) => r.hash);
+const del = d.prepare('DELETE FROM images WHERE hash = ?');
+let imagesGone = 0;
+for (const h of imgs) if (!hashes.has(h)) imagesGone += del.run(h).changes;
+d.exec('COMMIT');
+d.exec('VACUUM');
+
+const media = d.prepare('SELECT media_url FROM articles WHERE media_url IS NOT NULL').all().map((r) => r.media_url.split('/').pop());
+for (const m of media) console.log(`media ${m}`);
+for (const h of hashes) console.log(`image ${h}`);
+console.error(`kept ${keep.join(', ')}: removed ${gone.articles} articles, ${gone.episodes} listed episodes, ${imagesGone} pictures, ${gone.devices} devices; ${media.length} media files and ${hashes.size} pictures to copy`);

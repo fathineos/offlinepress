@@ -129,6 +129,13 @@
     'Mark as read · next unread': 'Σήμανση ως διαβασμένο · επόμενο αδιάβαστο',
     'Mark as unread': 'Σήμανση ως αδιάβαστο',
     'Mark read · back to list': 'Διαβάστηκε · πίσω στη λίστα',
+    'Should more people read this article?': 'Αξίζει να το διαβάσουν κι άλλοι;',
+    'Should more people listen to this episode?': 'Αξίζει να το ακούσουν κι άλλοι;',
+    'Should more people watch this video?': 'Αξίζει να το δουν κι άλλοι;',
+    'Recommended': 'Προτεινόμενα',
+    'Yes': 'Ναι',
+    'No': 'Όχι',
+    'Reactions to “Should more people read this?”': 'Αντιδράσεις στο «Αξίζει να το διαβάσουν κι άλλοι;»',
     'Mark read · next →': 'Διαβάστηκε · επόμενο →',
     'Marked as read': 'Σημειώθηκε ως διαβασμένο',
     'Marked as read · all caught up': 'Σημειώθηκε ως διαβασμένο · τα διαβάσατε όλα',
@@ -312,7 +319,7 @@
   };
 
   const dicts = { el };
-  const KEY = 'op-lang';
+  const KEY = 'op-lang' + (self.OP_NS || '');
 
   /** 'auto' (the device's language) or a code in LANGUAGES. */
   const choice = (() => { try { const c = localStorage.getItem(KEY); return c && LANGUAGES[c] ? c : 'auto'; } catch { return 'auto'; } })();
