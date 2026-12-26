@@ -92,6 +92,11 @@ efsyn.gr and other sites directly (CORS blocks it).
   (`limnes` finds "Λίμνες"); each word also matches longer words it starts. A result from a
   source you haven't added asks to add it first; opening one brings that article to the
   device. Offline, it searches the articles on the device.
+- **What's new:** when a new version is out, the update prompt lists every change since the
+  version the device runs, above *Reload*; after reloading, a note offers the same once. Settings ›
+  *What's new* keeps the whole history. Notes live in `public/changelog.json`, newest first:
+  each release bumps `APP_VERSION` (app.js) and `SHELL_CACHE` (sw.js) and adds an entry with
+  the changes a user would notice.
 - **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
   `s/<slug>` on the server, the source, day and title in Latin letters
   (`efsyn-2026-12-24-vrazilia-oi-limnes-ston-amazonio-…`): the article alone, readable by anyone who can reach the server, with

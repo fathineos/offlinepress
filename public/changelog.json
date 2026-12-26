@@ -1,0 +1,239 @@
+[
+  {
+    "version": "54",
+    "date": "2026-12-26",
+    "changes": [
+      "The new-version prompt shows what's new in it, above the Reload button."
+    ]
+  },
+  {
+    "version": "53",
+    "date": "2026-12-26",
+    "changes": [
+      "What's new: the update bar lists what changed, a note after updating offers the same, and settings keep the whole history.",
+      "Older news is archived on the server for 5 years instead of deleted after a week: search and share links still find it (pictures in low quality)."
+    ]
+  },
+  {
+    "version": "52",
+    "date": "2026-12-26",
+    "changes": [
+      "Search: the magnifier finds articles by title and sources by name, in Greek with or without accents, or in Latin letters.",
+      "A result from a source you haven't added asks to add it first."
+    ]
+  },
+  {
+    "version": "51",
+    "date": "2026-12-26",
+    "changes": [
+      "Pull the list down to sync. Pulling never reloads the page, so a running sync keeps going."
+    ]
+  },
+  {
+    "version": "50",
+    "date": "2026-12-26",
+    "changes": [
+      "Share links are readable: source, date and title, e.g. efsyn-2026-12-24-vrazilia-oi-limnes-…"
+    ]
+  },
+  {
+    "version": "49",
+    "date": "2026-12-26",
+    "changes": [
+      "Share button in the reader: sends a link that opens just the article, for anyone."
+    ]
+  },
+  {
+    "version": "48",
+    "date": "2026-12-25",
+    "changes": [
+      "While downloading episodes, the bar says \"Downloading podcasts\" or \"Downloading videos\" instead of each title."
+    ]
+  },
+  {
+    "version": "47",
+    "date": "2026-12-25",
+    "changes": [
+      "Sync shows how long it will take, worked out from what it will download and this device's past sync speeds, and counts down while it runs.",
+      "In the queue, the wait comes from the real work of the devices ahead.",
+      "Fixed: on a big first sync, some podcasts and videos got no episodes."
+    ]
+  },
+  {
+    "version": "45",
+    "date": "2026-12-25",
+    "changes": [
+      "Faster sync: all sources' new articles come in one request, pictures 16 at a time and ready in advance on the server.",
+      "The progress bar says what it is downloading: articles, pictures, podcasts or videos.",
+      "New settings: Pictures inside articles (default: last 2 days) and Lower image quality on mobile data.",
+      "An article's main picture is shown once, not twice."
+    ]
+  },
+  {
+    "version": "41",
+    "date": "2026-12-25",
+    "changes": [
+      "Stats show how many devices follow each source."
+    ]
+  },
+  {
+    "version": "40",
+    "date": "2026-12-25",
+    "changes": [
+      "Tapping the settings gear again goes back to the list."
+    ]
+  },
+  {
+    "version": "39",
+    "date": "2026-12-25",
+    "changes": [
+      "Opening an article marks it read; ✓ in the reader marks it unread again."
+    ]
+  },
+  {
+    "version": "38",
+    "date": "2026-12-25",
+    "changes": [
+      "The Read chip is gone: source and type chips have an Include read switch instead."
+    ]
+  },
+  {
+    "version": "36",
+    "date": "2026-12-25",
+    "changes": [
+      "Podcasts: a show's page lists all its episodes; download any of them, or all.",
+      "New sources: The Press Project, Andrew Weatherall's NTS show, and ERT shows (Τσαρούχης: Μαθήματα, Η Ταλαντούχα Κυρία, Καλημέρα 958fm, Τζουκ Μποξ)."
+    ]
+  },
+  {
+    "version": "33",
+    "date": "2026-12-25",
+    "changes": [
+      "A new version shows a Reload bar instead of reloading by itself mid-read.",
+      "New source: Οικονομικός Ταχυδρόμος (ot.gr)."
+    ]
+  },
+  {
+    "version": "30",
+    "date": "2026-12-25",
+    "changes": [
+      "One device syncs at a time; others wait in line and see when their turn starts."
+    ]
+  },
+  {
+    "version": "28",
+    "date": "2026-12-25",
+    "changes": [
+      "Every source has a short description, and settings have a usage stats page."
+    ]
+  },
+  {
+    "version": "24",
+    "date": "2026-12-25",
+    "changes": [
+      "ERT εcho shows: Μικρές Δεξαμενές Μελάνης, Το Δέντρο της Jazz, Αυτόματος Τηλεφωνητής, Που Πάει η Μουσική, 10' Ακόμα.",
+      "Separate settings for how many podcast episodes and videos to keep."
+    ]
+  },
+  {
+    "version": "23",
+    "date": "2026-12-25",
+    "changes": [
+      "Swipe an article right to star it and left to mark it read. Unread, Starred and Read chips filter the list."
+    ]
+  },
+  {
+    "version": "18",
+    "date": "2026-12-25",
+    "changes": [
+      "Mark read and unread: ✓✓ marks everything in the current list, ✓ one article."
+    ]
+  },
+  {
+    "version": "16",
+    "date": "2026-12-25",
+    "changes": [
+      "Choose the download quality: low, medium or high."
+    ]
+  },
+  {
+    "version": "15",
+    "date": "2026-12-24",
+    "changes": [
+      "Sync only starts when you press the sync button; press it again to stop."
+    ]
+  },
+  {
+    "version": "11",
+    "date": "2026-12-24",
+    "changes": [
+      "Settings show \"Synced X of Y\" for each source."
+    ]
+  },
+  {
+    "version": "10",
+    "date": "2026-12-24",
+    "changes": [
+      "Podcasts and videos are kept by number of episodes, not by days."
+    ]
+  },
+  {
+    "version": "9",
+    "date": "2026-12-24",
+    "changes": [
+      "Sources are grouped into News, Podcasts and Video.",
+      "New podcasts: Κοινωνικά Ανέτοιμος, Ελληνοφρένεια, INFOWAR, Σκληρές αλήθειες, ΕΙΜΑΙ ΥΠΕΡ, Χίλιες και Μία Νύχτες."
+    ]
+  },
+  {
+    "version": "8",
+    "date": "2026-12-24",
+    "changes": [
+      "Podcasts as sources, starting with Μέχρι Θανάτου and Zaraleaks."
+    ]
+  },
+  {
+    "version": "7",
+    "date": "2026-12-24",
+    "changes": [
+      "Smaller pictures, and a data saver mode."
+    ]
+  },
+  {
+    "version": "5",
+    "date": "2026-12-24",
+    "changes": [
+      "Shows whether a video is saved on this device, with a button to download a missing one."
+    ]
+  },
+  {
+    "version": "4",
+    "date": "2026-12-24",
+    "changes": [
+      "App updates apply the next time you open it."
+    ]
+  },
+  {
+    "version": "3",
+    "date": "2026-12-24",
+    "changes": [
+      "YouTube channels as sources: their videos (or just the sound) download for offline."
+    ]
+  },
+  {
+    "version": "2",
+    "date": "2026-12-24",
+    "changes": [
+      "New sources: Info-War, Αυγή, Reporters United, Sportday and Sportime.",
+      "Cleaner articles: no ad and Google News boilerplate, and feed titles instead of page titles."
+    ]
+  },
+  {
+    "version": "1",
+    "date": "2026-12-23",
+    "changes": [
+      "First version: pick news sites, sync their articles and pictures to this device, and read them offline.",
+      "Sources: ΕφΣυν, ERTNews, in.gr, Το Βήμα, Ναυτεμπορική, LiFO, BBC News and Ars Technica."
+    ]
+  }
+]
