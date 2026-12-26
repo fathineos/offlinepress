@@ -137,6 +137,57 @@ function swipeable(li, el, { onLeft, onRight }) {
   el.addEventListener('click', (e) => { if (swiped) { e.preventDefault(); swiped = false; } }, true);
 }
 
+/**
+ * An article: a swipe to the left (by touch or pen) calls onNext. The article
+ * follows the finger a little. Not from the screen's edges (the phone's own back
+ * gesture), nor on what scrolls sideways (a wide table) or plays (players, sliders).
+ */
+function swipeToNext(el, onNext) {
+  const FAR = 90, EDGE = 28;
+  let id = null, x0 = 0, y0 = 0, dx = 0, swiping = false, swiped = false;
+  const scrollsSideways = (n) => {
+    for (; n && n !== el; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+    }
+    return false;
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary) return; // a mouse drag selects text
+    if (e.clientX < EDGE || e.clientX > innerWidth - EDGE) return;
+    if (e.target.closest('audio, video, input, select, textarea') || scrollsSideways(e.target)) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = swiped = false;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!swiping) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { id = null; return; } // scrolling
+      if (mx > 10) { id = null; return; } // only to the left
+      if (mx > -12) return;
+      swiping = swiped = true;
+      el.setPointerCapture(id);
+      el.classList.add('swiping');
+    }
+    const far = -mx; // how far left
+    dx = Math.max(0, far <= FAR ? far : FAR + (far - FAR) / 3);
+    el.style.transform = `translateX(${-dx}px)`;
+    el.style.opacity = String(1 - Math.min(dx, FAR) / FAR * 0.35);
+    el.classList.toggle('armed', dx >= FAR);
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!swiping) return;
+    swiping = false;
+    el.classList.remove('swiping', 'armed');
+    el.style.transform = el.style.opacity = '';
+    if (e.type === 'pointerup' && dx >= FAR) onNext();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('click', (e) => { if (swiped) { e.preventDefault(); e.stopPropagation(); swiped = false; } }, true);
+}
+
 /** Hide images that aren't cached while offline instead of showing a broken icon. */
 function hideBroken(root) {
   for (const img of root.querySelectorAll('img')) {
@@ -634,7 +685,7 @@ async function renderArticle(id, opened = false) {
   const player = a.media ? mediaPlayer(a) : null;
 
 
-  $view.replaceChildren(h('article', { class: 'reader' },
+  const reader = h('article', { class: 'reader' },
     h('div', { class: 'reader-tools' },
       h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
       h('div', { class: 'group' },
@@ -656,10 +707,15 @@ async function renderArticle(id, opened = false) {
       h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
       h('div', { class: 'group' }, v.yes, v.no, shareButton(a), starButton())))(voteButtons(a)),
     h('div', { class: 'reader-foot' },
-      h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗')),
-      a.read ? (next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, t('Next unread →')) : h('a', { class: 'btn secondary', href: '#/' }, t('Back to list')))
-        : h('button', { class: 'btn', type: 'button', onclick: doneAndNext }, next ? t('Mark read · next →') : t('Mark read · back to list')))));
+      h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗'))));
+  // Swipe left: marked read, on to the next unread item (or back to the list).
+  swipeToNext(reader, doneAndNext);
+  $view.replaceChildren(reader);
   hideBroken($view);
+  if (!(await OPDB.getMeta('swipeHint', false))) { // once, now that there's no button for it
+    await OPDB.setMeta('swipeHint', true);
+    toast(t('Swipe left for the next unread article'), 5000);
+  }
   scrollTo(0, 0);
 }
 
