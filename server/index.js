@@ -10,6 +10,7 @@ import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare } from './episodes.js';
+import { episodePreview } from './podcast.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -82,7 +83,7 @@ function sharedPage(req, res, key, prefix) {
   <base href="${prefix}/">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' https:; style-src 'self'; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <title>${esc(title)}</title>
@@ -93,6 +94,10 @@ function sharedPage(req, res, key, prefix) {
 <main>${body}</main>
 </body>
 </html>`, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+  // A podcast episode the server lists but hasn't downloaded: its notes, playing from the podcast's host.
+  const ep = !r && /^[a-f0-9]{24}$/.test(key) && q.getEpisode.get(key);
+  const epSite = ep && loadSites().find((s) => s.id === ep.site_id);
+  if (epSite) return sharedEpisode(page, episodePreview(epSite, ep), epSite);
   if (!r) return page('Article not available', '<div class="empty"><h2>This article is no longer available</h2><p>Shared articles are kept only as long as the server keeps them.</p></div>', 'en', 404);
   const a = toArticle(r);
   const site = loadSites().find((s) => s.id === a.siteId);
@@ -134,6 +139,32 @@ function apiSearch(req, res, url) {
     media: { type: 'audio/mpeg', duration: e.duration }, episode: true,
   }));
   send(req, res, 200, { sites, articles, episodes }, { ...CORS, 'cache-control': 'no-store' });
+}
+
+/** The share page of a listed episode the server hasn't downloaded. */
+function sharedEpisode(page, a, site) {
+  const date = a.publishedAt ? new Date(a.publishedAt).toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'Europe/Athens' }) : '';
+  const len = a.media.duration ? `${Math.floor(a.media.duration / 60)} min` : '';
+  page(a.title, `<article class="reader">
+  <div class="kicker">${esc(site.name)}</div>
+  <h1 lang="${esc(a.lang || '')}">${esc(a.title)}</h1>
+  <div class="byline">${[date, len].filter(Boolean).map(esc).join(' · ')}</div>
+  ${a.image ? `<img class="lead" src="${esc(a.image)}" alt="">` : ''}
+  ${a.media.streamUrl ? `<audio class="player" controls preload="metadata" src="${esc(a.media.streamUrl)}"></audio>` : ''}
+  <div class="content" lang="${esc(a.lang || '')}">${a.content}</div>
+  <div class="reader-foot"><a href="${esc(a.url)}" rel="noopener noreferrer">Open original ↗</a><a href="./">Shared from Offline<span class="brand-accent">Press</span></a></div>
+</article>`, a.lang || 'en');
+}
+
+/** GET ?id=: a podcast episode or video: the stored article, or a preview of a listed episode not downloaded yet. */
+function apiEpisode(req, res, url) {
+  const id = url.searchParams.get('id') || '';
+  const r = q.articleById.get(id);
+  if (r) return send(req, res, 200, { article: toArticle(r) }, { ...CORS, 'cache-control': 'no-store' });
+  const e = q.getEpisode.get(id);
+  const site = e && loadSites().find((s) => s.id === e.site_id);
+  if (!site) return send(req, res, 404, { error: 'not found' }, CORS);
+  send(req, res, 200, { article: episodePreview(site, e) }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 /** GET ?id=: one whole article, for opening a search result this device doesn't have. */
@@ -431,6 +462,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/episodes') return apiEpisodes(req, res, url);
     if (url.pathname === '/api/search') return apiSearch(req, res, url);
     if (url.pathname === '/api/article') return apiArticle(req, res, url);
+    if (url.pathname === '/api/episode') return apiEpisode(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);

@@ -70,8 +70,9 @@ export const variantName = (name, quality) => path.basename(name)
   .replace(/\.(mp4|m4a|mp3)$/, (_, ext) => `.${quality}.${ext === 'mp4' ? 'mp4' : 'm4a'}`);
 
 /** Make the smaller versions of a downloaded file (each skipped if it exists). */
-export async function makeVariants(file) {
-  for (const quality of Object.keys(MEDIA_VARIANTS)) await makeVariant(file, quality);
+export async function makeVariants(file, onStep) {
+  const all = Object.keys(MEDIA_VARIANTS);
+  for (const [i, quality] of all.entries()) { onStep?.(i, all.length); await makeVariant(file, quality); }
 }
 
 const making = new Map(); // output file -> its encode, so two callers share one

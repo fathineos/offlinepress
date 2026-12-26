@@ -43,16 +43,18 @@ export const tidy = (html) => html
   .replace(/href="(www\.[^"]+)"/gi, 'href="https://$1"')
   .trim();
 
-async function download(url, file) {
+async function download(url, file, onBytes) {
   const res = await fetch(url, { headers: { 'user-agent': config.userAgent }, redirect: 'follow', signal: AbortSignal.timeout(45 * 60e3) });
   if (!res.ok || !res.body) throw new Error(`audio HTTP ${res.status}`);
-  if (Number(res.headers.get('content-length') || 0) > MAX_BYTES) throw new Error('episode too big');
-  let got = 0;
+  const total = Number(res.headers.get('content-length') || 0);
+  if (total > MAX_BYTES) throw new Error('episode too big');
+  let got = 0, told = 0;
   const tmp = file + '.part';
   await pipeline(Readable.fromWeb(res.body), async function* (src) {
     for await (const chunk of src) {
       got += chunk.length;
       if (got > MAX_BYTES) throw new Error('episode too big');
+      if (onBytes && got - told > 256 * 1024) { told = got; onBytes(got, total); }
       yield chunk;
     }
   }, fs.createWriteStream(tmp));
@@ -170,6 +172,8 @@ async function readFeed(site) {
 
 const episodeId = (it) => hash(it.guid || it.enclosure.url);
 const storing = new Set(); // episode ids downloading now (a fetch and a request can't both)
+/** How far each episode being stored has got: id -> { phase: 'downloading' | 'converting', bytes, total, step, steps }. */
+export const storeProgress = new Map();
 
 /** Remember every episode the feed lists, so the app can offer the older ones too. */
 function recordEpisodes(site, items, feed, cover) {
@@ -182,6 +186,28 @@ function recordEpisodes(site, items, feed, cover) {
   }
 }
 
+/**
+ * A listed episode the server hasn't downloaded, shaped like an article (show
+ * notes, picture, length) with no file yet: what the app shows before asking for it.
+ */
+export function episodePreview(site, e) {
+  const it = JSON.parse(e.item);
+  const summary = (it.contentSnippet || '').replace(/\s+/g, ' ').trim();
+  return {
+    id: e.id, siteId: site.id, url: it.link || it.enclosure?.url || site.url, title: e.title || it.title,
+    byline: it.feedTitle || site.name, excerpt: summary.slice(0, 300) || null,
+    content: tidy(DOMPurify.sanitize(it['content:encoded'] || it.content || '', {
+      FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,
+    })),
+    image: proxyImage(it.itunesImage?.$?.href || it.cover), lang: site.lang || null,
+    publishedAt: e.published_at, fetchedAt: e.seen_at,
+    // Streams from the podcast's host until downloaded (not those only yt-dlp can fetch).
+    media: { url: null, streamUrl: it.enclosure?.type !== 'ytdlp' && /^https:\/\//.test(it.enclosure?.url || '') ? it.enclosure.url : null,
+      type: TYPE[extOf(it.enclosure)] || 'audio/mpeg', bytes: e.bytes, duration: e.duration },
+    preview: true,
+  };
+}
+
 /** Download one episode and store it. Returns true when stored. */
 export async function storeEpisode(site, it) {
   const id = episodeId(it);
@@ -192,8 +218,12 @@ export async function storeEpisode(site, it) {
     if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); return false; }
     const file = path.join(mediaDir, `${id}.${ext}`);
     const t0 = Date.now();
-    const bytes = it.enclosure.type === 'ytdlp' ? await downloadYtdlp(it.enclosure.url, file) : await download(it.enclosure.url, file);
-    try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
+    storeProgress.set(id, { phase: 'downloading', bytes: 0, total: Number(it.enclosure.length) || 0 });
+    const bytes = it.enclosure.type === 'ytdlp' ? await downloadYtdlp(it.enclosure.url, file)
+      : await download(it.enclosure.url, file, (got, total) => storeProgress.set(id, { phase: 'downloading', bytes: got, total: total || Number(it.enclosure.length) || 0 }));
+    try {
+      await makeVariants(file, (step, steps) => storeProgress.set(id, { phase: 'converting', step, steps }));
+    } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
 
     const html = tidy(DOMPurify.sanitize((it['content:encoded'] || it.content || '') + await tracklistHtml(it), {
       FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,
@@ -205,6 +235,7 @@ export async function storeEpisode(site, it) {
       `media/${id}.${ext}`, TYPE[ext], bytes, seconds(it.itunesDuration || it.itunes?.duration) || await probeSeconds(file));
     fillSlugs();
     log(`  [${site.id}] podcast ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${it.title}`);
+
     return true;
   } catch (e) {
     q.putFailure.run(it.enclosure.url, Date.now());
@@ -213,6 +244,7 @@ export async function storeEpisode(site, it) {
     throw e;
   } finally {
     storing.delete(id);
+    storeProgress.delete(id);
   }
 }
 
