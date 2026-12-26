@@ -82,7 +82,8 @@ efsyn.gr and other sites directly (CORS blocks it).
   device sends its estimate and the syncing one how long it still needs, so the wait shown
   comes from the real work, not from an average sync.
 - **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
-  `s/<id>` on the server: the article alone, readable by anyone who can reach the server, with
+  `s/<slug>` on the server, the source, day and title in Latin letters
+  (`efsyn-2026-12-24-vrazilia-oi-limnes-ston-amazonio-…`): the article alone, readable by anyone who can reach the server, with
   no list, stars or read state, and nothing stored on their device. Opened offline where the
   app is installed, the link opens the app's own copy instead. A link stops working once the
   server deletes the article (see retention).
@@ -215,7 +216,7 @@ versions (see the table above). Episode notes become the article text.
   request (at most 600 articles in all; a site cut short says `more`)
 - `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
   what a sync from those cursors would download (counts and bytes)
-- `GET /s/<id>`: one article as a page of its own (the share link)
+- `GET /s/<slug>`: one article as a page of its own (the share link); `s/<id>` redirects there
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two

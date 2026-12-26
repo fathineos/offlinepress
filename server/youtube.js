@@ -7,7 +7,7 @@ import Parser from 'rss-parser';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config } from './config.js';
-import { q } from './db.js';
+import { q, fillSlugs } from './db.js';
 import { proxyImage } from './images.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
@@ -195,6 +195,7 @@ export async function fetchYouTubeSite(site) {
         proxyImage(thumb), site.lang || null, description.split(/\s+/).filter(Boolean).length,
         (info.timestamp ? info.timestamp * 1000 : itemDate(it)) || Date.now(), Date.now(),
         `media/${id}.${ext}`, kind === 'video' ? 'video/mp4' : 'audio/mp4', bytes, Math.round(info.duration || 0));
+      fillSlugs();
       added++;
       log(`  [${site.id}] ${kind} ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${info.title}`);
     } catch (e) {

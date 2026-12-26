@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
+import { slugify, ymd } from './util.js';
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 export const db = new DatabaseSync(path.join(config.dataDir, 'offlinepress.db'));
@@ -79,9 +80,12 @@ db.exec(`
 
 // Columns added after the first release (media for video/audio sources).
 const have = new Set(db.prepare('PRAGMA table_info(articles)').all().map((c) => c.name));
-for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['media_bytes', 'INTEGER'], ['duration', 'INTEGER']]) {
+for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['media_bytes', 'INTEGER'], ['duration', 'INTEGER'], ['slug', 'TEXT']]) {
   if (!have.has(col)) db.exec(`ALTER TABLE articles ADD COLUMN ${col} ${type}`);
 }
+// The share link's name: <site>-<date>-<title>, e.g. efsyn-2026-12-24-vrazilia-oi-limnes-…
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug);
+  CREATE INDEX IF NOT EXISTS idx_articles_noslug ON articles(id) WHERE slug IS NULL`);
 
 export const q = {
   hasArticle: db.prepare('SELECT 1 FROM articles WHERE id = ?'),
@@ -94,7 +98,7 @@ export const q = {
     (id, site_id, url, title, byline, excerpt, content, image, lang, word_count, published_at, fetched_at,
      media_url, media_type, media_bytes, duration)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-  articlesSince: db.prepare(`SELECT id, site_id, url, title, byline, excerpt, content, image, lang,
+  articlesSince: db.prepare(`SELECT id, slug, site_id, url, title, byline, excerpt, content, image, lang,
       word_count, published_at, fetched_at, media_url, media_type, media_bytes, duration
     FROM articles WHERE site_id = ? AND fetched_at > ? ORDER BY fetched_at ASC LIMIT ?`),
   countBySite: db.prepare('SELECT site_id, COUNT(*) AS n, MAX(fetched_at) AS latest FROM articles GROUP BY site_id'),
@@ -121,6 +125,7 @@ export const q = {
     (SELECT id FROM articles WHERE site_id = ?1 ORDER BY published_at DESC LIMIT ?2)
     AND id NOT IN (SELECT id FROM episodes WHERE requested_at > ?3)`),
   articleById: db.prepare('SELECT * FROM articles WHERE id = ?'),
+  articleBySlug: db.prepare('SELECT * FROM articles WHERE slug = ?'),
   deleteArticle: db.prepare('DELETE FROM articles WHERE id = ?'),
   upsertEpisode: db.prepare(`INSERT INTO episodes (id, site_id, title, published_at, duration, bytes, item, seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title,
@@ -167,3 +172,26 @@ export const q = {
   deviceStats: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(last_seen >= ?1), 0) AS today,
     COALESCE(SUM(last_seen >= ?2), 0) AS week, COALESCE(SUM(last_seen >= ?3), 0) AS month FROM devices`),
 };
+
+const noSlug = db.prepare('SELECT id, site_id, title, published_at FROM articles WHERE slug IS NULL');
+const slugTaken = db.prepare('SELECT 1 FROM articles WHERE slug = ?');
+const setSlug = db.prepare('UPDATE articles SET slug = ? WHERE id = ?');
+
+/** Give every article without one its slug; a second article with the same name on the same day gets -2, -3, … */
+export function fillSlugs() {
+  let n = 0;
+  const rows = noSlug.all();
+  if (!rows.length) return 0;
+  db.exec('BEGIN'); // one write for all of them, not one per article
+  try {
+  for (const r of rows) {
+    const base = `${r.site_id}-${ymd(r.published_at)}-${slugify(r.title) || r.id.slice(0, 8)}`;
+    let slug = base;
+    for (let i = 2; slugTaken.get(slug); i++) slug = `${base}-${i}`;
+    setSlug.run(slug, r.id);
+    n++;
+  }
+  db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return n;
+}
