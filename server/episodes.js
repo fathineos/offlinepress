@@ -5,7 +5,7 @@ import path from 'node:path';
 import { q } from './db.js';
 import { mediaDir } from './youtube.js';
 import { loadSites } from './fetcher.js';
-import { storeEpisode } from './podcast.js';
+import { storeEpisode, storeProgress } from './podcast.js';
 import { log } from './util.js';
 
 const waiting = [];        // episode ids, in the order they were asked for
@@ -39,7 +39,7 @@ export function prepare(id, now = Date.now()) {
   if (!q.getEpisode.get(id)) return q.hasArticle.get(id) ? { state: 'ready' } : { state: 'unknown' };
   q.requestEpisode.run(now, id); // asked for: kept on the server for 30 days
   if (q.hasArticle.get(id)) return { state: 'ready' };
-  if (working === id) return { state: 'preparing', position: 0 };
+  if (working === id) return { state: 'preparing', position: 0, ...storeProgress.get(id) };
   let i = waiting.indexOf(id);
   if (i < 0) {
     if (failed.has(id)) { const error = failed.get(id); failed.delete(id); return { state: 'failed', error }; }
