@@ -67,7 +67,8 @@ efsyn.gr and other sites directly (CORS blocks it).
   Cache Storage.
 - The service worker serves the app shell and images from the cache, so it all works in
   airplane mode.
-- **Sync timing:** only when you press a sync button; nothing downloads on its own. With
+- **Sync timing:** only when you press a sync button or pull the list down; nothing downloads
+  on its own. The browser's pull-to-refresh is off, so a pull never reloads the page mid-sync. With
   *Only on Wi-Fi* on, videos and podcasts wait for Wi-Fi even then. Only Chrome on Android
   can tell Wi-Fi from mobile data.
 - **Sync speed:** one request brings every site's new articles (`POST /api/articles/batch`),
