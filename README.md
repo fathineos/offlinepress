@@ -39,8 +39,13 @@ efsyn.gr and other sites directly (CORS blocks it).
   quality 40, about 96% smaller). The app's *Download quality* setting picks one
   (`/img/<hash>?q=medium`). Animated images, and ones that wouldn't get smaller, are kept as
   they are.
-- It deletes news articles after `RETENTION_DAYS`, or after the site's own `"keepDays"` if it
-  has one (the app keeps them at least that long too). Podcasts and video channels keep their
+- News articles sync to phones for `RETENTION_DAYS`, or the site's own `"keepDays"` if it has
+  one. After that they go to the **archive** for `ARCHIVE_DAYS` (5 years): the text is stored
+  brotli-compressed (about 2.3 KB instead of 7.8 KB), syncs leave them out, and their pictures
+  keep only the low version (480 px), which is served whatever quality is asked for. Search,
+  share links and opening a search result unpack the text. Archiving runs with the housekeeping
+  after every news run (every 30 minutes) and media run. A picture's versions are kept as long
+  as an article still syncing uses it; the rest go. Podcasts and video channels keep their
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
   On the phone, *Keep podcast episodes* and *Keep videos* choose how many of those to keep (default 2 each).
   Starred (★) items are never removed from the phone, whatever these settings say.
@@ -133,7 +138,8 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `DATA_DIR` | `./data` | SQLite database and image cache |
 | `FETCH_INTERVAL_MIN` | `30` | news; `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
 | `MEDIA_INTERVAL_HOURS` | `12` | podcasts and video channels; `0` turns it off |
-| `RETENTION_DAYS` | `7` | how long the server keeps news articles |
+| `RETENTION_DAYS` | `7` | how long news articles sync to phones (then they are archived) |
+| `ARCHIVE_DAYS` | `1826` | how long archived news is kept (text compressed, low pictures) |
 | `EPISODES_PER_SHOW` | `5` | newest episodes the server keeps per podcast/video channel (the most a phone can ask for) |
 | `MAX_ITEMS_PER_FEED` | `30` | newest feed items checked on each run |
 | `FETCH_SITES` | `6` | news sites fetched at once |

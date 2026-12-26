@@ -1,7 +1,8 @@
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import Parser from 'rss-parser';
 import { config } from './config.js';
-import { q, fillSlugs } from './db.js';
+import { db, q, fillSlugs } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
 import { prepareImages, pruneImageCache } from './images.js';
@@ -93,20 +94,65 @@ async function runSite(site) {
   }
 }
 
-/** Housekeeping both runs share: removed sites, old images and failures. */
+/**
+ * News past its retention (RETENTION_DAYS, or a site's keepDays) goes to the
+ * archive instead of being deleted: its text is compressed, it no longer goes
+ * to phones, and its pictures are kept in low quality only, for ARCHIVE_DAYS.
+ * Archived news older than that is deleted. Returns { archived, deleted }.
+ */
+function archiveOld(sites) {
+  const now = Date.now();
+  let archived = 0;
+  db.exec('BEGIN');
+  try {
+    for (const site of sites.filter((s) => !isMedia(s))) {
+      for (const r of q.toArchive.all(site.id, now - (site.keepDays || config.retentionDays) * day)) {
+        const z = zlib.brotliCompressSync(Buffer.from(r.content), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } });
+        const until = r.fetched_at + config.archiveDays * day;
+        for (const h of new Set([...`${r.image || ''} ${r.content}`.matchAll(/img\/([a-f0-9]{24})/g)].map((m) => m[1]))) q.keepLow.run(until, h);
+        q.archiveOne.run(z, r.id);
+        archived++;
+      }
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  const deleted = q.pruneArchive.run(now - config.archiveDays * day).changes;
+  return { archived, deleted };
+}
+
+/**
+ * Mark the pictures of every article still syncing as in use now, so pruning
+ * goes by what articles use, not by when a picture was first seen (an
+ * article refreshed later outlives that date).
+ */
+function touchLiveImages() {
+  const now = Date.now(), hashes = new Set();
+  for (const r of q.liveArticles.iterate()) {
+    for (const m of `${r.image || ''} ${r.content}`.matchAll(/img\/([a-f0-9]{24})/g)) hashes.add(m[1]);
+  }
+  db.exec('BEGIN');
+  try { for (const h of hashes) q.touchImage.run(now, h); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+/** Housekeeping both runs share: the archive, removed sites, old images and failures. */
 function pruneShared(sites) {
+  const arch = archiveOld(sites); // first, so its pictures are kept (in low quality)
   const ids = JSON.stringify(sites.map((s) => s.id));
   const changes = q.pruneRemovedSites.run(ids).changes;
   q.pruneEpisodeList.run(Date.now() - 7 * day, ids);
   q.pruneFeedCache.run(JSON.stringify(sites.map((s) => s.feed)));
-  q.touchMediaImages.run(Date.now());
+  touchLiveImages();
   // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
   // fortnightly podcast); images and failures follow the longest of them.
   const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
   const cutoff = Date.now() - longest * day;
   q.pruneFailures.run(cutoff);
-  q.pruneImages.run(cutoff);
-  pruneImageCache(cutoff);
+  // Pictures in use were just touched: anything older than a day is used only
+  // by archived articles (kept in low quality) or by none (deleted).
+  const img = pruneImageCache(Date.now() - day);
+  if (arch.archived || arch.deleted || img.dropped || img.demoted) {
+    log(`archive: ${arch.archived} articles archived, ${arch.deleted} deleted; pictures: ${img.demoted} kept in low quality only, ${img.dropped} deleted`);
+  }
   return changes;
 }
 
@@ -154,10 +200,8 @@ export function fetchNews() {
     await mapLimit([...byHost.values()], config.siteConcurrency, async (group) => {
       for (const site of group) await runSite(site);
     });
-    let changes = 0;
-    for (const site of sites) changes += q.pruneSite.run(site.id, Date.now() - (site.keepDays || config.retentionDays) * day).changes;
-    changes += pruneShared(all);
-    log(`news: done in ${((Date.now() - t0) / 1000).toFixed(0)}s, pruned ${changes} old articles`);
+    const changes = pruneShared(all);
+    log(`news: done in ${((Date.now() - t0) / 1000).toFixed(0)}s${changes ? `, removed ${changes} articles of dropped sites` : ''}`);
   })().finally(() => { news = null; });
   return news;
 }

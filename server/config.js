@@ -19,8 +19,12 @@ export const config = {
   // Podcasts and video channels: checked separately, every this many hours
   // (big downloads never hold up news). 0 disables it.
   mediaIntervalHours: num(process.env.MEDIA_INTERVAL_HOURS, 12),
-  // Articles older than this are dropped from the server.
+  // News older than this (or a site's keepDays) leaves syncs and goes to the
+  // archive: text compressed, pictures in low quality only. Search and share
+  // links still find it.
   retentionDays: num(process.env.RETENTION_DAYS, 7),
+  // Archived news is deleted after this many days (5 years).
+  archiveDays: num(process.env.ARCHIVE_DAYS, 1826),
   // Podcasts and video channels: the server keeps each show's newest N episodes
   // however old (phones choose how many of them to keep, up to this).
   episodesPerShow: num(process.env.EPISODES_PER_SHOW, 5),
