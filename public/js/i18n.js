@@ -1,0 +1,365 @@
+/*
+ * The app's own text in the reader's language. Classic script, loaded before
+ * app.js and sync.js; sets self.OPI18N.
+ *
+ * Strings are written in English in the code, wrapped in t() with any {vars}.
+ * Each other language is a dictionary from that English text to its own, with
+ * the same {placeholders}. Anything missing shows in English. To add a
+ * language: add its dictionary below and its name to LANGUAGES, then
+ * `npm run check-i18n` lists what it still lacks.
+ *
+ * The language is the one picked in Settings › Language (kept in
+ * localStorage), or by default the first of the browser's languages that the
+ * app has.
+ */
+(() => {
+  const LANGUAGES = { en: 'English', el: 'Ελληνικά' }; // shown in each language's own name
+
+  const el = {
+    ' and ': ' και ',
+    '1 month': '1 μήνα',
+    '1 week': '1 εβδομάδα',
+    '30 days': '30 ημέρες',
+    '7 days': '7 ημέρες',
+    'A new version is available.': 'Υπάρχει νέα έκδοση.',
+    'A sync is running. Reload now and stop it?': 'Γίνεται συγχρονισμός. Να γίνει επαναφόρτωση τώρα και να σταματήσει;',
+    'About': 'Σχετικά',
+    'Add': 'Προσθήκη',
+    'Add and open': 'Προσθήκη και άνοιγμα',
+    'Added {name} · sync to download its articles': 'Προστέθηκε: {name} · συγχρονίστε για να κατέβουν τα άρθρα του',
+    'Added {name} · sync to download its other articles': 'Προστέθηκε: {name} · συγχρονίστε για να κατέβουν και τα άλλα άρθρα του',
+    'All': 'Όλες',
+    'All articles': 'Όλα τα άρθρα',
+    'All caught up': 'Τα διαβάσατε όλα',
+    'All episodes are on this device': 'Όλα τα επεισόδια είναι στη συσκευή',
+    'All episodes of {show} ›': 'Όλα τα επεισόδια: {show} ›',
+    'All episodes ›': 'Όλα τα επεισόδια ›',
+    'Almost ready: making the smaller versions…': 'Σχεδόν έτοιμο: φτιάχνονται οι μικρότερες εκδοχές…',
+    'Already up to date': 'Όλα είναι ενημερωμένα',
+    'Another device is syncing; this one starts when it is done': 'Συγχρονίζεται άλλη συσκευή· αυτή ξεκινά μόλις τελειώσει',
+    'Article not found': 'Το άρθρο δεν βρέθηκε',
+    'Article text is still saved. Open it over HTTPS for full offline reading.': 'Το κείμενο των άρθρων αποθηκεύεται κανονικά. Ανοίξτε τη μέσω HTTPS για πλήρη ανάγνωση χωρίς σύνδεση.',
+    'Articles': 'Άρθρα',
+    'Articles and episodes': 'Άρθρα και επεισόδια',
+    'Articles from the sites you turn on are downloaded to this device with their images.': 'Τα άρθρα από τους ιστότοπους που ενεργοποιείτε κατεβαίνουν στη συσκευή μαζί με τις εικόνες τους.',
+    'Asking the server for it…': 'Ζητείται από τον διακομιστή…',
+    'Back': 'Πίσω',
+    'Back to list': 'Πίσω στη λίστα',
+    'Back to search': 'Πίσω στην αναζήτηση',
+    'Back to settings': 'Πίσω στις ρυθμίσεις',
+    'Cancel': 'Ακύρωση',
+    'Can’t open this episode': 'Δεν ανοίγει αυτό το επεισόδιο',
+    'Can’t share this episode': 'Δεν γίνεται κοινοποίηση αυτού του επεισοδίου',
+    'Changes the app’s own text. Articles stay in their own language.': 'Αλλάζει τα κείμενα της εφαρμογής. Τα άρθρα μένουν στη γλώσσα τους.',
+    'Checking {n} source for new articles…': 'Έλεγχος {n} πηγής για νέα άρθρα…',
+    'Checking {n} sources for new articles…': 'Έλεγχος {n} πηγών για νέα άρθρα…',
+    'Choose sites': 'Επιλογή ιστότοπων',
+    'Close': 'Κλείσιμο',
+    'Close search': 'Κλείσιμο αναζήτησης',
+    'Close settings': 'Κλείσιμο ρυθμίσεων',
+    'Connect once to load the list of sites.': 'Συνδεθείτε μία φορά για να φορτωθεί η λίστα των ιστότοπων.',
+    'Connect to the internet once to download articles.': 'Συνδεθείτε στο διαδίκτυο μία φορά για να κατέβουν άρθρα.',
+    'Connect to the internet to download': 'Συνδεθείτε στο διαδίκτυο για λήψη',
+    'Connect to the internet to open it.': 'Συνδεθείτε στο διαδίκτυο για να ανοίξει.',
+    'Connect to the internet to see the notes.': 'Συνδεθείτε στο διαδίκτυο για να δείτε τις σημειώσεις.',
+    'Connect to the internet to share': 'Συνδεθείτε στο διαδίκτυο για κοινοποίηση',
+    'Copy this link': 'Αντιγράψτε αυτόν τον σύνδεσμο',
+    'Could not load stats from the server.': 'Δεν φορτώθηκαν τα στατιστικά από τον διακομιστή.',
+    'Could not load the episodes from the server.': 'Δεν φορτώθηκαν τα επεισόδια από τον διακομιστή.',
+    'Could not load the site list.': 'Δεν φορτώθηκε η λίστα των ιστότοπων.',
+    'Could not open it: {error}': 'Δεν άνοιξε: {error}',
+    'Could not share: {error}': 'Η κοινοποίηση απέτυχε: {error}',
+    'Dark': 'Σκούρο',
+    'Delete all downloaded articles, images and videos from this device? Your site choices are kept.': 'Να διαγραφούν από τη συσκευή όλα τα άρθρα, οι εικόνες και τα βίντεο που έχουν κατέβει; Οι επιλογές ιστότοπων μένουν.',
+    'Delete offline data': 'Διαγραφή δεδομένων εκτός σύνδεσης',
+    'Device language': 'Γλώσσα συσκευής',
+    'Devices syncing now and devices per source': 'Συσκευές που συγχρονίζονται τώρα και συσκευές ανά πηγή',
+    'Devices that downloaded from each source. “All” counts each device once.': 'Συσκευές που κατέβασαν από κάθε πηγή. Στο «Όλες» κάθε συσκευή μετρά μία φορά.',
+    'Devices that synced': 'Συσκευές που συγχρονίστηκαν',
+    'Dismiss': 'Απόρριψη',
+    'Done in about {n} min': 'Τελειώνει σε περίπου {n} λεπτά',
+    'Done in under a minute': 'Τελειώνει σε λιγότερο από ένα λεπτό',
+    'Download': 'Λήψη',
+    'Download all {n} (about {size})': 'Λήψη όλων ({n}, περίπου {size})',
+    'Download failed: {error}': 'Η λήψη απέτυχε: {error}',
+    'Download for offline': 'Λήψη για χρήση χωρίς σύνδεση',
+    'Download for offline ({size})': 'Λήψη για χρήση χωρίς σύνδεση ({size})',
+    'Download quality': 'Ποιότητα λήψης',
+    'Download videos and podcasts': 'Λήψη βίντεο και podcast',
+    'Download {n} episodes (about {size}) to this device? Older episodes are fetched by the server first, one at a time, so this can take a while.': 'Λήψη {n} επεισοδίων (περίπου {size}) στη συσκευή; Τα παλαιότερα τα φέρνει πρώτα ο διακομιστής, ένα-ένα, οπότε μπορεί να πάρει λίγη ώρα.',
+    'Downloaded with sync for articles this recent. Older ones keep their main picture; the others load when you open the article online': 'Κατεβαίνουν με τον συγχρονισμό για άρθρα τόσο πρόσφατα. Τα παλαιότερα κρατούν την κύρια εικόνα τους· οι άλλες φορτώνουν όταν ανοίγετε το άρθρο με σύνδεση',
+    'Downloading images {done}/{total}': 'Λήψη εικόνων {done}/{total}',
+    'Downloading podcasts {i}/{total}': 'Λήψη podcast {i}/{total}',
+    'Downloading to the server… {got}': 'Λήψη στον διακομιστή… {got}',
+    'Downloading videos {i}/{total}': 'Λήψη βίντεο {i}/{total}',
+    'Downloading {pct}%': 'Λήψη {pct}%',
+    'Downloading… {got}': 'Λήψη… {got}',
+    'Extra large': 'Πολύ μεγάλο',
+    'Failed': 'Απέτυχε',
+    'Filter': 'Φίλτρο',
+    'Finishing: removing old articles and files…': 'Ολοκλήρωση: αφαιρούνται παλιά άρθρα και αρχεία…',
+    'For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on': 'Για εικόνες, βίντεο και podcast. Η χαμηλότερη θέλει λιγότερα δεδομένα και χώρο. Ισχύει για ό,τι κατεβαίνει από εδώ και πέρα',
+    'Getting {n} episodes…': 'Λήψη {n} επεισοδίων…',
+    'Getting {n} episode…': 'Λήψη {n} επεισοδίου…',
+    'High': 'Υψηλή',
+    'Images download in low quality over mobile data, whatever the quality above': 'Με δεδομένα κινητής οι εικόνες κατεβαίνουν σε χαμηλή ποιότητα, ό,τι κι αν έχει οριστεί παραπάνω',
+    'Include read': 'Και τα διαβασμένα',
+    'It is no longer on the server.': 'Δεν υπάρχει πια στον διακομιστή.',
+    'It plays from your server now.': 'Παίζει πλέον από τον διακομιστή σας.',
+    'Keep news for': 'Διατήρηση ειδήσεων για',
+    'Keep podcast episodes': 'Διατήρηση επεισοδίων podcast',
+    'Keep videos': 'Διατήρηση βίντεο',
+    'Language': 'Γλώσσα',
+    'Large': 'Μεγάλο',
+    'Larger text': 'Μεγαλύτερα γράμματα',
+    'Last day': 'Τελευταία ημέρα',
+    'Last week': 'Τελευταία εβδομάδα',
+    'Last {n} days': 'Τελευταίες {n} ημέρες',
+    'Latest only': 'Μόνο το τελευταίο',
+    'Latest {n}': 'Τα τελευταία {n}',
+    'Light': 'Ανοιχτό',
+    'Limited offline mode.': 'Περιορισμένη λειτουργία χωρίς σύνδεση.',
+    'Link copied': 'Ο σύνδεσμος αντιγράφηκε',
+    'Loading episodes…': 'Φόρτωση επεισοδίων…',
+    'Loading…': 'Φόρτωση…',
+    'Low': 'Χαμηλή',
+    'Lower image quality on mobile data': 'Χαμηλότερη ποιότητα εικόνων με δεδομένα κινητής',
+    'Mark all as read': 'Σήμανση όλων ως διαβασμένα',
+    'Mark as read and open the next unread': 'Σήμανση ως διαβασμένο και άνοιγμα του επόμενου αδιάβαστου',
+    'Mark as read · next unread': 'Σήμανση ως διαβασμένο · επόμενο αδιάβαστο',
+    'Mark as unread': 'Σήμανση ως αδιάβαστο',
+    'Mark read · back to list': 'Διαβάστηκε · πίσω στη λίστα',
+    'Mark read · next →': 'Διαβάστηκε · επόμενο →',
+    'Marked as read': 'Σημειώθηκε ως διαβασμένο',
+    'Marked as read · all caught up': 'Σημειώθηκε ως διαβασμένο · τα διαβάσατε όλα',
+    'Marked as unread': 'Σημειώθηκε ως αδιάβαστο',
+    'Marked {n} as read': 'Σημειώθηκαν {n} ως διαβασμένα',
+    'Match system': 'Όπως το σύστημα',
+    'Medium': 'Μεσαία',
+    'New articles: {found} · checked {done}/{total} sources': 'Νέα άρθρα: {found} · ελέγχθηκαν {done}/{total} πηγές',
+    'News': 'Ειδήσεις',
+    'Next unread →': 'Επόμενο αδιάβαστο →',
+    'No articles yet': 'Δεν υπάρχουν ακόμη άρθρα',
+    'No notes for this version.': 'Δεν υπάρχουν σημειώσεις για αυτή την έκδοση.',
+    'Normal': 'Κανονικό',
+    'Not downloaded yet.': 'Δεν έχει κατέβει ακόμη.',
+    'Not saved on this device yet — needs internet to play.': 'Δεν έχει αποθηκευτεί ακόμη στη συσκευή — χρειάζεται σύνδεση για να παίξει.',
+    'Not saved on this device yet.': 'Δεν έχει αποθηκευτεί ακόμη στη συσκευή.',
+    'Not synced yet': 'Δεν έχει γίνει ακόμη συγχρονισμός',
+    'Nothing found': 'Δεν βρέθηκε τίποτα',
+    'Nothing here': 'Δεν υπάρχει τίποτα εδώ',
+    'Nothing unread here.': 'Δεν υπάρχει τίποτα αδιάβαστο εδώ.',
+    'Now: {connection}': 'Τώρα: {connection}',
+    'Offline data deleted': 'Τα δεδομένα εκτός σύνδεσης διαγράφηκαν',
+    'Offline — reading saved articles': 'Χωρίς σύνδεση — ανάγνωση αποθηκευμένων άρθρων',
+    'Offline: searching only the articles on this device.': 'Χωρίς σύνδεση: αναζήτηση μόνο στα άρθρα της συσκευής.',
+    'Only on Wi-Fi': 'Μόνο με Wi-Fi',
+    'Open original ↗': 'Άνοιγμα πρωτοτύπου ↗',
+    'Per hour of video: about 100 MB on high quality, 70 on medium, 35 on low. With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand': 'Ανά ώρα βίντεο: περίπου 100 MB σε υψηλή ποιότητα, 70 σε μεσαία, 35 σε χαμηλή. Με το «Μόνο με Wi-Fi» περιμένουν το Wi-Fi ακόμη κι όταν συγχρονίζετε με το χέρι',
+    'Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection.': 'Διαλέξτε τους ιστότοπους που θέλετε να διαβάζετε. Τα άρθρα τους αποθηκεύονται στη συσκευή, ώστε να τα διαβάζετε χωρίς σύνδεση.',
+    'Pictures inside articles': 'Εικόνες μέσα στα άρθρα',
+    'Podcast not found': 'Το podcast δεν βρέθηκε',
+    'Podcasts': 'Podcast',
+    'Preparing to share': 'Προετοιμασία κοινοποίησης',
+    'Preparing to share…': 'Προετοιμασία κοινοποίησης…',
+    'Press sync to download': 'Πατήστε συγχρονισμό για λήψη',
+    'Press sync to download the older episodes': 'Πατήστε συγχρονισμό για λήψη των παλαιότερων επεισοδίων',
+    'Press sync to download the older videos': 'Πατήστε συγχρονισμό για λήψη των παλαιότερων βίντεο',
+    'Queued': 'Σε αναμονή',
+    'Read · tap to mark unread': 'Διαβασμένο · πατήστε για αδιάβαστο',
+    'Reading': 'Ανάγνωση',
+    'Ready to share': 'Έτοιμο για κοινοποίηση',
+    'Reload': 'Επαναφόρτωση',
+    'Remove': 'Αφαίρεση',
+    'Removed {n} article from {source}': 'Αφαιρέθηκε {n} άρθρο από: {source}',
+    'Removed {n} articles from {source}': 'Αφαιρέθηκαν {n} άρθρα από: {source}',
+    'Removed {n} older episode': 'Αφαιρέθηκε {n} παλαιότερο επεισόδιο',
+    'Removed {n} older episodes': 'Αφαιρέθηκαν {n} παλαιότερα επεισόδια',
+    'Removed {n} older video': 'Αφαιρέθηκε {n} παλαιότερο βίντεο',
+    'Removed {n} older videos': 'Αφαιρέθηκαν {n} παλαιότερα βίντεο',
+    'Retry': 'Ξανά',
+    'Saved — it now plays offline': 'Αποθηκεύτηκε — παίζει πλέον χωρίς σύνδεση',
+    'Search': 'Αναζήτηση',
+    'Search article titles on the server, and the sources you can add.': 'Αναζήτηση στους τίτλους άρθρων του διακομιστή και στις πηγές που μπορείτε να προσθέσετε.',
+    'Search articles and sources': 'Αναζήτηση άρθρων και πηγών',
+    'Search looks at article titles and source names.': 'Η αναζήτηση κοιτά τους τίτλους των άρθρων και τα ονόματα των πηγών.',
+    'Search titles and sources': 'Αναζήτηση τίτλων και πηγών',
+    'Server could not fetch this site recently': 'Ο διακομιστής δεν μπόρεσε πρόσφατα να φέρει αυτόν τον ιστότοπο',
+    'Server is getting it…': 'Το φέρνει ο διακομιστής…',
+    'Server: {pos} in line': 'Διακομιστής: {pos} στη σειρά',
+    'Share': 'Κοινοποίηση',
+    'Share a link to this': 'Κοινοποίηση συνδέσμου',
+    'Show what I have read': 'Εμφάνιση όσων έχω διαβάσει',
+    'Sites': 'Ιστότοποι',
+    'Sites and settings': 'Ιστότοποι και ρυθμίσεις',
+    'Small': 'Μικρό',
+    'Smaller text': 'Μικρότερα γράμματα',
+    'Source': 'Πηγή',
+    'Sources': 'Πηγές',
+    'Star (keep this article)': 'Αστέρι (κράτησε αυτό το άρθρο)',
+    'Star · starred items are never removed automatically': 'Αστέρι · ό,τι έχει αστέρι δεν αφαιρείται ποτέ αυτόματα',
+    'Starred': 'Με αστέρι',
+    'Starting…': 'Ξεκινά…',
+    'Stats': 'Στατιστικά',
+    'Stats need a connection to the server.': 'Τα στατιστικά χρειάζονται σύνδεση με τον διακομιστή.',
+    'Still syncing': 'Ο συγχρονισμός συνεχίζεται',
+    'Stop sync': 'Διακοπή συγχρονισμού',
+    'Storage': 'Αποθήκευση',
+    'Sync failed: {error}': 'Ο συγχρονισμός απέτυχε: {error}',
+    'Sync now': 'Συγχρονισμός τώρα',
+    'Sync stopped': 'Ο συγχρονισμός σταμάτησε',
+    'Sync stopped · {n} new article kept': 'Ο συγχρονισμός σταμάτησε · κρατήθηκε {n} νέο άρθρο',
+    'Sync stopped · {n} new articles kept': 'Ο συγχρονισμός σταμάτησε · κρατήθηκαν {n} νέα άρθρα',
+    'Synced {mine} of {n} article': 'Συγχρονίστηκε {mine} από {n} άρθρο',
+    'Synced {mine} of {n} articles': 'Συγχρονίστηκαν {mine} από {n} άρθρα',
+    'Synced {mine} of {n} episode': 'Συγχρονίστηκε {mine} από {n} επεισόδιο',
+    'Synced {mine} of {n} episodes': 'Συγχρονίστηκαν {mine} από {n} επεισόδια',
+    'Synced {when}': 'Συγχρονισμός {when}',
+    'Syncing': 'Συγχρονισμός',
+    'Tap sync to download articles from your sites.': 'Πατήστε συγχρονισμό για να κατέβουν άρθρα από τους ιστότοπούς σας.',
+    'Text size': 'Μέγεθος γραμμάτων',
+    'The full list of episodes needs a connection.': 'Η πλήρης λίστα επεισοδίων χρειάζεται σύνδεση.',
+    'The latest episodes are downloaded so you can listen offline.': 'Τα πιο πρόσφατα επεισόδια κατεβαίνουν για να τα ακούτε χωρίς σύνδεση.',
+    'The latest videos from these YouTube channels are downloaded so you can watch offline.': 'Τα πιο πρόσφατα βίντεο από αυτά τα κανάλια YouTube κατεβαίνουν για να τα βλέπετε χωρίς σύνδεση.',
+    'The server couldn’t get it: {error}': 'Ο διακομιστής δεν μπόρεσε να το φέρει: {error}',
+    'The server doesn’t list it any more.': 'Ο διακομιστής δεν το έχει πια στη λίστα.',
+    'The server is getting it ({n} ahead)…': 'Το φέρνει ο διακομιστής ({n} πριν από αυτό)…',
+    'The server is getting it…': 'Το φέρνει ο διακομιστής…',
+    'Theme': 'Θέμα',
+    'This browser can’t tell Wi-Fi from mobile data, so this can’t apply here': 'Αυτός ο φυλλομετρητής δεν ξεχωρίζει το Wi-Fi από τα δεδομένα κινητής, οπότε εδώ δεν ισχύει',
+    'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here': 'Αυτός ο φυλλομετρητής δεν ξεχωρίζει το Wi-Fi από τα δεδομένα κινητής, οπότε εδώ δεν μπορεί να εφαρμοστεί',
+    'This one plays once it is downloaded.': 'Αυτό παίζει μόλις κατέβει.',
+    'This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline.': 'Η σελίδα είναι ανοιχτή μέσω απλού HTTP, οπότε ο φυλλομετρητής δεν την αφήνει να εγκατασταθεί ως εφαρμογή ούτε να κρατά εικόνες εκτός σύνδεσης.',
+    'Today': 'Σήμερα',
+    'Total': 'Σύνολο',
+    'Try again': 'Δοκιμάστε ξανά',
+    'Try another filter.': 'Δοκιμάστε άλλο φίλτρο.',
+    'Trying again… ({error})': 'Νέα προσπάθεια… ({error})',
+    'Type at least two letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.': 'Γράψτε τουλάχιστον δύο γράμματα. Τα ελληνικά πιάνουν με ή χωρίς τόνους, και με λατινικούς χαρακτήρες. Ψάχνει και στα επεισόδια podcast, είτε έχουν κατέβει είτε όχι.',
+    'Undo': 'Αναίρεση',
+    'Unread': 'Αδιάβαστα',
+    'Unstarred': 'Το αστέρι αφαιρέθηκε',
+    'Updated to version {version}': 'Ενημερώθηκε στην έκδοση {version}',
+    'Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.': 'Ενημέρωση {time} · ανανεώνεται κάθε 10 δευτερόλεπτα. Οι συσκευές μετρώνται με ένα τυχαίο αναγνωριστικό που φτιάχνει η εφαρμογή· τίποτε άλλο γι’ αυτές δεν αποθηκεύεται.',
+    'Usage stats': 'Στατιστικά χρήσης',
+    'Version {version}': 'Έκδοση {version}',
+    'Version {version} · what changed in each version': 'Έκδοση {version} · τι άλλαξε σε κάθε έκδοση',
+    'Video': 'Βίντεο',
+    'Video download failed: {error}': 'Η λήψη βίντεο απέτυχε: {error}',
+    'Videos and podcasts can only be saved for offline when the app is opened over HTTPS.': 'Βίντεο και podcast αποθηκεύονται για χρήση χωρίς σύνδεση μόνο όταν η εφαρμογή ανοίγει μέσω HTTPS.',
+    'Waiting for a connection…': 'Αναμονή για σύνδεση…',
+    'Waiting: {n} episode ahead': 'Αναμονή: {n} επεισόδιο πριν από αυτό',
+    'Waiting: {n} episodes ahead': 'Αναμονή: {n} επεισόδια πριν από αυτό',
+    "What's new": 'Τι νέο υπάρχει',
+    'Wi-Fi': 'Wi-Fi',
+    'Yesterday': 'Χθες',
+    'You are offline. Saved articles are still readable.': 'Είστε εκτός σύνδεσης. Τα αποθηκευμένα άρθρα διαβάζονται κανονικά.',
+    'You have version {version}.': 'Έχετε την έκδοση {version}.',
+    'Your newsstand is empty': 'Το περίπτερό σας είναι άδειο',
+    'a few seconds': 'λίγα δευτερόλεπτα',
+    'a sync takes about {n} min': 'ένας συγχρονισμός κρατά περίπου {n} λεπτά',
+    'a typical sync': 'συνήθης διάρκεια',
+    'about {h} h': 'περίπου {h} ώρ.',
+    'about {h} h {m} min': 'περίπου {h} ώρ. {m} λεπτά',
+    'about {n} min': 'περίπου {n} λεπτά',
+    'about {n} s': 'περίπου {n} δευτ.',
+    'device syncing now': 'συσκευή συγχρονίζεται τώρα',
+    'devices syncing now': 'συσκευές συγχρονίζονται τώρα',
+    'ever': 'συνολικά',
+    'high quality': 'υψηλή ποιότητα',
+    'it is no longer on the server': 'δεν υπάρχει πια στον διακομιστή',
+    'just now': 'μόλις τώρα',
+    'low quality': 'χαμηλή ποιότητα',
+    'low quality on mobile data': 'χαμηλή ποιότητα με δεδομένα κινητής',
+    'medium quality': 'μεσαία ποιότητα',
+    'mobile data': 'δεδομένα κινητής',
+    'not added': 'δεν έχει προστεθεί',
+    'not available any more': 'δεν είναι πια διαθέσιμο',
+    'not downloaded': 'δεν έχει κατέβει',
+    'not enough storage on this device': 'δεν υπάρχει αρκετός χώρος στη συσκευή',
+    'offline': 'εκτός σύνδεσης',
+    'protected from automatic cleanup': 'προστατεύεται από αυτόματο καθαρισμό',
+    'started just now': 'ξεκίνησε μόλις τώρα',
+    'started {n} min ago': 'ξεκίνησε πριν από {n} λεπτά',
+    'starts in about {n} min ({at})': 'ξεκινά σε περίπου {n} λεπτά ({at})',
+    'starts in under a minute': 'ξεκινά σε λιγότερο από ένα λεπτό',
+    'today': 'σήμερα',
+    'waiting in line': 'σε αναμονή',
+    'you are offline': 'είστε εκτός σύνδεσης',
+    'yours takes {time}': 'ο δικός σας θέλει {time}',
+    'you’re next': 'είστε επόμενοι',
+    '{got} of {size}': '{got} από {size}',
+    '{n} days': '{n} ημέρες',
+    '{n} episode': '{n} επεισόδιο',
+    '{n} episodes': '{n} επεισόδια',
+    '{n} min': '{n} λεπτά',
+    '{n} min read': '{n} λεπτά ανάγνωση',
+    '{n} new article': '{n} νέο άρθρο',
+    '{n} new articles': '{n} νέα άρθρα',
+    '{n} on this device': '{n} στη συσκευή',
+    '{n} video will download on Wi-Fi': '{n} βίντεο θα κατέβει με Wi-Fi',
+    '{n} videos will download on Wi-Fi': '{n} βίντεο θα κατέβουν με Wi-Fi',
+    '{n} weeks': '{n} εβδομάδες',
+    '{pos} in line': '{pos} στη σειρά',
+    '{size} MB used on this device': '{size} MB σε χρήση στη συσκευή',
+    '{source} isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?': 'Η πηγή {source} δεν είναι στις πηγές σας. Να προστεθεί, για να διαβάσετε αυτό το άρθρο και να παίρνετε τα νέα της άρθρα σε κάθε συγχρονισμό;',
+    '{time} left': 'απομένουν {time}',
+    '{what} saved for offline': 'Αποθηκεύτηκαν για χρήση χωρίς σύνδεση: {what}',
+    '★ Starred — kept until you unstar it': '★ Με αστέρι — μένει μέχρι να βγάλετε το αστέρι',
+    '✓ Added': '✓ Προστέθηκε',
+    '✓ On device': '✓ Στη συσκευή',
+    '✓ Saved on this device ({size}) — plays without internet': '✓ Αποθηκευμένο στη συσκευή ({size}) — παίζει χωρίς σύνδεση',
+  };
+
+  const dicts = { el };
+  const KEY = 'op-lang';
+
+  /** 'auto' (the device's language) or a code in LANGUAGES. */
+  const choice = (() => { try { const c = localStorage.getItem(KEY); return c && LANGUAGES[c] ? c : 'auto'; } catch { return 'auto'; } })();
+  const fromDevice = () => {
+    for (const l of navigator.languages?.length ? navigator.languages : [navigator.language || 'en']) {
+      const base = String(l).toLowerCase().split('-')[0];
+      if (LANGUAGES[base]) return base;
+    }
+    return 'en';
+  };
+  const lang = choice === 'auto' ? fromDevice() : choice;
+  const dict = dicts[lang] || {};
+
+  const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : s);
+  /** The text in the app's language, with {placeholders} filled in. */
+  const t = (s, vars) => fill(dict[s] ?? s, vars);
+  /** Singular or plural by n (the same rule in English and Greek); n is {n}. */
+  t.n = (n, one, other, vars = {}) => t(n === 1 ? one : other, { n, ...vars });
+  /** Like t, but placeholders may be elements: returns a list of strings and nodes. */
+  t.parts = (s, vars = {}) => (dict[s] ?? s).split(/(\{\w+\}|[^{]+)/).filter(Boolean)
+    .map((p) => { const k = p.match(/^\{(\w+)\}$/)?.[1]; return k && k in vars ? vars[k] : p; });
+
+  /** 2nd, 3rd (English); 2ος, 3ος (Greek). */
+  const ordinal = (n) => (lang === 'el' ? `${n}ος`
+    : `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`);
+
+  /** The header buttons written in index.html. */
+  function applyStatic() {
+    document.documentElement.lang = lang;
+    const set = (id, label, title = label) => {
+      const el = document.getElementById(id);
+      if (el) { el.setAttribute('aria-label', label); el.title = title; }
+    };
+    set('mark-all-btn', t('Mark all as read'));
+    set('search-btn', t('Search'), t('Search articles and sources'));
+    set('sync-btn', t('Sync now'));
+    set('sites-btn', t('Sites and settings'));
+  }
+
+  /** Pick a language ('auto' for the device's); the app reloads to show it. */
+  function setLanguage(code) {
+    try { if (code === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, code); } catch { /* private mode */ }
+  }
+
+  // Dates and times in the same language as the text when one is picked; the
+  // device's own format otherwise.
+  const locale = choice === 'auto' ? undefined : lang;
+
+  self.OPI18N = { lang, choice, locale, languages: LANGUAGES, dicts, t, ordinal, applyStatic, setLanguage };
+})();

@@ -7,8 +7,11 @@ const $markAllBtn = document.getElementById('mark-all-btn');
 
 // Semantic version: minor for features (or anything that resets what's stored here), patch for fixes.
 // Keep in step with SHELL_CACHE in sw.js and the top entry of changelog.json (npm run check-version).
-const APP_VERSION = '0.55.0';
+const APP_VERSION = '0.60.0';
 const WORDS_PER_MIN = 220;
+const t = OPI18N.t; // the UI's text in the device's language (i18n.js); English when there is none
+const QUALITY_LABEL = { high: 'high quality', medium: 'medium quality', low: 'low quality' };
+const CONNECTION_LABEL = { wifi: 'Wi-Fi', cellular: 'mobile data', offline: 'offline' };
 
 let settings = await OPDB.getSettings();
 let catalog = await OPDB.getMeta('catalog', []);
@@ -33,21 +36,32 @@ const site = (id) => catalog.find((s) => s.id === id);
 const siteName = (id) => site(id)?.name || id;
 const siteShort = (id) => site(id)?.short || siteName(id);
 const siteLang = (id) => site(id)?.lang || null;
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+/** A source's short description, written in its own language (as its articles are). */
+const about = (s) => s?.description || null;
+const regionNames = (() => { try { return new Intl.DisplayNames(OPI18N.locale ? [OPI18N.locale] : undefined, { type: 'region' }); } catch { return null; } })();
+/** The source's country as a flag (🇬🇷), named in a tooltip; null when unknown. */
+function flag(s) {
+  const c = String(s?.country || '').toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return null;
+  const name = regionNames?.of(c) || c;
+  return h('span', { class: 'flag', role: 'img', 'aria-label': name, title: name },
+    String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)));
+}
+const rtf = new Intl.RelativeTimeFormat(OPI18N.locale, { numeric: 'auto' });
 
 function ago(ts) {
   const s = (ts - Date.now()) / 1000;
   const units = [['day', 86400], ['hour', 3600], ['minute', 60]];
   for (const [u, n] of units) if (Math.abs(s) >= n) return rtf.format(Math.round(s / n), u);
-  return 'just now';
+  return t('just now');
 }
 
 function dayLabel(ts) {
   const d = new Date(ts), today = new Date();
   const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 86400e3);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  if (diff === 0) return t('Today');
+  if (diff === 1) return t('Yesterday');
+  return d.toLocaleDateString(OPI18N.locale, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 const mb = (b) => { const m = (b || 0) / 1048576; return `${m > 0 && m < 10 ? m.toFixed(1) : Math.round(m)} MB`; };
@@ -59,7 +73,7 @@ function clock(sec) {
 }
 
 /** "▶ 1:06:17" for video/audio, "4 min" for text. */
-const lengthLabel = (a) => (a.media ? `${a.media.type.startsWith('video') ? '▶' : '♪'} ${clock(a.media.duration)}` : `${readMins(a)} min`);
+const lengthLabel = (a) => (a.media ? `${a.media.type.startsWith('video') ? '▶' : '♪'} ${clock(a.media.duration)}` : t('{n} min', { n: readMins(a) }));
 
 const readMins = (a) => Math.max(1, Math.round((a.wordCount || 0) / WORDS_PER_MIN));
 
@@ -135,19 +149,19 @@ function applyAppearance() {
 /** "Queued · you're next · starts in about 2 min (11:42)": another device is syncing. */
 /** "a few seconds", "about 40 s", "about 3 min", "about 1 h 20 min": rounded so it doesn't jitter. */
 function duration(s) {
-  if (s < 10) return 'a few seconds';
-  if (s < 60) return `about ${Math.round(s / 10) * 10} s`;
-  if (s < 3600) return `about ${Math.max(1, Math.round(s / 60))} min`;
+  if (s < 10) return t('a few seconds');
+  if (s < 60) return t('about {n} s', { n: Math.round(s / 10) * 10 });
+  if (s < 3600) return t('about {n} min', { n: Math.max(1, Math.round(s / 60)) });
   const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 300) * 5;
-  return `about ${h} h${m ? ` ${m} min` : ''}`;
+  return m ? t('about {h} h {m} min', { h, m }) : t('about {h} h', { h });
 }
 
 function queueLabel({ position, wait, eta }) {
-  const place = position <= 1 ? 'you’re next' : `${position}${['th', 'st', 'nd', 'rd'][position % 100 > 10 && position % 100 < 14 ? 0 : position % 10] || 'th'} in line`;
+  const place = position <= 1 ? t('you’re next') : t('{pos} in line', { pos: OPI18N.ordinal(position) });
   const mins = Math.round(wait / 60);
-  const when = wait < 45 ? 'starts in under a minute'
-    : `starts in about ${mins} min (${new Date(Date.now() + wait * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
-  return `Queued · ${place} · ${when}${eta ? ` · yours takes ${duration(eta)}` : ''}`;
+  const when = wait < 45 ? t('starts in under a minute')
+    : t('starts in about {n} min ({at})', { n: mins, at: new Date(Date.now() + wait * 1000).toLocaleTimeString(OPI18N.locale, { hour: '2-digit', minute: '2-digit' }) });
+  return [t('Queued'), place, when, eta ? t('yours takes {time}', { time: duration(eta) }) : null].filter(Boolean).join(' · ');
 }
 
 async function renderStatus() {
@@ -155,26 +169,28 @@ async function renderStatus() {
   $status.classList.toggle('queued', progress?.phase === 'queued');
   $syncBtn.classList.toggle('spinning', !!progress);
   if (!progress) $syncBtn.classList.remove('stopping');
-  const tip = progress ? 'Stop sync' : 'Sync now';
+  const tip = progress ? t('Stop sync') : t('Sync now');
   $syncBtn.setAttribute('aria-label', tip);
   $syncBtn.title = tip;
   if (progress) {
     let pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
     // What is downloading now, most useful part first (the line is cut short on narrow screens).
-    const n = (x) => x.toLocaleString();
+    const n = (x) => x.toLocaleString(OPI18N.locale);
     let label = progress.found
-      ? `New articles: ${n(progress.found)} · checked ${progress.done}/${progress.total} sources`
-      : `Checking ${progress.total} source${progress.total === 1 ? '' : 's'} for new articles…`;
+      ? t('New articles: {found} · checked {done}/{total} sources', { found: n(progress.found), done: progress.done, total: progress.total })
+      : t.n(progress.total, 'Checking {n} source for new articles…', 'Checking {n} sources for new articles…');
     if (progress.phase === 'images') {
-      label = `Downloading images ${n(progress.done)}/${n(progress.total)}${progress.bytes ? ` · ${mb(progress.bytes)}` : ''}${progress.low ? ' · low quality on mobile data' : ''}`;
+      label = [t('Downloading images {done}/{total}', { done: n(progress.done), total: n(progress.total) }),
+        progress.bytes ? mb(progress.bytes) : null, progress.low ? t('low quality on mobile data') : null].filter(Boolean).join(' · ');
     }
     if (progress.phase === 'queued') label = queueLabel(progress);
     if (progress.phase === 'media') {
       pct = progress.size ? Math.min(100, Math.round((progress.bytes / progress.size) * 100)) : 0;
-      const what = progress.kind === 'video' ? 'videos' : 'podcasts';
-      label = `Downloading ${what} ${progress.done + 1}/${progress.total} · ${mb(progress.bytes)}${progress.size ? ' of ' + mb(progress.size) : ''}`;
+      const vars = { i: progress.done + 1, total: progress.total };
+      label = (progress.kind === 'video' ? t('Downloading videos {i}/{total}', vars) : t('Downloading podcasts {i}/{total}', vars))
+        + ' · ' + (progress.size ? t('{got} of {size}', { got: mb(progress.bytes), size: mb(progress.size) }) : mb(progress.bytes));
     }
-    if (progress.phase === 'cleanup') { pct = 100; label = 'Finishing: removing old articles and files…'; }
+    if (progress.phase === 'cleanup') { pct = 100; label = t('Finishing: removing old articles and files…'); }
     // Built once per sync and updated in place (no flicker while it counts).
     if (!$status.querySelector('.progress-label')) {
       $status.replaceChildren(
@@ -183,21 +199,21 @@ async function renderStatus() {
     }
     $status.querySelector('.progress-label').textContent = label;
     // Time left, from what remains to download and this device's speed.
-    $status.querySelector('.progress-eta').textContent = progress.eta != null && progress.phase !== 'queued' ? `${duration(progress.eta)} left` : '';
+    $status.querySelector('.progress-eta').textContent = progress.eta != null && progress.phase !== 'queued' ? t('{time} left', { time: duration(progress.eta) }) : '';
     $status.querySelector('.bar-progress').classList.toggle('waiting', progress.phase === 'queued');
-    $status.querySelector('.progress-label').title = progress.phase === 'queued' ? 'Another device is syncing; this one starts when it is done' : '';
+    $status.querySelector('.progress-label').title = progress.phase === 'queued' ? t('Another device is syncing; this one starts when it is done') : '';
     $status.querySelector('.bar-progress i').style.width = (progress.phase === 'queued' ? 0 : progress.phase === 'articles' ? Math.max(5, pct) : pct) + '%';
     return;
   }
   $status.replaceChildren();
   const last = await OPDB.getMeta('lastSync', null);
   const parts = [];
-  if (!navigator.onLine) parts.push('Offline — reading saved articles');
+  if (!navigator.onLine) parts.push(t('Offline — reading saved articles'));
   const picks = [...OPSync.pickState.values()];
   const getting = picks.filter((p) => p.state === 'downloading' || p.state === 'preparing').length;
-  if (getting) parts.push(`Getting ${getting} episode${getting === 1 ? '' : 's'}…`);
-  if (last) parts.push(`Synced ${ago(last.at)}`);
-  else if (navigator.onLine && settings.sites.length) parts.push('Not synced yet');
+  if (getting) parts.push(t.n(getting, 'Getting {n} episode…', 'Getting {n} episodes…'));
+  if (last) parts.push(t('Synced {when}', { when: ago(last.at) }));
+  else if (navigator.onLine && settings.sites.length) parts.push(t('Not synced yet'));
   $status.textContent = parts.join(' · ');
 }
 
@@ -205,7 +221,7 @@ async function renderStatus() {
 
 async function sync({ manual = false } = {}) {
   if (OPSync.running) return;
-  if (!navigator.onLine) { if (manual) toast('You are offline. Saved articles are still readable.'); return; }
+  if (!navigator.onLine) { if (manual) toast(t('You are offline. Saved articles are still readable.')); return; }
   if (!settings.sites.length) { if (manual) location.hash = '#/sites'; return; }
   try {
     progress = { phase: 'articles', done: 0, total: settings.sites.length };
@@ -220,18 +236,18 @@ async function sync({ manual = false } = {}) {
     catalog = await OPDB.getMeta('catalog', catalog);
     settings = await OPDB.getSettings(); // sync may have turned off sites the server dropped
     if (r.stopped) {
-      toast(r.added ? `Sync stopped · ${r.added} new article${r.added === 1 ? '' : 's'} kept` : 'Sync stopped');
+      toast(r.added ? t.n(r.added, 'Sync stopped · {n} new article kept', 'Sync stopped · {n} new articles kept') : t('Sync stopped'));
       return;
     }
     const bits = [];
-    if (r.added) bits.push(`${r.added} new article${r.added === 1 ? '' : 's'}`);
-    if (r.media) bits.push(`${r.media} episode${r.media === 1 ? '' : 's'}`); // videos and podcasts
-    if (manual || bits.length) toast(bits.length ? `${bits.join(' and ')} saved for offline` : 'Already up to date');
-    if (r.mediaSkipped) setTimeout(() => toast(`${r.mediaSkipped} video${r.mediaSkipped === 1 ? '' : 's'} will download on Wi-Fi`), 3200);
+    if (r.added) bits.push(t.n(r.added, '{n} new article', '{n} new articles'));
+    if (r.media) bits.push(t.n(r.media, '{n} episode', '{n} episodes')); // videos and podcasts
+    if (manual || bits.length) toast(bits.length ? t('{what} saved for offline', { what: bits.join(t(' and ')) }) : t('Already up to date'));
+    if (r.mediaSkipped) setTimeout(() => toast(t.n(r.mediaSkipped, '{n} video will download on Wi-Fi', '{n} videos will download on Wi-Fi')), 3200);
     if (r.errors.length) console.warn('sync errors', r.errors);
-    if (r.mediaErrors?.length) setTimeout(() => toast('Video download failed: ' + r.mediaErrors[0], 6000), 3200);
+    if (r.mediaErrors?.length) setTimeout(() => toast(t('Video download failed: {error}', { error: r.mediaErrors[0] }), 6000), 3200);
   } catch (e) {
-    toast('Sync failed: ' + e.message);
+    toast(t('Sync failed: {error}', { error: e.message }));
   } finally {
     progress = null;
     renderStatus();
@@ -274,7 +290,7 @@ $syncBtn.addEventListener('click', () => {
     const go = pulling && dy >= FAR;
     reset();
     if (!go) return;
-    if (OPSync.running) toast('Still syncing');
+    if (OPSync.running) toast(t('Still syncing'));
     else sync({ manual: true });
   });
   addEventListener('touchcancel', reset);
@@ -290,6 +306,7 @@ function route() {
   const hash = location.hash.slice(1) || '/';
   let m;
   if ((m = hash.match(/^\/a\/([\w-]+)$/))) return { name: 'article', id: m[1] };
+  if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
   if (hash === '/sites') return { name: 'sites' };
   if (hash === '/stats') return { name: 'stats' };
   if (hash === '/search') return { name: 'search' };
@@ -311,13 +328,14 @@ async function render() {
   const gear = document.getElementById('sites-btn');
   gear.classList.toggle('on', inSettings);
   gear.setAttribute('href', inSettings ? '#/' : '#/sites');
-  gear.setAttribute('aria-label', inSettings ? 'Close settings' : 'Sites and settings');
-  gear.title = inSettings ? 'Close settings' : 'Sites and settings';
+  gear.setAttribute('aria-label', inSettings ? t('Close settings') : t('Sites and settings'));
+  gear.title = inSettings ? t('Close settings') : t('Sites and settings');
   // The magnifier is lit on the search page; tapping it there goes back to the list.
   const searchBtn = document.getElementById('search-btn');
   searchBtn.classList.toggle('on', r.name === 'search');
   searchBtn.setAttribute('href', r.name === 'search' ? '#/' : '#/search');
-  searchBtn.setAttribute('aria-label', r.name === 'search' ? 'Close search' : 'Search');
+  searchBtn.setAttribute('aria-label', r.name === 'search' ? t('Close search') : t('Search'));
+  searchBtn.title = r.name === 'search' ? t('Close search') : t('Search articles and sources');
   clearInterval(statsTimer);
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id, opened);
@@ -325,6 +343,7 @@ async function render() {
   else if (r.name === 'stats') await renderStats();
   else if (r.name === 'show') await renderShow(r.id);
   else if (r.name === 'search') await renderSearch();
+  else if (r.name === 'episode') await renderEpisode(r.id);
   else if (r.name === 'whatsnew') await renderWhatsNew();
   else await renderHome(lastRoute === 'article');
   lastRoute = r.name;
@@ -338,7 +357,7 @@ const getFilter = () => ({ all: 'unread', saved: 'starred', read: 'unread' })[se
 /** "Include read": type and site chips show read items too (Unread and Starred never change). */
 const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 
-const KINDS = [['news', 'News'], ['podcast', 'Podcasts'], ['video', 'Video']];
+const KINDS = [['news', t('News')], ['podcast', t('Podcasts')], ['video', t('Video')]];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
 const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
 const articleKind = (a) => a.media ? (a.media.type.startsWith('video') ? 'video' : 'podcast') : siteKind(a.siteId);
@@ -370,9 +389,9 @@ async function renderHome(restoreScroll) {
   if (!settings.sites.length && !all.length) {
     $markAllBtn.disabled = true;
     $view.replaceChildren(h('div', { class: 'empty' },
-      h('h2', {}, 'Your newsstand is empty'),
-      h('p', {}, 'Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection.'),
-      h('a', { class: 'btn', href: '#/sites' }, 'Choose sites')));
+      h('h2', {}, t('Your newsstand is empty')),
+      h('p', {}, t('Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection.')),
+      h('a', { class: 'btn', href: '#/sites' }, t('Choose sites'))));
     return;
   }
 
@@ -394,18 +413,18 @@ async function renderHome(restoreScroll) {
   const unreadOf = (pred) => () => all.filter((a) => (withRead || !a.read) && pred(a)).length;
 
   // ★ Starred only shows while something is starred (or it is the current filter).
-  const starredChip = chip('starred', [h('span', { class: 'star-glyph' }, '★'), ' Starred'], () => all.filter((a) => a.starred).length);
+  const starredChip = chip('starred', [h('span', { class: 'star-glyph' }, '★'), ' ' + t('Starred')], () => all.filter((a) => a.starred).length);
   counters.push(() => { starredChip.hidden = filter !== 'starred' && !all.some((a) => a.starred); });
 
-  const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Filter' },
-    chip('unread', 'Unread', () => all.filter((a) => !a.read).length),
+  const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': t('Filter') },
+    chip('unread', t('Unread'), () => all.filter((a) => !a.read).length),
     starredChip,
     kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null,
     sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), unreadOf((a) => a.siteId === id))));
 
   const setWithRead = (on) => { sessionStorage.setItem('withRead', on ? '1' : '0'); scrollTo(0, 0); render(); };
   const includeRead = !switchable ? null : h('label', { class: 'include-read' },
-    'Include read',
+    t('Include read'),
     h('input', { type: 'checkbox', class: 'switch', checked: withRead, onchange: (e) => setWithRead(e.target.checked) }));
 
   const shown = applyFilter(all, filter, withRead);
@@ -454,7 +473,7 @@ async function renderHome(restoreScroll) {
     const leaving = list.filter((a) => !fits(a));
     if (list.length > 1) redraw();
     else { for (const a of list) (fits(a) ? paint : removeRow)(a); refresh(); }
-    if (message) toast(message, leaving.length ? 6000 : 2500, leaving.length ? { label: 'Undo', run: undo } : undefined);
+    if (message) toast(message, leaving.length ? 6000 : 2500, leaving.length ? { label: t('Undo'), run: undo } : undefined);
   };
   const setRead = async (list, read, message) => {
     for (const a of list) a.read = read;
@@ -465,16 +484,16 @@ async function renderHome(restoreScroll) {
     a.starred = starred;
     await OPDB.updateArticle(a.id, { starred });
     apply([a], async () => { await OPDB.updateArticle(a.id, { starred: !starred }); redraw(); },
-      starred ? '★ Starred — kept until you unstar it' : 'Unstarred');
+      starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
   };
-  const toggleRead = (a) => setRead([a], !a.read, a.read ? 'Marked as unread' : 'Marked as read');
+  const toggleRead = (a) => setRead([a], !a.read, a.read ? t('Marked as unread') : t('Marked as read'));
 
   // ✓✓ (top bar) marks everything in the current filter read, with Undo.
   const markAll = $markAllBtn;
   markAll.onclick = async () => {
     const changed = shown.filter((a) => !a.read);
     if (!changed.length) return;
-    await setRead(changed, true, `Marked ${changed.length} as read`);
+    await setRead(changed, true, t('Marked {n} as read', { n: changed.length }));
   };
 
   const list = h('ul', { class: 'list' });
@@ -482,7 +501,7 @@ async function renderHome(restoreScroll) {
   for (const a of shown) {
     const d = dayLabel(a.publishedAt);
     if (d !== day) { day = d; list.append(h('li', { class: 'day' }, d)); }
-    const star = h('span', { class: 'star', 'aria-label': 'Starred' }, '★');
+    const star = h('span', { class: 'star', 'aria-label': t('Starred') }, '★');
     // Swipe right to star, left to mark read (again to undo). Keys s and r do the same.
     const link = h('a', {
       href: `#/a/${a.id}`, draggable: 'false',
@@ -509,10 +528,10 @@ async function renderHome(restoreScroll) {
 
   const caughtUp = all.length && filter !== 'starred' && !withRead;
   const body = shown.length ? list : h('div', { class: 'empty' },
-    h('h2', {}, caughtUp ? 'All caught up' : all.length ? 'Nothing here' : 'No articles yet'),
-    h('p', {}, caughtUp ? 'Nothing unread here.' : all.length ? 'Try another filter.' : navigator.onLine ? 'Tap sync to download articles from your sites.' : 'Connect to the internet once to download articles.'),
-    caughtUp && switchable && applyFilter(all, filter, true).length ? h('button', { class: 'btn secondary', type: 'button', onclick: () => setWithRead(true) }, 'Show what I have read') : null,
-    !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now') : null);
+    h('h2', {}, caughtUp ? t('All caught up') : all.length ? t('Nothing here') : t('No articles yet')),
+    h('p', {}, caughtUp ? t('Nothing unread here.') : all.length ? t('Try another filter.') : navigator.onLine ? t('Tap sync to download articles from your sites.') : t('Connect to the internet once to download articles.')),
+    caughtUp && switchable && applyFilter(all, filter, true).length ? h('button', { class: 'btn secondary', type: 'button', onclick: () => setWithRead(true) }, t('Show what I have read')) : null,
+    !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')) : null);
 
   refresh();
   $view.replaceChildren(chips, ...(includeRead ? [includeRead] : []), body);
@@ -524,18 +543,18 @@ async function renderHome(restoreScroll) {
 
 async function renderArticle(id, opened = false) {
   const a = await OPDB.getArticle(id);
-  if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Article not found'), h('a', { class: 'btn', href: '#/' }, 'Back'))); return; }
+  if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
   if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
 
   const starBtn = h('button', {
     class: 'icon-btn star-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
-    'aria-label': 'Star (keep this article)', title: 'Star · starred items are never removed automatically',
+    'aria-label': t('Star (keep this article)'), title: t('Star · starred items are never removed automatically'),
     onclick: async () => {
       a.starred = !a.starred;
       await OPDB.updateArticle(id, { starred: a.starred });
       starBtn.classList.toggle('on', a.starred);
       starBtn.setAttribute('aria-pressed', String(a.starred));
-      toast(a.starred ? '★ Starred — kept until you unstar it' : 'Unstarred');
+      toast(a.starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
     },
   }, svg(STAR));
 
@@ -545,8 +564,8 @@ async function renderArticle(id, opened = false) {
   const doneAndNext = async () => {
     a.read = true;
     await OPDB.updateArticle(id, { read: true });
-    if (next) { location.replace(`#/a/${next.id}`); toast('Marked as read'); }
-    else { location.replace('#/'); toast('Marked as read · all caught up'); }
+    if (next) { location.replace(`#/a/${next.id}`); toast(t('Marked as read')); }
+    else { location.replace('#/'); toast(t('Marked as read · all caught up')); }
   };
   const readBtn = h('button', {
     class: 'icon-btn on-tick', type: 'button',
@@ -554,29 +573,18 @@ async function renderArticle(id, opened = false) {
       if (!a.read) return doneAndNext();
       a.read = false;
       paintRead();
-      toast('Marked as unread');
+      toast(t('Marked as unread'));
       await OPDB.updateArticle(id, { read: false });
     },
   }, svg(TICK));
   const paintRead = () => {
     readBtn.setAttribute('aria-pressed', String(!!a.read));
-    readBtn.setAttribute('aria-label', a.read ? 'Mark as unread' : 'Mark as read and open the next unread');
-    readBtn.title = a.read ? 'Read · tap to mark unread' : 'Mark as read · next unread';
+    readBtn.setAttribute('aria-label', a.read ? t('Mark as unread') : t('Mark as read and open the next unread'));
+    readBtn.title = a.read ? t('Read · tap to mark unread') : t('Mark as read · next unread');
   };
   paintRead();
 
-  // Share: a link to the article alone (server page /s/<id>), for anyone.
-  const shareBtn = h('button', {
-    class: 'icon-btn', type: 'button', 'aria-label': 'Share', title: 'Share a link to this article',
-    onclick: async () => {
-      const link = new URL(`s/${a.slug || a.id}`, document.baseURI).href; // older copies have no slug: the id link redirects to it
-      if (navigator.share) {
-        try { await navigator.share({ title: a.title, url: link }); } catch (e) { if (e.name !== 'AbortError') toast('Could not share: ' + e.message); }
-        return;
-      }
-      try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { prompt('Copy this link', link); }
-    },
-  }, svg(SHARE));
+  const shareBtn = shareButton(a);
 
   const font = (d) => async () => {
     settings = await OPDB.saveSettings({ fontScale: Math.min(1.6, Math.max(0.8, +(settings.fontScale + d).toFixed(2))) });
@@ -591,27 +599,104 @@ async function renderArticle(id, opened = false) {
 
   $view.replaceChildren(h('article', { class: 'reader' },
     h('div', { class: 'reader-tools' },
-      h('a', { class: 'icon-btn', href: '#/', 'aria-label': 'Back to list', title: 'Back' }, svg('M15 5l-7 7 7 7')),
+      h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
       h('div', { class: 'group' },
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Smaller text', onclick: font(-0.1) }, 'A−'),
-        h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Larger text', onclick: font(0.1) }, 'A+'),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Smaller text'), onclick: font(-0.1) }, 'A−'),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Larger text'), onclick: font(0.1) }, 'A+'),
         shareBtn,
         readBtn,
         starBtn)),
     h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),
     h('h1', { lang: a.lang || null }, a.title),
-    h('div', { class: 'byline' }, [a.byline, new Date(a.publishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }), a.media ? lengthLabel(a) : `${readMins(a)} min read`].filter(Boolean).join(' · ')),
+    h('div', { class: 'byline' }, [a.byline, new Date(a.publishedAt).toLocaleString(OPI18N.locale, { dateStyle: 'medium', timeStyle: 'short' }), a.media ? lengthLabel(a) : t('{n} min read', { n: readMins(a) })].filter(Boolean).join(' · ')),
     showLead ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
     player,
     a.media ? offlineStatus(a) : null,
-    siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, `All episodes of ${siteName(a.siteId)} ›`)) : null,
+    siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
     content,
     h('div', { class: 'reader-foot' },
-      h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open original ↗'),
-      a.read ? (next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, 'Next unread →') : h('a', { class: 'btn secondary', href: '#/' }, 'Back to list'))
-        : h('button', { class: 'btn', type: 'button', onclick: doneAndNext }, next ? 'Mark read · next →' : 'Mark read · back to list'))));
+      h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗')),
+      a.read ? (next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, t('Next unread →')) : h('a', { class: 'btn secondary', href: '#/' }, t('Back to list')))
+        : h('button', { class: 'btn', type: 'button', onclick: doneAndNext }, next ? t('Mark read · next →') : t('Mark read · back to list')))));
   hideBroken($view);
   scrollTo(0, 0);
+}
+
+/** Open the share sheet (or copy) for a link; needs a fresh tap. */
+async function shareLink(title, link) {
+  if (navigator.share) {
+    try { await navigator.share({ title, url: link }); } catch (e) { if (e.name !== 'AbortError') toast(t('Could not share: {error}', { error: e.message })); }
+    return;
+  }
+  try { await navigator.clipboard.writeText(link); toast(t('Link copied')); } catch { prompt(t('Copy this link'), link); }
+}
+
+/**
+ * Share: a link to the item alone (server page /s/<slug or id>), for anyone.
+ * An episode the server hasn't downloaded is fetched there first, so the link
+ * plays from this server; `onReady` hears when it has it.
+ */
+function shareButton(a, onReady) {
+  return h('button', {
+    class: 'icon-btn', type: 'button', 'aria-label': t('Share'), title: t('Share a link to this'),
+    onclick: () => (a.preview ? prepareShare(a, onReady)
+      : shareLink(a.title, new URL(`s/${a.slug || a.id}`, document.baseURI).href)), // older copies have no slug: the id link redirects to it
+  }, svg(SHARE));
+}
+
+/** "Preparing to share…": the server downloads the episode, with a progress bar, then Share. */
+function prepareShare(a, onReady) {
+  if (!navigator.onLine) { toast(t('Connect to the internet to share')); return; }
+  document.querySelector('.sheet-backdrop')?.remove();
+  let stopped = false, timer = null;
+  const close = () => { stopped = true; clearTimeout(timer); box.remove(); };
+  const fill = h('span');
+  const bar = h('div', { class: 'share-bar indeterminate' }, fill);
+  const label = h('p', { class: 'hint' }, t('Asking the server for it…'));
+  const title = h('h2', {}, t('Preparing to share…'));
+  const actions = h('div', { class: 'sheet-actions' }, h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Cancel')));
+  const box = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === box) close(); } },
+    h('div', { class: 'sheet share-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Preparing to share') },
+      title, h('p', {}, a.title), bar, label, actions));
+  document.body.append(box);
+  const set = (pct, text) => {
+    bar.classList.toggle('indeterminate', pct == null);
+    fill.style.width = pct == null ? '' : `${Math.round(pct)}%`;
+    label.textContent = text;
+  };
+  const poll = async () => {
+    if (stopped) return;
+    let st;
+    try {
+      const r = await fetch('api/episodes/prepare', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: [a.id] }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      st = (await r.json()).states[a.id];
+    } catch (e) { set(null, navigator.onLine ? t('Trying again… ({error})', { error: e.message }) : t('Waiting for a connection…')); timer = setTimeout(poll, 4000); return; }
+    if (stopped) return;
+    if (st?.state === 'ready' && st.article) {
+      const link = new URL(`s/${st.article.slug || st.article.id}`, document.baseURI).href;
+      title.textContent = t('Ready to share');
+      set(100, t('It plays from your server now.'));
+      actions.replaceChildren(
+        h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Close')),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { await shareLink(a.title, link); close(); } }, t('Share')));
+      actions.lastChild.focus();
+      onReady?.(st.article);
+      return;
+    }
+    if (st?.state === 'failed' || st?.state === 'unknown' || !st) {
+      title.textContent = t('Can’t share this episode');
+      set(0, st?.error ? t('The server couldn’t get it: {error}', { error: st.error }) : t('The server doesn’t list it any more.'));
+      return;
+    }
+    // preparing: in line, downloading (bytes) or making the smaller versions
+    if (st.position > 1) set(null, t.n(st.position - 1, 'Waiting: {n} episode ahead', 'Waiting: {n} episodes ahead'));
+    else if (st.phase === 'downloading') set(st.total ? 5 + 80 * st.bytes / st.total : null, t('Downloading to the server… {got}', { got: st.total ? t('{got} of {size}', { got: mb(st.bytes), size: mb(st.total) }) : mb(st.bytes) }));
+    else if (st.phase === 'converting') set(85 + 15 * st.step / st.steps, t('Almost ready: making the smaller versions…'));
+    else set(null, t('Starting…'));
+    timer = setTimeout(poll, 2000);
+  };
+  poll();
 }
 
 /** "Saved for offline" line under the player, or a Download button. */
@@ -620,29 +705,29 @@ function offlineStatus(a) {
   const show = async () => {
     const size = mb(OPSync.mediaSize(a, settings));
     if (!OPSync.hasCache) {
-      box.replaceChildren('Videos and podcasts can only be saved for offline when the app is opened over HTTPS.');
+      box.replaceChildren(t('Videos and podcasts can only be saved for offline when the app is opened over HTTPS.'));
       return;
     }
     const saved = await OPSync.cachedMediaBytes(a);
     if (saved) {
       box.className = 'offline-status ok';
-      box.replaceChildren(`✓ Saved on this device (${mb(saved)}) — plays without internet`);
+      box.replaceChildren(t('✓ Saved on this device ({size}) — plays without internet', { size: mb(saved) }));
       return;
     }
     box.className = 'offline-status';
-    const btn = h('button', { class: 'btn', type: 'button' }, `Download for offline (${size})`);
+    const btn = h('button', { class: 'btn', type: 'button' }, t('Download for offline ({size})', { size }));
     btn.addEventListener('click', async () => {
-      if (!navigator.onLine) { toast('Connect to the internet to download'); return; }
+      if (!navigator.onLine) { toast(t('Connect to the internet to download')); return; }
       btn.disabled = true;
       try {
-        await OPSync.downloadMedia(a, (bytes, total) => { btn.textContent = `Downloading… ${mb(bytes)} of ${total ? mb(total) : size}`; });
-        toast('Saved — it now plays offline');
+        await OPSync.downloadMedia(a, (bytes, total) => { btn.textContent = t('Downloading… {got}', { got: t('{got} of {size}', { got: mb(bytes), size: total ? mb(total) : size }) }); });
+        toast(t('Saved — it now plays offline'));
       } catch (e) {
-        toast('Download failed: ' + e.message, 6000);
+        toast(t('Download failed: {error}', { error: e.message }), 6000);
       }
       show();
     });
-    box.replaceChildren(h('span', {}, 'Not saved on this device yet — needs internet to play. '), btn);
+    box.replaceChildren(h('span', {}, t('Not saved on this device yet — needs internet to play.') + ' '), btn);
   };
   show();
   return box;
@@ -691,7 +776,7 @@ const fold = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLo
  */
 async function renderSearch() {
   const input = h('input', {
-    type: 'search', class: 'search-input', placeholder: 'Search titles and sources', 'aria-label': 'Search',
+    type: 'search', class: 'search-input', placeholder: t('Search titles and sources'), 'aria-label': t('Search'),
     autocomplete: 'off', enterkeyhint: 'search', value: sessionStorage.getItem('search') || '',
   });
   const results = h('div', { class: 'search-results' });
@@ -702,7 +787,7 @@ async function renderSearch() {
     const text = input.value.trim();
     sessionStorage.setItem('search', input.value);
     const mine = ++seq;
-    if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < 2) { results.replaceChildren(h('p', { class: 'hint' }, 'Type at least two letters. Greek works with or without accents, and in Latin letters too.')); return; }
+    if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < 2) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least two letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.'))); return; }
     let found, offline = !navigator.onLine;
     if (!offline) {
       try {
@@ -730,62 +815,148 @@ async function renderSearch() {
     if (!added(id)) settings = await OPDB.saveSettings({ sites: [...settings.sites, id] });
   };
 
-  function showResults({ sites, articles }, offline) {
+  function showResults({ sites, articles, episodes = [] }, offline) {
+    // Podcast episodes not downloaded yet go in with the rest, newest first.
+    articles = [...articles, ...episodes].sort((x, y) => (y.publishedAt || 0) - (x.publishedAt || 0));
     const known = sites.filter((id) => site(id));
     const sources = known.length ? [
-      h('h2', { class: 'section-title' }, 'Sources'),
+      h('h2', { class: 'section-title' }, t('Sources')),
       h('div', { class: 'panel' }, known.map((id) => {
         const s = site(id);
-        const btn = h('button', { class: 'btn' + (added(id) ? ' secondary' : ''), type: 'button', disabled: added(id) }, added(id) ? '✓ Added' : 'Add');
+        const btn = h('button', { class: 'btn' + (added(id) ? ' secondary' : ''), type: 'button', disabled: added(id) }, added(id) ? t('✓ Added') : t('Add'));
         btn.addEventListener('click', async () => {
           await addSite(id);
-          btn.textContent = '✓ Added'; btn.disabled = true; btn.classList.add('secondary');
-          toast(`Added ${s.name} · sync to download its articles`);
+          btn.textContent = t('✓ Added'); btn.disabled = true; btn.classList.add('secondary');
+          toast(t('Added {name} · sync to download its articles', { name: s.name }));
         });
         return h('div', { class: 'row' },
-          h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), s.description ? h('small', {}, s.description) : null), btn);
+          h('span', { class: 'label' }, flag(s), h('span', { lang: s.lang }, s.name), about(s) ? h('small', { lang: s.lang }, about(s)) : null), btn);
       })),
     ] : [];
     const list = h('ul', { class: 'list' }, articles.map((a) => {
       const link = h('a', { href: `#/a/${a.id}` },
         h('div', {},
-          h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)),
-            added(a.siteId) ? null : h('span', { class: 'not-added' }, 'not added')),
+          h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), a.publishedAt ? h('span', {}, ago(a.publishedAt)) : null,
+            a.media ? h('span', {}, `· ${a.media.type.startsWith('video') ? '▶' : '♪'}${a.media.duration ? ' ' + clock(a.media.duration) : ''}`) : null,
+            a.episode ? h('span', { class: 'not-added' }, t('not downloaded')) : null,
+            added(a.siteId) ? null : h('span', { class: 'not-added' }, t('not added'))),
           h('h2', { lang: a.lang || siteLang(a.siteId) }, a.title)),
         a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null);
       link.addEventListener('click', (e) => { e.preventDefault(); openResult(a); });
       return h('li', { class: 'item' + (a.image ? '' : ' noimg') }, link);
     }));
     results.replaceChildren(
-      offline ? h('p', { class: 'hint' }, 'Offline: searching only the articles on this device.') : '',
+      offline ? h('p', { class: 'hint' }, t('Offline: searching only the articles on this device.')) : '',
       ...sources,
-      articles.length ? h('h2', { class: 'section-title' }, 'Articles') : '',
-      articles.length ? list : (known.length ? '' : h('div', { class: 'empty' }, h('h2', {}, 'Nothing found'), h('p', {}, 'Search looks at article titles and source names.'))));
+      articles.length ? h('h2', { class: 'section-title' }, articles.some((a) => a.media) ? t('Articles and episodes') : t('Articles')) : '',
+      articles.length ? list : (known.length ? '' : h('div', { class: 'empty' }, h('h2', {}, t('Nothing found')), h('p', {}, t('Search looks at article titles and source names.')))));
     hideBroken(results);
   }
 
   /** Open a result: this device's copy, or the server's (asking to add its source first). */
   async function openResult(a) {
     if (await OPDB.getArticle(a.id)) { location.hash = `#/a/${a.id}`; return; }
+    // Podcasts and videos open on their own page, with a button to keep them offline.
+    if (a.episode || a.media) { location.hash = `#/e/${a.id}`; return; }
     if (!added(a.siteId)) {
-      const ok = await ask(h('div', {}, h('strong', { lang: siteLang(a.siteId) }, siteName(a.siteId)),
-        ' isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?'), 'Add and open');
+      const ok = await ask(h('div', {}, t.parts('{source} isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?',
+        { source: h('strong', { lang: siteLang(a.siteId) }, siteName(a.siteId)) })), t('Add and open'));
       if (!ok) return;
       await addSite(a.siteId);
-      toast(`Added ${siteName(a.siteId)} · sync to download its other articles`);
+      toast(t('Added {name} · sync to download its other articles', { name: siteName(a.siteId) }));
     }
     try {
       const r = await fetch('api/article?id=' + encodeURIComponent(a.id));
-      if (!r.ok) throw new Error(r.status === 404 ? 'it is no longer on the server' : 'HTTP ' + r.status);
+      if (!r.ok) throw new Error(r.status === 404 ? t('it is no longer on the server') : 'HTTP ' + r.status);
       await OPDB.addArticles([(await r.json()).article]);
       location.hash = `#/a/${a.id}`;
     } catch (e) {
-      toast('Could not open it: ' + (navigator.onLine ? e.message : 'you are offline'));
+      toast(t('Could not open it: {error}', { error: navigator.onLine ? e.message : t('you are offline') }));
     }
   }
 
-  if (input.value.trim()) run(); else results.replaceChildren(h('p', { class: 'hint' }, 'Search article titles on the server, and the sources you can add.'));
+  if (input.value.trim()) run(); else results.replaceChildren(h('p', { class: 'hint' }, t('Search article titles on the server, and the sources you can add.')));
   input.focus();
+}
+
+/**
+ * A podcast episode or video this device doesn't have, from search: its notes,
+ * a player when the server has the file, and Download for offline. Downloading
+ * goes the way of a show page's Download (the server fetches it first if
+ * needed) and keeps it on the device; then this becomes the usual reader.
+ */
+let episodeListener = null;
+async function renderEpisode(id) {
+  if (episodeListener) { removeEventListener('op-picks', episodeListener); episodeListener = null; }
+  const toReader = async () => {
+    const mine = await OPDB.getArticle(id);
+    if (mine && !OPSync.pickState.has(id)) { location.replace(`#/a/${id}`); return true; }
+    return false;
+  };
+  if (await toReader()) return;
+  $view.replaceChildren(h('div', { class: 'empty' }, h('p', {}, t('Loading…'))));
+  let a;
+  try {
+    const r = await fetch('api/episode?id=' + encodeURIComponent(id));
+    if (!r.ok) throw new Error(r.status === 404 ? t('It is no longer on the server.') : 'HTTP ' + r.status);
+    a = (await r.json()).article;
+  } catch (e) {
+    $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Can’t open this episode')),
+      h('p', {}, navigator.onLine ? e.message : t('Connect to the internet to open it.')), h('a', { class: 'btn', href: '#/search' }, t('Back to search'))));
+    return;
+  }
+  const isVideo = a.media?.type?.startsWith('video');
+  const size = a.preview ? a.media.bytes : OPSync.mediaSize(a, settings);
+  const box = h('div', { class: 'offline-status' });
+  const paint = () => {
+    const st = OPSync.pickState.get(id);
+    if (!st) {
+      const btn = h('button', { class: 'btn', type: 'button' }, size ? t('Download for offline ({size})', { size: mb(size) }) : t('Download for offline'));
+      btn.addEventListener('click', () => {
+        if (!navigator.onLine) { toast(t('Connect to the internet to download')); return; }
+        OPSync.pick([id]);
+      });
+      box.className = 'offline-status';
+      box.replaceChildren(h('span', {}, (a.preview ? t('Not downloaded yet.') : t('Not saved on this device yet.')) + ' '), btn);
+    } else if (st.state === 'failed') {
+      const btn = h('button', { class: 'btn', type: 'button', onclick: () => OPSync.pick([id]) }, t('Try again'));
+      box.replaceChildren(h('span', {}, t('Download failed: {error}', { error: st.error }) + '. '), btn);
+    } else {
+      const what = st.state === 'preparing'
+        ? (st.position > 1 ? t('The server is getting it ({n} ahead)…', { n: st.position - 1 }) : t('The server is getting it…'))
+        : t('Downloading… {got}', { got: st.size ? t('{got} of {size}', { got: mb(st.bytes || 0), size: mb(st.size) }) : mb(st.bytes || 0) });
+      box.replaceChildren(h('span', {}, what, ' '), h('button', { class: 'btn secondary', type: 'button', onclick: () => OPSync.unpick([id]) }, t('Cancel')));
+    }
+  };
+  episodeListener = async () => {
+    if (route().name !== 'episode' || route().id !== id) { removeEventListener('op-picks', episodeListener); episodeListener = null; return; }
+    if (!(await toReader())) paint();
+  };
+  addEventListener('op-picks', episodeListener);
+  paint();
+
+  const content = h('div', { class: 'content', lang: a.lang || null });
+  content.innerHTML = a.content || ''; // sanitised on the server; CSP blocks any script
+  // Plays online: from this server when it has the file, else from the podcast's own host.
+  const src = a.media?.url || a.media?.streamUrl;
+  const player = src ? h(isVideo ? 'video' : 'audio', { class: 'player', controls: true, preload: 'metadata', playsinline: true, src, poster: isVideo ? a.image : null }) : null;
+  $view.replaceChildren(h('article', { class: 'reader' },
+    h('div', { class: 'reader-tools' },
+      h('a', { class: 'icon-btn', href: '#/search', 'aria-label': t('Back to search'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
+      h('div', { class: 'group' }, shareButton(a, () => { if (route().name === 'episode' && route().id === id) renderEpisode(id); }))),
+    h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),
+    h('h1', { lang: a.lang || null }, a.title),
+    h('div', { class: 'byline' }, [a.publishedAt ? new Date(a.publishedAt).toLocaleDateString(OPI18N.locale, { dateStyle: 'medium' }) : null,
+      a.media?.duration ? `${isVideo ? '▶' : '♪'} ${clock(a.media.duration)}` : null].filter(Boolean).join(' · ')),
+    a.image && !isVideo ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
+    player,
+    player ? null : h('p', { class: 'hint' }, t('This one plays once it is downloaded.')),
+    box,
+    siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
+    content,
+    h('div', { class: 'reader-foot' }, h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗')))));
+  hideBroken($view);
+  scrollTo(0, 0);
 }
 
 /** A small dialog: resolves true for `yes`, false for Cancel. */
@@ -796,7 +967,7 @@ function ask(message, yes) {
       h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
         message,
         h('div', { class: 'sheet-actions' },
-          h('button', { class: 'btn secondary', type: 'button', onclick: () => close(false) }, 'Cancel'),
+          h('button', { class: 'btn secondary', type: 'button', onclick: () => close(false) }, t('Cancel')),
           h('button', { class: 'btn', type: 'button', onclick: () => close(true) }, yes))));
     document.body.append(box);
     box.querySelector('.sheet-actions .btn:last-child').focus();
@@ -810,17 +981,17 @@ let showListener = null;
 /** Every episode a podcast has: pick which to download, or all. */
 async function renderShow(siteId) {
   const s = site(siteId);
-  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Podcast not found'), h('a', { class: 'btn', href: '#/sites' }, 'Back'))); return; }
-  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': 'Back', title: 'Back', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
-  const box = h('div', {}, h('p', { class: 'hint' }, 'Loading episodes…'));
+  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Podcast not found')), h('a', { class: 'btn', href: '#/sites' }, t('Back')))); return; }
+  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
+  const box = h('div', {}, h('p', { class: 'hint' }, t('Loading episodes…')));
   $view.replaceChildren(
-    h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title', lang: s.lang }, s.name)),
-    s.description ? h('p', { class: 'hint' }, s.description) : null,
+    h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title', lang: s.lang }, flag(s), s.name)),
+    about(s) ? h('p', { class: 'hint', lang: s.lang }, about(s)) : null,
     box);
 
   let list;
   try { list = await OPSync.episodes(siteId); } catch {
-    box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? 'Could not load the episodes from the server.' : 'The full list of episodes needs a connection.'));
+    box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? t('Could not load the episodes from the server.') : t('The full list of episodes needs a connection.')));
     return;
   }
   if (route().name !== 'show') return;
@@ -845,19 +1016,19 @@ async function renderShow(siteId) {
     const cell = cells.get(e.id);
     const st = OPSync.pickState.get(e.id);
     if (onDevice.has(e.id) && !st) {
-      cell.replaceChildren(h('span', { class: 'ep-ok' }, '✓ On device'),
-        h('button', { class: 'ep-btn quiet', type: 'button', onclick: async () => { await OPSync.removeEpisode(e.id); onDevice.delete(e.id); paintAll(); } }, 'Remove'));
+      cell.replaceChildren(h('span', { class: 'ep-ok' }, t('✓ On device')),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: async () => { await OPSync.removeEpisode(e.id); onDevice.delete(e.id); paintAll(); } }, t('Remove')));
     } else if (st?.state === 'preparing') {
-      cell.replaceChildren(h('span', { class: 'ep-wait' }, st.position > 1 ? `Server: ${st.position} in line` : 'Server is getting it…'),
-        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, 'Cancel'));
+      cell.replaceChildren(h('span', { class: 'ep-wait' }, st.position > 1 ? t('Server: {pos} in line', { pos: OPI18N.ordinal(st.position) }) : t('Server is getting it…')),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, t('Cancel')));
     } else if (st?.state === 'downloading') {
       const pct = st.size ? Math.round((st.bytes / st.size) * 100) : 0;
-      cell.replaceChildren(h('span', { class: 'ep-wait' }, `Downloading ${pct}%`),
-        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, 'Cancel'));
+      cell.replaceChildren(h('span', { class: 'ep-wait' }, t('Downloading {pct}%', { pct })),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, t('Cancel')));
     } else {
       cell.replaceChildren(...[
-        st?.state === 'failed' ? h('span', { class: 'ep-err', title: st.error || '' }, 'Failed') : null,
-        h('button', { class: 'ep-btn', type: 'button', onclick: () => { OPSync.pick([e.id]); } }, st?.state === 'failed' ? 'Retry' : 'Download'),
+        st?.state === 'failed' ? h('span', { class: 'ep-err', title: st.error || '' }, t('Failed')) : null,
+        h('button', { class: 'ep-btn', type: 'button', onclick: () => { OPSync.pick([e.id]); } }, st?.state === 'failed' ? t('Retry') : t('Download')),
       ].filter(Boolean)); // replaceChildren would print a null
     }
   };
@@ -869,28 +1040,35 @@ async function renderShow(siteId) {
     const m = missing();
     const total = m.reduce((t, e) => t + size(e), 0);
     allBtn.disabled = !m.length;
-    allBtn.textContent = m.length ? `Download all ${m.length} (about ${total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total)})` : 'All episodes are on this device';
-    summary.textContent = `${list.length} episode${list.length === 1 ? '' : 's'} · ${onDevice.size} on this device · ${q} quality`;
+    allBtn.textContent = m.length ? t('Download all {n} (about {size})', { n: m.length, size: total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total) }) : t('All episodes are on this device');
+    summary.textContent = [t.n(list.length, '{n} episode', '{n} episodes'), t('{n} on this device', { n: onDevice.size }), t(QUALITY_LABEL[q] || q)].join(' · ');
   };
   allBtn.onclick = () => {
     const m = missing();
     const total = m.reduce((t, e) => t + size(e), 0);
     const gb = total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total);
-    if (!confirm(`Download ${m.length} episodes (about ${gb}) to this device? Older episodes are fetched by the server first, one at a time, so this can take a while.`)) return;
+    if (!confirm(t('Download {n} episodes (about {size}) to this device? Older episodes are fetched by the server first, one at a time, so this can take a while.', { n: m.length, size: gb }))) return;
     OPSync.pick(m.map((e) => e.id));
   };
 
   const ul = h('ul', { class: 'episodes' }, list.map((e) => {
     const cell = h('div', { class: 'ep-action' });
     cells.set(e.id, cell);
-    return h('li', {},
+    return h('li', { 'data-id': e.id },
       h('div', { class: 'ep-text' },
         h('b', { lang: s.lang }, e.title),
-        h('small', {}, [e.publishedAt ? new Date(e.publishedAt).toLocaleDateString() : null, e.duration ? clock(e.duration) : null, `~${mb(size(e))}`].filter(Boolean).join(' · '))),
+        h('small', {}, [e.publishedAt ? new Date(e.publishedAt).toLocaleDateString(OPI18N.locale) : null, e.duration ? clock(e.duration) : null, `~${mb(size(e))}`].filter(Boolean).join(' · '))),
       cell);
   }));
   box.replaceChildren(h('div', { class: 'actions show-actions' }, allBtn), summary, h('div', { class: 'panel' }, ul));
   paintAll();
+  // Coming from search: show the episode asked for.
+  const focus = sessionStorage.getItem('focusEpisode');
+  if (focus) {
+    sessionStorage.removeItem('focusEpisode');
+    const li = ul.querySelector(`li[data-id="${CSS.escape(focus)}"]`);
+    if (li) { li.classList.add('focus'); li.scrollIntoView({ block: 'center' }); }
+  }
 
   // Follow downloads while the page is open.
   if (showListener) removeEventListener('op-picks', showListener);
@@ -908,12 +1086,26 @@ async function renderShow(siteId) {
 
 let statsTimer = null;
 
+/** "Done in about 4 min (12:41)" for the device syncing now, by the server's clock. */
+function syncEnd(s) {
+  if (!s.syncingNow || !s.syncEndsAt) return null;
+  const left = Math.max(0, s.syncEndsAt - s.serverTime);
+  const at = new Date(Date.now() + left).toLocaleTimeString(OPI18N.locale, { hour: '2-digit', minute: '2-digit' });
+  const mins = Math.round(left / 60e3);
+  const started = s.syncStartedAt ? Math.max(0, Math.round((s.serverTime - s.syncStartedAt) / 60e3)) : null;
+  return h('small', { class: 'tile-note' }, [
+    (mins < 1 ? t('Done in under a minute') : t('Done in about {n} min', { n: mins })) + ` (${at})`,
+    started != null ? (started < 1 ? t('started just now') : t('started {n} min ago', { n: started })) : null,
+    s.syncEndsFromDevice ? null : t('a typical sync'),
+  ].filter(Boolean).join(' · '));
+}
+
 /** Devices syncing now, and how many times each source was downloaded. Refreshes every 10 s. */
 async function renderStats() {
-  const num = (n) => (n ? n.toLocaleString() : '–');
-  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': 'Back to settings', title: 'Back' }, svg('M15 5l-7 7 7 7'));
-  const box = h('div', {}, h('p', { class: 'hint' }, 'Loading…'));
-  $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, 'Stats')), box);
+  const num = (n) => (n ? n.toLocaleString(OPI18N.locale) : '–');
+  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back to settings'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
+  const box = h('div', {}, h('p', { class: 'hint' }, t('Loading…')));
+  $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Stats'))), box);
 
   const draw = async () => {
     let s;
@@ -923,14 +1115,14 @@ async function renderStats() {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       s = await r.json();
     } catch {
-      box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? 'Could not load stats from the server.' : 'Stats need a connection to the server.'));
+      box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? t('Could not load stats from the server.') : t('Stats need a connection to the server.')));
       return;
     }
     if (route().name !== 'stats') return;
     const by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
     const d = s.devices;
     const tile = (n, label) => h('div', { class: 'tile' }, h('b', {}, String(n)), h('span', {}, label));
-    const head = h('tr', {}, h('th', {}, 'Source'), h('th', {}, 'Today'), h('th', {}, '7 days'), h('th', {}, '30 days'), h('th', {}, 'Total'));
+    const head = h('tr', {}, h('th', {}, t('Source')), h('th', {}, t('Today')), h('th', {}, t('7 days')), h('th', {}, t('30 days')), h('th', {}, t('Total')));
     const sections = KINDS.map(([k, label]) => {
       const list = catalog.filter((x) => (x.kind || 'news') === k)
         .sort((x, y) => (by[y.id]?.total || 0) - (by[x.id]?.total || 0) || x.name.localeCompare(y.name));
@@ -943,18 +1135,19 @@ async function renderStats() {
           h('tbody', {}, list.map((x) => h('tr', {},
             h('td', { lang: x.lang }, x.short || x.name),
             ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(by[x.id]?.[f])))))),
-          h('tfoot', {}, h('tr', {}, h('td', {}, 'All'), ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(sum(f)))))))),
+          h('tfoot', {}, h('tr', {}, h('td', {}, t('All')), ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(sum(f)))))))),
       ];
     });
     box.replaceChildren(
       h('div', { class: 'tiles' },
-        h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)), h('span', {}, s.syncingNow === 1 ? 'device syncing now' : 'devices syncing now')),
-        h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, `waiting in line${s.typicalSyncSeconds ? ` · a sync takes about ${Math.max(1, Math.round(s.typicalSyncSeconds / 60))} min` : ''}`))),
-      h('p', { class: 'hint' }, 'Devices that synced'),
-      h('div', { class: 'tiles' }, tile(d.today, 'today'), tile(d.week, '7 days'), tile(d.month, '30 days'), tile(d.total, 'ever')),
-      h('p', { class: 'hint' }, 'Devices that downloaded from each source. “All” counts each device once.'),
+        h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)),
+          h('span', {}, s.syncingNow === 1 ? t('device syncing now') : t('devices syncing now')), syncEnd(s)),
+        h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, [t('waiting in line'), s.typicalSyncSeconds ? t('a sync takes about {n} min', { n: Math.max(1, Math.round(s.typicalSyncSeconds / 60)) }) : null].filter(Boolean).join(' · ')))),
+      h('p', { class: 'hint' }, t('Devices that synced')),
+      h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever'))),
+      h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
       ...sections.flat().filter(Boolean),
-      h('p', { class: 'hint small' }, `Updated ${new Date(s.serverTime).toLocaleTimeString()} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.`));
+      h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
   };
   await draw();
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
@@ -975,23 +1168,24 @@ async function renderSites() {
   // "Synced 2 of 5 episodes": on this device / on the server (articles for news sites).
   const counts = (s) => {
     const server = s.articles ?? 0;
-    const unit = (s.kind || 'news') === 'news' ? (server === 1 ? 'article' : 'articles') : (server === 1 ? 'episode' : 'episodes');
-    return `Synced ${localCount(s.id)} of ${server} ${unit}`;
+    return (s.kind || 'news') === 'news'
+      ? t.n(server, 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: localCount(s.id) })
+      : t.n(server, 'Synced {mine} of {n} episode', 'Synced {mine} of {n} episodes', { mine: localCount(s.id) });
   };
   const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
-    const about = s.description ? h('small', { class: 'about' }, s.description) : null;
-    const all = s.kind === 'podcast' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, 'All episodes ›') : null;
-    const sub = s.lastError ? h('small', { class: 'err' }, 'Server could not fetch this site recently')
+    const desc = about(s) ? h('small', { class: 'about', lang: s.lang }, about(s)) : null;
+    const all = s.kind === 'podcast' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, t('All episodes ›')) : null;
+    const sub = s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
       : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s));
     return h('label', { class: 'row' },
-      h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), about, sub, all),
+      h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name)), desc, sub, all),
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
   };
   const SECTIONS = {
-    news: ['News', 'Articles from the sites you turn on are downloaded to this device with their images.'],
-    podcast: ['Podcasts', 'The latest episodes are downloaded so you can listen offline.'],
-    video: ['Video', 'The latest videos from these YouTube channels are downloaded so you can watch offline.'],
+    news: [t('News'), t('Articles from the sites you turn on are downloaded to this device with their images.')],
+    podcast: [t('Podcasts'), t('The latest episodes are downloaded so you can listen offline.')],
+    video: [t('Video'), t('The latest videos from these YouTube channels are downloaded so you can watch offline.')],
   };
   const siteSections = catalog.length
     ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k)]).filter(([, list]) => list.length).flatMap(([k, list]) => [
@@ -999,8 +1193,8 @@ async function renderSites() {
       h('p', { class: 'hint' }, SECTIONS[k][1]),
       h('div', { class: 'panel' }, list.map(siteRow)),
     ])
-    : [h('h2', { class: 'section-title' }, 'Sites'),
-      h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? 'Could not load the site list.' : 'Connect once to load the list of sites.')))];
+    : [h('h2', { class: 'section-title' }, t('Sites')),
+      h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.'))))];
 
   const toggle = (key, label, hint) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
@@ -1011,72 +1205,78 @@ async function renderSites() {
     h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: isNaN(e.target.value) ? e.target.value : Number(e.target.value) }); after?.(); } },
       options.map(([v, t]) => h('option', { value: v, selected: String(current) === String(v) }, t))));
 
-  const EPISODES = [[1, 'Latest only'], [2, 'Latest 2'], [3, 'Latest 3'], [5, 'Latest 5']];
+  const EPISODES = [[1, t('Latest only')], [2, t('Latest {n}', { n: 2 })], [3, t('Latest {n}', { n: 3 })], [5, t('Latest {n}', { n: 5 })]];
   /** Fewer: free the space now. More: fetch the older ones. */
   const keepChanged = (what) => async () => {
     const n = await OPSync.prune(settings);
     await OPSync.collectGarbage();
-    toast(n ? `Removed ${n} older ${what}${n === 1 ? '' : 's'}` : `Press sync to download the older ${what}s`);
+    if (what === 'video') toast(n ? t.n(n, 'Removed {n} older video', 'Removed {n} older videos') : t('Press sync to download the older videos'));
+    else toast(n ? t.n(n, 'Removed {n} older episode', 'Removed {n} older episodes') : t('Press sync to download the older episodes'));
   };
 
   let usage = '';
   if (navigator.storage?.estimate) {
     const { usage: u = 0 } = await navigator.storage.estimate();
     const persisted = await navigator.storage.persisted?.();
-    usage = `${(u / 1048576).toFixed(1)} MB used on this device${persisted ? ' · protected from automatic cleanup' : ''}`;
+    usage = t('{size} MB used on this device', { size: (u / 1048576).toFixed(1) }) + (persisted ? ' · ' + t('protected from automatic cleanup') : '');
   }
 
   const conn = OPSync.connection();
   $view.replaceChildren(
     isSecureContext ? '' : h('div', { class: 'notice' },
-      h('strong', {}, 'Limited offline mode. '),
-      'This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline. ',
-      'Article text is still saved. Open it over HTTPS for full offline reading.'),
+      h('strong', {}, t('Limited offline mode.') + ' '),
+      t('This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline.') + ' ',
+      t('Article text is still saved. Open it over HTTPS for full offline reading.')),
     ...siteSections,
 
-    h('h2', { class: 'section-title' }, 'Syncing'),
+    h('h2', { class: 'section-title' }, t('Syncing')),
     h('div', { class: 'panel' },
-      toggle('downloadMedia', 'Download videos and podcasts', 'Per hour of video: about 100 MB on high quality, 70 on medium, 35 on low. With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand'),
+      toggle('downloadMedia', t('Download videos and podcasts'), t('Per hour of video: about 100 MB on high quality, 70 on medium, 35 on low. With “Only on Wi-Fi”, they wait for Wi-Fi even when you sync by hand')),
       h('label', { class: 'row' },
-        h('span', { class: 'label' }, 'Download quality',
-          h('small', {}, 'For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on')),
+        h('span', { class: 'label' }, t('Download quality'),
+          h('small', {}, t('For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on'))),
         h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); } },
-          [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([v, t]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, t)))),
-      select('inlineImageDays', 'Pictures inside articles', [[1, 'Last day'], [2, 'Last 2 days'], [3, 'Last 3 days'], [7, 'Last week'], [0, 'All articles']], null, undefined,
-        'Downloaded with sync for articles this recent. Older ones keep their main picture; the others load when you open the article online'),
-      toggle('lowImagesOnCellular', 'Lower image quality on mobile data', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t apply here' : 'Images download in low quality over mobile data, whatever the quality above'),
-      toggle('wifiOnly', 'Only on Wi-Fi', conn === 'unknown' ? 'This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here' : `Now: ${conn}`),
-      select('keepDays', 'Keep news for', [[2, '2 days'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']], () => OPSync.prune(settings)),
-      select('keepEpisodes', 'Keep podcast episodes', EPISODES, keepChanged('episode')),
-      select('keepVideos', 'Keep videos', EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes)),
+          [['high', t('High')], ['medium', t('Medium')], ['low', t('Low')]].map(([v, label]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, label)))),
+      select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], null, undefined,
+        t('Downloaded with sync for articles this recent. Older ones keep their main picture; the others load when you open the article online')),
+      toggle('lowImagesOnCellular', t('Lower image quality on mobile data'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t apply here') : t('Images download in low quality over mobile data, whatever the quality above')),
+      toggle('wifiOnly', t('Only on Wi-Fi'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here') : t('Now: {connection}', { connection: t(CONNECTION_LABEL[conn] || conn) })),
+      select('keepDays', t('Keep news for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => OPSync.prune(settings)),
+      select('keepEpisodes', t('Keep podcast episodes'), EPISODES, keepChanged('episode')),
+      select('keepVideos', t('Keep videos'), EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes)),
 
-    h('h2', { class: 'section-title' }, 'Reading'),
+    h('h2', { class: 'section-title' }, t('Reading')),
     h('div', { class: 'panel' },
-      select('theme', 'Theme', [['auto', 'Match system'], ['light', 'Light'], ['dark', 'Dark']], applyAppearance),
-      select('fontScale', 'Text size', [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Extra large']], applyAppearance)),
+      select('theme', t('Theme'), [['auto', t('Match system')], ['light', t('Light')], ['dark', t('Dark')]], applyAppearance),
+      select('fontScale', t('Text size'), [[0.9, t('Small')], [1, t('Normal')], [1.15, t('Large')], [1.3, t('Extra large')]], applyAppearance),
+      h('label', { class: 'row' },
+        h('span', { class: 'label' }, t('Language'), h('small', {}, t('Changes the app’s own text. Articles stay in their own language.'))),
+        h('select', { onchange: (e) => { OPI18N.setLanguage(e.target.value); location.reload(); } },
+          [['auto', t('Device language')], ...Object.entries(OPI18N.languages)].map(([v, label]) =>
+            h('option', { value: v, selected: OPI18N.choice === v, lang: v === 'auto' ? null : v }, label))))),
 
-    h('h2', { class: 'section-title' }, 'Stats'),
+    h('h2', { class: 'section-title' }, t('Stats')),
     h('div', { class: 'panel' },
-      h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, 'Usage stats', h('small', {}, 'Devices syncing now and devices per source')), h('span', { 'aria-hidden': 'true' }, '›'))),
+      h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, t('Usage stats'), h('small', {}, t('Devices syncing now and devices per source'))), h('span', { 'aria-hidden': 'true' }, '›'))),
 
-    h('h2', { class: 'section-title' }, 'About'),
+    h('h2', { class: 'section-title' }, t('About')),
     h('div', { class: 'panel' },
-      h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, "What's new", h('small', {}, `Version ${APP_VERSION} · what changed in each version`)), h('span', { 'aria-hidden': 'true' }, '›'))),
+      h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, t("What's new"), h('small', {}, t('Version {version} · what changed in each version', { version: APP_VERSION }))), h('span', { 'aria-hidden': 'true' }, '›'))),
 
-    h('h2', { class: 'section-title' }, 'Storage'),
+    h('h2', { class: 'section-title' }, t('Storage')),
     h('p', { class: 'hint' }, usage),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, 'Sync now'),
+      h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')),
       h('button', {
         class: 'btn danger', type: 'button',
         onclick: async () => {
-          if (!confirm('Delete all downloaded articles, images and videos from this device? Your site choices are kept.')) return;
+          if (!confirm(t('Delete all downloaded articles, images and videos from this device? Your site choices are kept.'))) return;
           await OPDB.clearAll();
           await OPSync.clearFiles();
-          toast('Offline data deleted');
+          toast(t('Offline data deleted'));
           render();
         },
-      }, 'Delete offline data')));
+      }, t('Delete offline data'))));
 }
 
 async function toggleSite(id, on) {
@@ -1086,10 +1286,10 @@ async function toggleSite(id, on) {
     // Ask the browser not to evict our data under storage pressure.
     navigator.storage?.persist?.();
     clearTimeout(toggleSite.t);
-    toggleSite.t = setTimeout(() => toast('Press sync to download'), 800); // once while ticking several sites
+    toggleSite.t = setTimeout(() => toast(t('Press sync to download')), 800); // once while ticking several sites
   } else {
     const n = await OPSync.removeSite(id);
-    if (n) toast(`Removed ${n} article${n === 1 ? '' : 's'} from ${siteName(id)}`);
+    if (n) toast(t.n(n, 'Removed {n} article from {source}', 'Removed {n} articles from {source}', { source: siteName(id) }));
   }
 }
 
@@ -1139,20 +1339,20 @@ const changesBetween = (list, from, to) => list.filter((e) => compareVersions(e.
 
 /** One version's notes. */
 const versionBlock = (e) => h('section', { class: 'version' },
-  h('h3', {}, `Version ${e.version}`, e.date ? h('small', {}, new Date(e.date + 'T12:00:00').toLocaleDateString(undefined, { dateStyle: 'medium' })) : null),
-  h('ul', {}, e.changes.map((c) => h('li', {}, c))));
+  h('h3', {}, t('Version {version}', { version: e.version }), e.date ? h('small', {}, new Date(e.date + 'T12:00:00').toLocaleDateString(OPI18N.locale, { dateStyle: 'medium' })) : null),
+  h('ul', {}, (e[OPI18N.lang] || e.changes).map((c) => h('li', {}, c)))); // notes in the app's language when written, else English
 
 /** A sheet with the notes of `entries`; with `reload`, a Reload button too. */
-function showChanges(entries, { title = "What's new", reload = false } = {}) {
+function showChanges(entries, { title = t("What's new"), reload = false } = {}) {
   document.querySelector('.sheet-backdrop')?.remove();
   const close = () => box.remove();
   const box = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === box) close(); } },
     h('div', { class: 'sheet changes', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('h2', {}, title),
-      h('div', { class: 'changes-list' }, entries.length ? entries.map(versionBlock) : h('p', { class: 'hint' }, 'No notes for this version.')),
+      h('div', { class: 'changes-list' }, entries.length ? entries.map(versionBlock) : h('p', { class: 'hint' }, t('No notes for this version.'))),
       h('div', { class: 'sheet-actions' },
-        h('button', { class: 'btn secondary', type: 'button', onclick: close }, 'Close'),
-        reload ? h('button', { class: 'btn', type: 'button', onclick: reloadApp }, 'Reload') : null)));
+        h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Close')),
+        reload ? h('button', { class: 'btn', type: 'button', onclick: reloadApp }, t('Reload')) : null)));
   document.body.append(box);
   box.querySelector('.sheet-actions .btn:last-child').focus();
 }
@@ -1161,38 +1361,35 @@ function showChanges(entries, { title = "What's new", reload = false } = {}) {
 async function renderWhatsNew() {
   const list = await loadChanges();
   $view.replaceChildren(h('div', { class: 'whatsnew' },
-    h('h2', { class: 'section-title' }, "What's new"),
-    h('p', { class: 'hint' }, `You have version ${APP_VERSION}.`),
-    list.length ? h('div', { class: 'panel changes-list' }, list.map(versionBlock)) : h('p', { class: 'hint' }, 'Connect to the internet to see the notes.')));
+    h('h2', { class: 'section-title' }, t("What's new")),
+    h('p', { class: 'hint' }, t('You have version {version}.', { version: APP_VERSION })),
+    list.length ? h('div', { class: 'panel changes-list' }, list.map(versionBlock)) : h('p', { class: 'hint' }, t('Connect to the internet to see the notes.'))));
 }
 
 function reloadApp() {
-  if (OPSync.running && !confirm('A sync is running. Reload now and stop it?')) return;
+  if (OPSync.running && !confirm(t('A sync is running. Reload now and stop it?'))) return;
   location.reload();
 }
 
 /** "A new version is available", what's new in it, and Reload: until reloaded or dismissed. */
-async function showUpdate() {
+function showUpdate() {
   if (document.querySelector('.update-bar')) return;
-  // This page still runs the old version: the notes are those after it.
-  const news = changesBetween(await loadChanges(), APP_VERSION);
-  if (document.querySelector('.update-bar')) return;
-  const bar = h('div', { class: 'update-bar' + (news.length ? ' with-notes' : ''), role: 'status' },
+  // What's new shows after the reload (the "Updated to version X" note), not here.
+  const bar = h('div', { class: 'update-bar', role: 'status' },
     h('div', { class: 'update-head' },
-      h('span', {}, 'A new version of OfflinePress is available.'),
-      h('button', { class: 'toast-action', type: 'button', onclick: reloadApp }, 'Reload'),
+      h('span', {}, t('A new version is available.')),
+      h('button', { class: 'toast-action', type: 'button', onclick: reloadApp }, t('Reload')),
       h('button', {
-        class: 'update-close', type: 'button', 'aria-label': 'Dismiss',
-        onclick: () => { bar.remove(); document.body.classList.remove('has-update', 'has-update-notes'); },
-      }, '×')),
-    news.length ? h('div', { class: 'update-notes' }, h('b', {}, "What's new"), news.map(versionBlock)) : null);
+        class: 'update-close', type: 'button', 'aria-label': t('Dismiss'),
+        onclick: () => { bar.remove(); document.body.classList.remove('has-update'); },
+      }, '×')));
   document.body.append(bar);
   document.body.classList.add('has-update');
-  if (news.length) document.body.classList.add('has-update-notes');
 }
 
 /* ---------- boot ---------- */
 
+OPI18N.applyStatic(); // the header buttons in index.html
 applyAppearance();
 if (!catalog.length && navigator.onLine) {
   try { const r = await fetch('api/sites'); if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); } } catch {}
@@ -1209,7 +1406,7 @@ renderStatus();
   if (compareVersions(seen, APP_VERSION) < 0) {
     setTimeout(async () => {
       const news = changesBetween(await loadChanges(), seen, APP_VERSION);
-      if (news.length) toast(`Updated to version ${APP_VERSION}`, 10000, { label: "What's new", run: () => showChanges(news) });
+      if (news.length) toast(t('Updated to version {version}', { version: APP_VERSION }), 10000, { label: t("What's new"), run: () => showChanges(news) });
     }, 1200);
   }
   if (stored !== APP_VERSION) OPDB.setMeta('seenVersion', APP_VERSION); // first install too, so its next update is noted

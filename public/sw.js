@@ -6,9 +6,9 @@ const BASE = new URL('./', self.location).pathname;
 
 // The same version as APP_VERSION in js/app.js, written out here: the browser only
 // sees an update when this file changes. Activation deletes every other op-shell- cache.
-const SHELL_CACHE = 'op-shell-v0.55.0';
+const SHELL_CACHE = 'op-shell-v0.60.0';
 const SHELL = [
-  './', 'index.html', 'styles.css', 'js/db.js', 'js/sync.js', 'js/app.js',
+  './', 'index.html', 'styles.css', 'js/i18n.js', 'js/db.js', 'js/sync.js', 'js/app.js',
   'manifest.webmanifest', 'changelog.json', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
