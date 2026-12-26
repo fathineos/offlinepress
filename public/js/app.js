@@ -7,7 +7,7 @@ const $markAllBtn = document.getElementById('mark-all-btn');
 
 // Semantic version: minor for features (or anything that resets what's stored here), patch for fixes.
 // Keep in step with SHELL_CACHE in sw.js and the top entry of changelog.json (npm run check-version).
-const APP_VERSION = '0.60.0';
+const APP_VERSION = '0.61.0';
 const WORDS_PER_MIN = 220;
 const t = OPI18N.t; // the UI's text in the device's language (i18n.js); English when there is none
 const QUALITY_LABEL = { high: 'high quality', medium: 'medium quality', low: 'low quality' };
@@ -36,6 +36,12 @@ const site = (id) => catalog.find((s) => s.id === id);
 const siteName = (id) => site(id)?.name || id;
 const siteShort = (id) => site(id)?.short || siteName(id);
 const siteLang = (id) => site(id)?.lang || null;
+/**
+ * Whether a source has anything on the server: articles, or listed episodes for a
+ * podcast. Empty ones are hidden from the lists, unless turned on here (so they can
+ * be turned off). An older catalog without counts shows everything.
+ */
+const available = (s) => s.articles == null || s.articles > 0 || s.listed > 0 || settings.sites.includes(s.id);
 /** A source's short description, written in its own language (as its articles are). */
 const about = (s) => s?.description || null;
 const regionNames = (() => { try { return new Intl.DisplayNames(OPI18N.locale ? [OPI18N.locale] : undefined, { type: 'region' }); } catch { return null; } })();
@@ -354,7 +360,7 @@ window.addEventListener('hashchange', render);
 
 /** The chip in use. Older names: 'all' is now Unread, 'saved' is now Starred; the Read chip is gone. */
 const getFilter = () => ({ all: 'unread', saved: 'starred', read: 'unread' })[sessionStorage.getItem('filter')] || sessionStorage.getItem('filter') || 'unread';
-/** "Include read": type and site chips show read items too (Unread and Starred never change). */
+/** "Include read": type, site and Recommended chips show read items too (Unread and Starred never change). */
 const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 
 const KINDS = [['news', t('News')], ['podcast', t('Podcasts')], ['video', t('Video')]];
@@ -362,10 +368,29 @@ const KINDS = [['news', t('News')], ['podcast', t('Podcasts')], ['video', t('Vid
 const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
 const articleKind = (a) => a.media ? (a.media.type.startsWith('video') ? 'video' : 'podcast') : siteKind(a.siteId);
 
-/** Starred shows everything starred; other chips show unread items, or all with "Include read". */
+/** Recommended (👍 in the last week, from the server): article id -> { up, down }. */
+let recommended = new Map();
+const loadRecommended = async () => { recommended = new Map((await OPSync.recommended()).items.map((x) => [x.id, x])); };
+await loadRecommended();
+addEventListener('op-recommended', async () => {
+  const before = [...recommended.keys()].join();
+  await loadRecommended();
+  if (route().name === 'home' && (getFilter() === 'recommended' || before !== [...recommended.keys()].join())) {
+    const y = scrollY; await renderHome(); scrollTo(0, y);
+  }
+});
+
+/**
+ * Starred shows everything starred; other chips show unread items, or all with
+ * "Include read". Recommended is ordered most 👍 first, then newest.
+ */
 function applyFilter(list, f, withRead = false) {
   if (f === 'starred') return list.filter((a) => a.starred);
   const pool = withRead ? list : list.filter((a) => !a.read);
+  if (f === 'recommended') {
+    return pool.filter((a) => recommended.has(a.id))
+      .sort((x, y) => recommended.get(y.id).up - recommended.get(x.id).up || y.publishedAt - x.publishedAt);
+  }
   if (f.startsWith('kind:')) return pool.filter((a) => articleKind(a) === f.slice(5));
   if (f !== 'unread') return pool.filter((a) => a.siteId === f);
   return pool;
@@ -384,6 +409,7 @@ async function renderHome(restoreScroll) {
   const all = await OPDB.listArticles();
   const filter = getFilter();
   const switchable = filter !== 'unread' && filter !== 'starred';
+  if (filter === 'recommended') OPSync.refreshRecommended(); // newest votes, when online
   const withRead = getWithRead() && switchable;
 
   if (!settings.sites.length && !all.length) {
@@ -415,10 +441,14 @@ async function renderHome(restoreScroll) {
   // ★ Starred only shows while something is starred (or it is the current filter).
   const starredChip = chip('starred', [h('span', { class: 'star-glyph' }, '★'), ' ' + t('Starred')], () => all.filter((a) => a.starred).length);
   counters.push(() => { starredChip.hidden = filter !== 'starred' && !all.some((a) => a.starred); });
+  // 👍 Recommended likewise: only while something on this device is recommended.
+  const recommendedChip = chip('recommended', '👍 ' + t('Recommended'), unreadOf((a) => recommended.has(a.id)));
+  counters.push(() => { recommendedChip.hidden = filter !== 'recommended' && !all.some((a) => recommended.has(a.id)); });
 
   const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': t('Filter') },
     chip('unread', t('Unread'), () => all.filter((a) => !a.read).length),
     starredChip,
+    recommendedChip,
     kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null,
     sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), unreadOf((a) => a.siteId === id))));
 
@@ -498,9 +528,10 @@ async function renderHome(restoreScroll) {
 
   const list = h('ul', { class: 'list' });
   let day = null;
+  const byVotes = filter === 'recommended'; // ordered by 👍, so no day headings
   for (const a of shown) {
     const d = dayLabel(a.publishedAt);
-    if (d !== day) { day = d; list.append(h('li', { class: 'day' }, d)); }
+    if (!byVotes && d !== day) { day = d; list.append(h('li', { class: 'day' }, d)); }
     const star = h('span', { class: 'star', 'aria-label': t('Starred') }, '★');
     // Swipe right to star, left to mark read (again to undo). Keys s and r do the same.
     const link = h('a', {
@@ -512,7 +543,7 @@ async function renderHome(restoreScroll) {
       },
     },
       h('div', {},
-        h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), star),
+        h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), byVotes ? h('span', { class: 'ups' }, `· 👍 ${recommended.get(a.id).up}`) : null, star),
         h('h2', { lang: a.lang }, a.title),
         a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
       a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null);
@@ -614,6 +645,7 @@ async function renderArticle(id, opened = false) {
     a.media ? offlineStatus(a) : null,
     siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
     content,
+    voteBox(a),
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗')),
       a.read ? (next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, t('Next unread →')) : h('a', { class: 'btn secondary', href: '#/' }, t('Back to list')))
@@ -700,6 +732,26 @@ function prepareShare(a, onReady) {
 }
 
 /** "Saved for offline" line under the player, or a Download button. */
+/**
+ * "Should more people read this?" with 👍 and 👎 at the end of an article. The
+ * vote is kept on the phone and sent when online; tapping it again takes it back.
+ */
+function voteBox(a) {
+  const kind = siteKind(a.siteId);
+  const question = kind === 'video' ? t('Should more people watch this video?')
+    : kind === 'podcast' ? t('Should more people listen to this episode?')
+    : t('Should more people read this article?');
+  let current = 0;
+  const btn = (v, icon, label) => h('button', {
+    class: 'vote-btn', type: 'button', 'aria-label': label, title: label, 'aria-pressed': 'false', 'data-vote': String(v),
+    onclick: async () => { current = current === v ? 0 : v; show(); await OPSync.vote(a.id, current); },
+  }, icon);
+  const yes = btn(1, '👍', t('Yes')), no = btn(-1, '👎', t('No'));
+  const show = () => { for (const b of [yes, no]) b.setAttribute('aria-pressed', String(Number(b.dataset.vote) === current)); };
+  OPSync.votes().then((all) => { current = all[a.id]?.vote || 0; show(); });
+  return h('div', { class: 'vote' }, h('span', {}, question), h('span', { class: 'vote-btns' }, yes, no));
+}
+
 function offlineStatus(a) {
   const box = h('div', { class: 'offline-status' });
   const show = async () => {
@@ -818,7 +870,7 @@ async function renderSearch() {
   function showResults({ sites, articles, episodes = [] }, offline) {
     // Podcast episodes not downloaded yet go in with the rest, newest first.
     articles = [...articles, ...episodes].sort((x, y) => (y.publishedAt || 0) - (x.publishedAt || 0));
-    const known = sites.filter((id) => site(id));
+    const known = sites.filter((id) => site(id) && available(site(id)));
     const sources = known.length ? [
       h('h2', { class: 'section-title' }, t('Sources')),
       h('div', { class: 'panel' }, known.map((id) => {
@@ -1146,11 +1198,23 @@ async function renderStats() {
       h('p', { class: 'hint' }, t('Devices that synced')),
       h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever'))),
       h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
+      ...votesSection(s.votes),
       ...sections.flat().filter(Boolean),
       h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
   };
   await draw();
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
+}
+
+/** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */
+function votesSection(v) {
+  if (!v?.total) return [];
+  const tile = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.up + p.down)), h('span', {}, label),
+    h('span', { class: 'tile-note' }, `👍 ${p.up} · 👎 ${p.down}`));
+  return [
+    h('p', { class: 'hint' }, t('Reactions to “Should more people read this?”')),
+    h('div', { class: 'tiles' }, tile(v.today, t('today')), tile(v.week, t('7 days')), tile(v.month, t('30 days')), tile(v.total, t('ever'))),
+  ];
 }
 
 /* ---------- sites & settings ---------- */
@@ -1188,7 +1252,7 @@ async function renderSites() {
     video: [t('Video'), t('The latest videos from these YouTube channels are downloaded so you can watch offline.')],
   };
   const siteSections = catalog.length
-    ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k)]).filter(([, list]) => list.length).flatMap(([k, list]) => [
+    ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k && available(s))]).filter(([, list]) => list.length).flatMap(([k, list]) => [
       h('h2', { class: 'section-title' }, SECTIONS[k][0]),
       h('p', { class: 'hint' }, SECTIONS[k][1]),
       h('div', { class: 'panel' }, list.map(siteRow)),
@@ -1390,6 +1454,11 @@ function showUpdate() {
 /* ---------- boot ---------- */
 
 OPI18N.applyStatic(); // the header buttons in index.html
+// The beta app (see OP_NS in db.js) says so next to the name, and in the tab title.
+if (self.OP_NS) {
+  document.getElementById('brand').append(h('span', { class: 'beta-badge' }, 'beta'));
+  document.title += ' beta';
+}
 applyAppearance();
 if (!catalog.length && navigator.onLine) {
   try { const r = await fetch('api/sites'); if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); } } catch {}

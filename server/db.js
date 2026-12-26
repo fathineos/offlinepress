@@ -63,6 +63,16 @@ db.exec(`
     PRIMARY KEY (device, article_id)
   );
   CREATE INDEX IF NOT EXISTS idx_downloads_site_at ON downloads(site_id, at);
+  -- "Should more people read this?": one vote per device and article, 1 or -1.
+  CREATE TABLE IF NOT EXISTS votes (
+    device     TEXT NOT NULL,
+    article_id TEXT NOT NULL,
+    site_id    TEXT NOT NULL,
+    vote       INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    PRIMARY KEY (device, article_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_votes_article ON votes(article_id);
   -- Every episode a podcast feed lists, stored or not, so the app can offer
   -- older ones; item is the feed entry (JSON) needed to download it later.
   CREATE TABLE IF NOT EXISTS episodes (
@@ -119,6 +129,8 @@ export const q = {
       word_count, published_at, fetched_at, media_url, media_type, media_bytes, duration
     FROM articles WHERE site_id = ? AND fetched_at > ? AND archived = 0 ORDER BY fetched_at ASC LIMIT ?`),
   countBySite: db.prepare('SELECT site_id, COUNT(*) AS n, MAX(fetched_at) AS latest FROM articles WHERE archived = 0 GROUP BY site_id'),
+  // Episodes a podcast's feed lists (downloadable on request), per show.
+  listedBySite: db.prepare('SELECT site_id, COUNT(*) AS n FROM episodes GROUP BY site_id'),
   // A picture used again by a new article is whole again (demoted ones are made anew).
   putImage: db.prepare(`INSERT INTO images (hash, url, seen_at) VALUES (?, ?, ?)
     ON CONFLICT(hash) DO UPDATE SET seen_at = excluded.seen_at, demoted = NULL`),
@@ -186,6 +198,22 @@ export const q = {
     ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen`),
   addDownload: db.prepare(`INSERT OR IGNORE INTO downloads (device, article_id, site_id, at)
     SELECT ?1, id, site_id, ?2 FROM articles WHERE id = ?3`),
+  setVote: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)
+    SELECT ?1, id, site_id, ?3, ?4 FROM articles WHERE id = ?2
+    ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at`),
+  clearVote: db.prepare('DELETE FROM votes WHERE device = ? AND article_id = ?'),
+  // Recommended: articles whose latest 👍 is since ?1 and whose first 👍 is since ?2
+  // (so none stays longer than that), most 👍 first.
+  recommended: db.prepare(`SELECT article_id AS id, SUM(vote > 0) AS up, SUM(vote < 0) AS down,
+    MAX(CASE WHEN vote > 0 THEN at END) AS last_up, MIN(CASE WHEN vote > 0 THEN at END) AS first_up
+    FROM votes GROUP BY article_id HAVING up > 0 AND last_up >= ?1 AND first_up >= ?2
+    ORDER BY up DESC, last_up DESC LIMIT 300`),
+  // Reactions (votes) since today, 7 and 30 days ago, and ever: 👍 and 👎 each.
+  voteStats: db.prepare(`SELECT
+    COALESCE(SUM(vote > 0 AND at >= ?1), 0) AS today_up, COALESCE(SUM(vote < 0 AND at >= ?1), 0) AS today_down,
+    COALESCE(SUM(vote > 0 AND at >= ?2), 0) AS week_up, COALESCE(SUM(vote < 0 AND at >= ?2), 0) AS week_down,
+    COALESCE(SUM(vote > 0 AND at >= ?3), 0) AS month_up, COALESCE(SUM(vote < 0 AND at >= ?3), 0) AS month_down,
+    COALESCE(SUM(vote > 0), 0) AS total_up, COALESCE(SUM(vote < 0), 0) AS total_down FROM votes`),
   // Devices that downloaded something from each source (each device once).
   downloadStats: db.prepare(`SELECT site_id, COUNT(DISTINCT device) AS total,
     COUNT(DISTINCT CASE WHEN at >= ?1 THEN device END) AS today, COUNT(DISTINCT CASE WHEN at >= ?2 THEN device END) AS week,

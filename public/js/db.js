@@ -1,7 +1,12 @@
 /* IndexedDB storage. Classic script: loaded by the page and by the service
  * worker (importScripts), so it attaches to `self` instead of exporting. */
+// The beta app (served at a path ending in "beta/", e.g. /newsbeta/) shares the live
+// app's origin, so its storage gets names of its own: this suffix on the database,
+// caches and saved settings. The live app keeps the plain names.
+self.OP_NS = /beta\/$/.test(new URL('./', self.location).pathname) ? '-beta' : '';
+
 (function () {
-  const DB_NAME = 'offlinepress';
+  const DB_NAME = 'offlinepress' + self.OP_NS;
   const DB_VERSION = 1;
   let dbp = null;
 
