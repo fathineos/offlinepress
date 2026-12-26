@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
-import { db, q } from './db.js';
+import { db, q, fillSlugs } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
 import { convertOriginals, getImage, imageSize, prepareStoredImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
@@ -59,7 +59,7 @@ const PAGE = 200;
 const rel = (s) => s && s.replaceAll('src="/img/', 'src="img/');
 /** An articles row as the app stores it. */
 const toArticle = (r) => ({
-  id: r.id, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
+  id: r.id, slug: r.slug || null, siteId: r.site_id, url: r.url, title: r.title, byline: r.byline, excerpt: r.excerpt,
   content: rel(r.content), image: r.image && r.image.replace(/^\/img\//, 'img/'), lang: r.lang, wordCount: r.word_count,
   publishedAt: r.published_at, fetchedAt: r.fetched_at,
   media: r.media_url ? { url: r.media_url, type: r.media_type, bytes: r.media_bytes, sizes: variantSizes(r.media_url), duration: r.duration } : null,
@@ -72,8 +72,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
  * Just the article: no list, no stars or read state, nothing stored on the
  * visitor's device.
  */
-function sharedPage(req, res, id, prefix) {
-  const r = q.articleById.get(id);
+function sharedPage(req, res, key, prefix) {
+  const r = q.articleBySlug.get(key) || q.articleById.get(key);
+  // Links shared before slugs existed (s/<id>) move to the article's slug.
+  if (r?.slug && r.slug !== key) { res.writeHead(301, { location: `${prefix}/s/${encodeURIComponent(r.slug)}` }); return res.end(); }
   const page = (title, body, lang = 'en', status = 200) => send(req, res, status, `<!DOCTYPE html>
 <html lang="${esc(lang)}">
 <head>
@@ -401,7 +403,7 @@ const server = http.createServer(async (req, res) => {
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
     if (mm && dev) streaming(dev, res); // a long download keeps the device's sync turn
     if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
-    const sh = url.pathname.match(/^\/s\/([a-f0-9]{24})$/);
+    const sh = url.pathname.match(/^\/s\/([a-z0-9-]{1,200})$/);
     if (sh) return sharedPage(req, res, sh[1], prefix);
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
@@ -415,6 +417,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
+  try { const n = fillSlugs(); if (n) log(`slugs: named ${n} articles`); } catch (e) { log('slug error', e); }
   convertOriginals().catch((e) => log('image conversion error', e)) // older caches only
     .then(prepareStoredImages); // and any stored article's images not ready yet
   // News every FETCH_INTERVAL_MIN; podcasts and videos every MEDIA_INTERVAL_HOURS,

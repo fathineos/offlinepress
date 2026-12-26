@@ -19,6 +19,22 @@ export function samePictureKey(src) {
 /** Theme files (buttons, logos) that some sites put inside the article body. */
 export const isThemeImage = (src) => /\/wp-content\/themes\//.test(src);
 
+// Greek to Latin letters for slugs (close to ELOT 743, without the accents).
+const GREEK = { α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x',
+  ο: 'o', π: 'p', ρ: 'r', σ: 's', ς: 's', τ: 't', υ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o' };
+
+/** "Βραζιλία: Οι λίμνες…" → "vrazilia-oi-limnes…", at most `max` characters, cut between words. */
+export function slugify(text, max = 80) {
+  let s = String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/ου/g, 'ou').replace(/([αεη])υ/g, (_, v) => GREEK[v] + 'v').replace(/[α-ως]/g, (c) => GREEK[c] || '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length > max) s = s.slice(0, max + 1).replace(/-[^-]*$/, '') || s.slice(0, max);
+  return s;
+}
+
+/** A day as YYYY-MM-DD in Greek time. */
+export const ymd = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Athens' });
+
 export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 
 export async function fetchWithTimeout(url, opts = {}) {

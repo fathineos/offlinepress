@@ -10,7 +10,7 @@ import Parser from 'rss-parser';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config } from './config.js';
-import { q } from './db.js';
+import { q, fillSlugs } from './db.js';
 import { proxyImage } from './images.js';
 import { makeVariants, mediaDir, pickEpisodes, ytdlp } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
@@ -202,6 +202,7 @@ export async function storeEpisode(site, it) {
       summary.slice(0, 300) || null, html, proxyImage(it.itunesImage?.$?.href || it.cover), site.lang || null,
       summary.split(' ').filter(Boolean).length, itemDate(it) || Date.now(), Date.now(),
       `media/${id}.${ext}`, TYPE[ext], bytes, seconds(it.itunesDuration || it.itunes?.duration) || await probeSeconds(file));
+    fillSlugs();
     log(`  [${site.id}] podcast ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${it.title}`);
     return true;
   } catch (e) {

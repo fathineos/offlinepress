@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import Parser from 'rss-parser';
 import { config } from './config.js';
-import { q } from './db.js';
+import { q, fillSlugs } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
 import { prepareImages, pruneImageCache } from './images.js';
@@ -65,6 +65,7 @@ async function fetchSite(site) {
       const published = itemDate(it) || Date.now();
       q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
         art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
+      fillSlugs();
       added++;
     } catch (e) {
       q.putFailure.run(it.link, Date.now());

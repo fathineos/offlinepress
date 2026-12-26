@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '49'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '50'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -523,7 +523,7 @@ async function renderArticle(id, opened = false) {
   const shareBtn = h('button', {
     class: 'icon-btn', type: 'button', 'aria-label': 'Share', title: 'Share a link to this article',
     onclick: async () => {
-      const link = new URL(`s/${a.id}`, document.baseURI).href;
+      const link = new URL(`s/${a.slug || a.id}`, document.baseURI).href; // older copies have no slug: the id link redirects to it
       if (navigator.share) {
         try { await navigator.share({ title: a.title, url: link }); } catch (e) { if (e.name !== 'AbortError') toast('Could not share: ' + e.message); }
         return;
