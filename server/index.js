@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
-import { db, q, fillSlugs } from './db.js';
+import { db, q, fillSlugs, searchArticles } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
 import { convertOriginals, getImage, imageSize, prepareStoredImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
-import { log } from './util.js';
+import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare } from './episodes.js';
 
@@ -110,6 +110,32 @@ function sharedPage(req, res, key, prefix) {
   <div class="content" lang="${esc(a.lang || '')}">${a.content}</div>
   <div class="reader-foot"><a href="${esc(a.url)}" rel="noopener noreferrer">Open original ↗</a><a href="./">Shared from Offline<span class="brand-accent">Press</span></a></div>
 </article>`, a.lang || 'en');
+}
+
+/**
+ * GET ?q=: sources whose name or description has the words, and articles
+ * whose title has them (newest first). The app marks the sources it hasn't added.
+ */
+function apiSearch(req, res, url) {
+  const text = (url.searchParams.get('q') || '').slice(0, 200);
+  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+  const sites = words.length ? loadSites().filter((s) => {
+    const hay = fold([s.id, s.name, s.short, s.description, s.url].join(' '));
+    return words.every((w) => hay.includes(w));
+  }).map((s) => s.id) : [];
+  const articles = searchArticles(text).map((r) => ({
+    id: r.id, slug: r.slug, siteId: r.site_id, title: r.title, excerpt: r.excerpt,
+    image: r.image && r.image.replace(/^\/img\//, 'img/'), publishedAt: r.published_at,
+    media: r.media_type ? { type: r.media_type, duration: r.duration } : null,
+  }));
+  send(req, res, 200, { sites, articles }, { ...CORS, 'cache-control': 'no-store' });
+}
+
+/** GET ?id=: one whole article, for opening a search result this device doesn't have. */
+function apiArticle(req, res, url) {
+  const r = q.articleById.get(url.searchParams.get('id') || '');
+  if (!r) return send(req, res, 404, { error: 'not found' }, CORS);
+  send(req, res, 200, { article: toArticle(r) }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 /** GET ?site=: every episode the podcast's feed lists, and whether the server has it. */
@@ -398,6 +424,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/sites') return apiSites(req, res);
     if (url.pathname === '/api/articles') return apiArticles(req, res, url);
     if (url.pathname === '/api/episodes') return apiEpisodes(req, res, url);
+    if (url.pathname === '/api/search') return apiSearch(req, res, url);
+    if (url.pathname === '/api/article') return apiArticle(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);

@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '51'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '52'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -290,6 +290,7 @@ function route() {
   if ((m = hash.match(/^\/a\/([\w-]+)$/))) return { name: 'article', id: m[1] };
   if (hash === '/sites') return { name: 'sites' };
   if (hash === '/stats') return { name: 'stats' };
+  if (hash === '/search') return { name: 'search' };
   if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
   return { name: 'home' };
 }
@@ -309,12 +310,18 @@ async function render() {
   gear.setAttribute('href', inSettings ? '#/' : '#/sites');
   gear.setAttribute('aria-label', inSettings ? 'Close settings' : 'Sites and settings');
   gear.title = inSettings ? 'Close settings' : 'Sites and settings';
+  // The magnifier is lit on the search page; tapping it there goes back to the list.
+  const searchBtn = document.getElementById('search-btn');
+  searchBtn.classList.toggle('on', r.name === 'search');
+  searchBtn.setAttribute('href', r.name === 'search' ? '#/' : '#/search');
+  searchBtn.setAttribute('aria-label', r.name === 'search' ? 'Close search' : 'Search');
   clearInterval(statsTimer);
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id, opened);
   else if (r.name === 'sites') await renderSites();
   else if (r.name === 'stats') await renderStats();
   else if (r.name === 'show') await renderShow(r.id);
+  else if (r.name === 'search') await renderSearch();
   else await renderHome(lastRoute === 'article');
   lastRoute = r.name;
 }
@@ -666,6 +673,130 @@ function svg(d) {
   p.setAttribute('d', d);
   s.append(p);
   return s;
+}
+
+/* ---------- search ---------- */
+
+/** Text for matching: lower case, no accents, ς as σ (as the server folds it). */
+const fold = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
+
+/**
+ * Search the server's articles by title, and its sources by name. Results
+ * from a source this device hasn't added ask to add it first. Offline, only
+ * this device's articles are searched.
+ */
+async function renderSearch() {
+  const input = h('input', {
+    type: 'search', class: 'search-input', placeholder: 'Search titles and sources', 'aria-label': 'Search',
+    autocomplete: 'off', enterkeyhint: 'search', value: sessionStorage.getItem('search') || '',
+  });
+  const results = h('div', { class: 'search-results' });
+  $view.replaceChildren(h('div', { class: 'search' }, input, results));
+
+  let timer = null, seq = 0;
+  const run = async () => {
+    const text = input.value.trim();
+    sessionStorage.setItem('search', input.value);
+    const mine = ++seq;
+    if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < 2) { results.replaceChildren(h('p', { class: 'hint' }, 'Type at least two letters. Greek works with or without accents, and in Latin letters too.')); return; }
+    let found, offline = !navigator.onLine;
+    if (!offline) {
+      try {
+        const r = await fetch('api/search?q=' + encodeURIComponent(text));
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        found = await r.json();
+      } catch { offline = true; }
+    }
+    if (offline) { // this device's articles and the source list it has
+      const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+      const has = (hay) => words.every((w) => hay.includes(w));
+      found = {
+        sites: catalog.filter((s) => has(fold([s.id, s.name, s.short, s.description, s.url].join(' ')))).map((s) => s.id),
+        articles: (await OPDB.listArticles()).filter((a) => has(fold(a.title) + ' ' + (a.slug || '').replaceAll('-', ' '))).slice(0, 50),
+      };
+    }
+    if (mine !== seq) return; // a newer search is on its way
+    showResults(found, offline);
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(); input.blur(); } });
+
+  const added = (id) => settings.sites.includes(id);
+  const addSite = async (id) => {
+    if (!added(id)) settings = await OPDB.saveSettings({ sites: [...settings.sites, id] });
+  };
+
+  function showResults({ sites, articles }, offline) {
+    const known = sites.filter((id) => site(id));
+    const sources = known.length ? [
+      h('h2', { class: 'section-title' }, 'Sources'),
+      h('div', { class: 'panel' }, known.map((id) => {
+        const s = site(id);
+        const btn = h('button', { class: 'btn' + (added(id) ? ' secondary' : ''), type: 'button', disabled: added(id) }, added(id) ? '✓ Added' : 'Add');
+        btn.addEventListener('click', async () => {
+          await addSite(id);
+          btn.textContent = '✓ Added'; btn.disabled = true; btn.classList.add('secondary');
+          toast(`Added ${s.name} · sync to download its articles`);
+        });
+        return h('div', { class: 'row' },
+          h('span', { class: 'label' }, h('span', { lang: s.lang }, s.name), s.description ? h('small', {}, s.description) : null), btn);
+      })),
+    ] : [];
+    const list = h('ul', { class: 'list' }, articles.map((a) => {
+      const link = h('a', { href: `#/a/${a.id}` },
+        h('div', {},
+          h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)),
+            added(a.siteId) ? null : h('span', { class: 'not-added' }, 'not added')),
+          h('h2', { lang: a.lang || siteLang(a.siteId) }, a.title)),
+        a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null);
+      link.addEventListener('click', (e) => { e.preventDefault(); openResult(a); });
+      return h('li', { class: 'item' + (a.image ? '' : ' noimg') }, link);
+    }));
+    results.replaceChildren(
+      offline ? h('p', { class: 'hint' }, 'Offline: searching only the articles on this device.') : '',
+      ...sources,
+      articles.length ? h('h2', { class: 'section-title' }, 'Articles') : '',
+      articles.length ? list : (known.length ? '' : h('div', { class: 'empty' }, h('h2', {}, 'Nothing found'), h('p', {}, 'Search looks at article titles and source names.'))));
+    hideBroken(results);
+  }
+
+  /** Open a result: this device's copy, or the server's (asking to add its source first). */
+  async function openResult(a) {
+    if (await OPDB.getArticle(a.id)) { location.hash = `#/a/${a.id}`; return; }
+    if (!added(a.siteId)) {
+      const ok = await ask(h('div', {}, h('strong', { lang: siteLang(a.siteId) }, siteName(a.siteId)),
+        ' isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?'), 'Add and open');
+      if (!ok) return;
+      await addSite(a.siteId);
+      toast(`Added ${siteName(a.siteId)} · sync to download its other articles`);
+    }
+    try {
+      const r = await fetch('api/article?id=' + encodeURIComponent(a.id));
+      if (!r.ok) throw new Error(r.status === 404 ? 'it is no longer on the server' : 'HTTP ' + r.status);
+      await OPDB.addArticles([(await r.json()).article]);
+      location.hash = `#/a/${a.id}`;
+    } catch (e) {
+      toast('Could not open it: ' + (navigator.onLine ? e.message : 'you are offline'));
+    }
+  }
+
+  if (input.value.trim()) run(); else results.replaceChildren(h('p', { class: 'hint' }, 'Search article titles on the server, and the sources you can add.'));
+  input.focus();
+}
+
+/** A small dialog: resolves true for `yes`, false for Cancel. */
+function ask(message, yes) {
+  return new Promise((resolve) => {
+    const close = (v) => { box.remove(); resolve(v); };
+    const box = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === box) close(false); } },
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+        message,
+        h('div', { class: 'sheet-actions' },
+          h('button', { class: 'btn secondary', type: 'button', onclick: () => close(false) }, 'Cancel'),
+          h('button', { class: 'btn', type: 'button', onclick: () => close(true) }, yes))));
+    document.body.append(box);
+    box.querySelector('.sheet-actions .btn:last-child').focus();
+  });
 }
 
 /* ---------- a podcast's episodes ---------- */
