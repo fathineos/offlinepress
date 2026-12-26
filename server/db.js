@@ -245,3 +245,34 @@ export function searchArticles(text, limit = 50) {
 
 /** An article's text, unpacked if it is archived. */
 export const contentOf = (r) => r.archived && r.content_z ? zlib.brotliDecompressSync(r.content_z).toString() : r.content;
+
+// Every episode podcasts list (stored on the server or not), by title, the same way.
+const epFtsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'episodes_fts'").get();
+db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS episodes_fts USING fts5(text, tokenize = 'unicode61');
+  CREATE TRIGGER IF NOT EXISTS episodes_fts_delete AFTER DELETE ON episodes BEGIN
+    DELETE FROM episodes_fts WHERE rowid = old.rowid;
+  END`);
+const indexEpisode = db.prepare(`INSERT OR REPLACE INTO episodes_fts (rowid, text)
+  SELECT rowid, ? FROM episodes WHERE id = ?`);
+const episodeText = (title) => `${fold(title)} ${slugify(title, 200).replaceAll('-', ' ')}`;
+
+/** Put a listed episode's title in the search index (after it is recorded). */
+export const indexEpisodeTitle = (id, title) => indexEpisode.run(episodeText(title), id);
+
+if (epFtsNew) {
+  const all = db.prepare('SELECT id, title FROM episodes').all();
+  db.exec('BEGIN');
+  for (const r of all) indexEpisode.run(episodeText(r.title), r.id);
+  db.exec('COMMIT');
+}
+
+const searchEpisodeTitles = db.prepare(`SELECT e.id, e.site_id, e.title, e.published_at, e.duration, e.bytes
+  FROM episodes_fts f JOIN episodes e ON e.rowid = f.rowid
+  WHERE episodes_fts MATCH ? AND e.id NOT IN (SELECT id FROM articles) ORDER BY e.published_at DESC LIMIT ?`);
+
+/** Listed podcast episodes not stored on the server whose title has every word of `text`, newest first. */
+export function searchEpisodes(text, limit = 30) {
+  const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+  if (!words.length) return [];
+  return searchEpisodeTitles.all(words.slice(0, 8).map((w) => `"${w}"*`).join(' '), limit);
+}

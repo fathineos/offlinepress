@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { config } from './config.js';
-import { db, q, contentOf, fillSlugs, searchArticles } from './db.js';
+import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
 import { convertOriginals, getImage, imageSize, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
@@ -128,7 +128,12 @@ function apiSearch(req, res, url) {
     image: r.image && r.image.replace(/^\/img\//, 'img/'), publishedAt: r.published_at,
     media: r.media_type ? { type: r.media_type, duration: r.duration } : null,
   }));
-  send(req, res, 200, { sites, articles }, { ...CORS, 'cache-control': 'no-store' });
+  // Podcast episodes the show lists but the server hasn't downloaded: a device asks for them.
+  const episodes = searchEpisodes(text).map((e) => ({
+    id: e.id, siteId: e.site_id, title: e.title, publishedAt: e.published_at, bytes: e.bytes,
+    media: { type: 'audio/mpeg', duration: e.duration }, episode: true,
+  }));
+  send(req, res, 200, { sites, articles, episodes }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 /** GET ?id=: one whole article, for opening a search result this device doesn't have. */
