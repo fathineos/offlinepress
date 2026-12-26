@@ -577,17 +577,23 @@ async function renderArticle(id, opened = false) {
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
   if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
 
-  const starBtn = h('button', {
-    class: 'icon-btn star-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
-    'aria-label': t('Star (keep this article)'), title: t('Star · starred items are never removed automatically'),
-    onclick: async () => {
-      a.starred = !a.starred;
-      await OPDB.updateArticle(id, { starred: a.starred });
-      starBtn.classList.toggle('on', a.starred);
-      starBtn.setAttribute('aria-pressed', String(a.starred));
-      toast(a.starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
-    },
-  }, svg(STAR));
+  // ★ at the top and at the bottom: both show the same state.
+  const starBtns = [];
+  const starButton = () => {
+    const b = h('button', {
+      class: 'icon-btn star-btn' + (a.starred ? ' on' : ''), type: 'button', 'aria-pressed': String(!!a.starred),
+      'aria-label': t('Star (keep this article)'), title: t('Star · starred items are never removed automatically'),
+      onclick: async () => {
+        a.starred = !a.starred;
+        await OPDB.updateArticle(id, { starred: a.starred });
+        for (const x of starBtns) { x.classList.toggle('on', a.starred); x.setAttribute('aria-pressed', String(a.starred)); }
+        toast(a.starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
+      },
+    }, svg(STAR));
+    starBtns.push(b);
+    return b;
+  };
+  const starBtn = starButton();
 
   // Opening it marked it read; ✓ marks it unread again. On one marked unread,
   // ✓ marks it read and moves on to the next unread item.
@@ -645,7 +651,10 @@ async function renderArticle(id, opened = false) {
     a.media ? offlineStatus(a) : null,
     siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
     content,
-    voteBox(a),
+    // The end of the article: the top row's Back, Share and Star again, and the vote.
+    ((v) => h('div', { class: 'reader-tools bottom' },
+      h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
+      h('div', { class: 'group' }, v.yes, v.no, shareButton(a), starButton())))(voteButtons(a)),
     h('div', { class: 'reader-foot' },
       h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗')),
       a.read ? (next ? h('a', { class: 'btn', href: `#/a/${next.id}` }, t('Next unread →')) : h('a', { class: 'btn secondary', href: '#/' }, t('Back to list')))
@@ -736,20 +745,21 @@ function prepareShare(a, onReady) {
  * "Should more people read this?" with 👍 and 👎 at the end of an article. The
  * vote is kept on the phone and sent when online; tapping it again takes it back.
  */
-function voteBox(a) {
+function voteButtons(a) {
   const kind = siteKind(a.siteId);
   const question = kind === 'video' ? t('Should more people watch this video?')
     : kind === 'podcast' ? t('Should more people listen to this episode?')
     : t('Should more people read this article?');
   let current = 0;
+  // No text beside them: the question is their tooltip and what screen readers say.
   const btn = (v, icon, label) => h('button', {
-    class: 'vote-btn', type: 'button', 'aria-label': label, title: label, 'aria-pressed': 'false', 'data-vote': String(v),
+    class: 'icon-btn vote-btn', type: 'button', 'aria-label': `${question} ${label}`, title: `${question} ${label}`, 'aria-pressed': 'false', 'data-vote': String(v),
     onclick: async () => { current = current === v ? 0 : v; show(); await OPSync.vote(a.id, current); },
   }, icon);
   const yes = btn(1, '👍', t('Yes')), no = btn(-1, '👎', t('No'));
   const show = () => { for (const b of [yes, no]) b.setAttribute('aria-pressed', String(Number(b.dataset.vote) === current)); };
   OPSync.votes().then((all) => { current = all[a.id]?.vote || 0; show(); });
-  return h('div', { class: 'vote' }, h('span', {}, question), h('span', { class: 'vote-btns' }, yes, no));
+  return { question, yes, no };
 }
 
 function offlineStatus(a) {

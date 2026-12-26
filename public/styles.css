@@ -174,10 +174,10 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 .content table { border-collapse: collapse; display: block; overflow-x: auto; font-size: .85em; }
 .content td, .content th { border: 1px solid var(--faint); padding: 4px 8px; }
 .content time { color: var(--muted); font: .8rem var(--sans); }
-.vote { margin-top: 32px; padding: 14px 16px; border: 1px solid var(--faint); border-radius: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 1rem; }
-.vote-btns { display: flex; gap: 8px; }
-.vote-btn { font-size: 1.4rem; line-height: 1; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--faint); background: transparent; cursor: pointer; filter: grayscale(1); opacity: 0.75; }
-.vote-btn[aria-pressed="true"] { filter: none; opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.reader-tools.bottom { margin: 32px 0 0; padding: 8px 0; border-top: 1px solid var(--faint); border-bottom: 1px solid var(--faint); }
+.reader-tools.bottom + .reader-foot { margin-top: 12px; padding-top: 0; border-top: none; }
+.vote-btn { font-size: 1.25rem; line-height: 1; filter: grayscale(1); opacity: 0.7; }
+.vote-btn[aria-pressed="true"] { filter: none; opacity: 1; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .reader-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--faint); display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; font-size: 1rem; }
 
 /* Sites & settings */
