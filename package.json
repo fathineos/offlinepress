@@ -1,6 +1,6 @@
 {
   "name": "offlinepress",
-  "version": "0.1.0",
+  "version": "0.55.0",
   "private": true,
   "description": "Pick news sites, sync their articles, read them offline.",
   "type": "module",
@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node server/index.js",
     "fetch": "node server/fetch-cli.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "check-version": "node scripts/check-version.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
