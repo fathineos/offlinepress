@@ -5,7 +5,7 @@ const $status = document.getElementById('status');
 const $syncBtn = document.getElementById('sync-btn');
 const $markAllBtn = document.getElementById('mark-all-btn');
 
-const APP_VERSION = '50'; // keep in step with SHELL_CACHE in sw.js
+const APP_VERSION = '51'; // keep in step with SHELL_CACHE in sw.js
 const WORDS_PER_MIN = 220;
 
 let settings = await OPDB.getSettings();
@@ -243,6 +243,41 @@ $syncBtn.addEventListener('click', () => {
   if (OPSync.running) { $syncBtn.classList.add('stopping'); OPSync.stop(); }
   else sync({ manual: true });
 });
+
+// Pull down at the top of a list to sync. The browser's own pull-to-refresh is
+// off (styles.css), since reloading the page would cut a running sync short;
+// pulling during a sync leaves it running.
+(function pullToSync() {
+  const FAR = 72;
+  const $pull = h('div', { class: 'pull', 'aria-hidden': 'true' }, svg('M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3v4.5H14M5.5 21v-4.5H10'));
+  document.body.append($pull);
+  let y0 = null, dy = 0, pulling = false;
+  const reset = () => { y0 = null; dy = 0; pulling = false; $pull.classList.remove('armed', 'pulling'); $pull.style.transform = ''; };
+  addEventListener('touchstart', (e) => {
+    const r = route().name;
+    if (e.touches.length !== 1 || scrollY > 0 || (r !== 'home' && r !== 'show')) return;
+    y0 = e.touches[0].clientY; dy = 0;
+  }, { passive: true });
+  addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const my = e.touches[0].clientY - y0;
+    if (!pulling && (my < 10 || scrollY > 0)) { if (my < 0 || scrollY > 0) y0 = null; return; }
+    pulling = true;
+    dy = my <= FAR ? my : FAR + (my - FAR) / 3; // follow the finger, then resist
+    $pull.classList.add('pulling');
+    $pull.classList.toggle('armed', dy >= FAR);
+    $pull.style.transform = `translate(-50%, ${dy}px) rotate(${dy * 3}deg)`;
+  }, { passive: true });
+  addEventListener('touchend', () => {
+    const go = pulling && dy >= FAR;
+    reset();
+    if (!go) return;
+    if (OPSync.running) toast('Still syncing');
+    else sync({ manual: true });
+  });
+  addEventListener('touchcancel', reset);
+})();
+
 window.addEventListener('online', renderStatus);
 window.addEventListener('offline', renderStatus);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) renderStatus(); });
