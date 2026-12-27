@@ -260,6 +260,34 @@
     'Yesterday': 'Χθες',
     'You are offline. Saved articles are still readable.': 'Είστε εκτός σύνδεσης. Τα αποθηκευμένα άρθρα διαβάζονται κανονικά.',
     'You have version {version}.': 'Έχετε την έκδοση {version}.',
+    'Account': 'Λογαριασμός',
+    'The server does not keep your email address, only a scrambled form of it to find your account. What you read and star stays on this device.': 'Ο διακομιστής δεν κρατά τη διεύθυνση email σας, μόνο μια κρυπτογραφημένη μορφή της για να βρίσκει τον λογαριασμό σας. Ό,τι διαβάζετε και σημειώνετε με αστέρι μένει σε αυτή τη συσκευή.',
+    'Too many emails to this address. Please try again in an hour.': 'Στάλθηκαν πολλά email σε αυτή τη διεύθυνση. Δοκιμάστε ξανά σε μία ώρα.',
+    'An email was just sent. You can ask again in {n} seconds.': 'Μόλις στάλθηκε email. Μπορείτε να ζητήσετε ξανά σε {n} δευτερόλεπτα.',
+    'Email me a code': 'Στείλτε μου κωδικό',
+    'Code from the email': 'Κωδικός από το email',
+    'A new code is on its way.': 'Ένας νέος κωδικός έρχεται.',
+    'send a new code': 'ζητήστε νέο κωδικό',
+    'use another address': 'χρησιμοποιήστε άλλη διεύθυνση',
+    'We emailed a code to {email}. Type it here, or open the link in the email on this device.': 'Στείλαμε κωδικό στο {email}. Γράψτε τον εδώ ή ανοίξτε τον σύνδεσμο του email σε αυτή τη συσκευή.',
+    'No email? Look in spam, wait a minute and {resend}, or {other}.': 'Δεν ήρθε; Δείτε στα ανεπιθύμητα, περιμένετε ένα λεπτό και {resend} ή {other}.',
+    'That code is not right. {n} try left.': 'Ο κωδικός δεν είναι σωστός. Απομένει {n} προσπάθεια.',
+    'That code is not right. {n} tries left.': 'Ο κωδικός δεν είναι σωστός. Απομένουν {n} προσπάθειες.',
+    'Signing in is not set up on this server.': 'Η σύνδεση δεν έχει ρυθμιστεί σε αυτόν τον διακομιστή.',
+    'The email could not be sent. Please try again later.': 'Το email δεν στάλθηκε. Δοκιμάστε ξανά αργότερα.',
+    'That code is not right.': 'Ο κωδικός δεν είναι σωστός.',
+    'That code has expired. Ask for a new one.': 'Ο κωδικός έληξε. Ζητήστε νέο.',
+    'you@example.com': 'esy@example.com',
+    'Register account': 'Εγγραφή λογαριασμού',
+    'Email address': 'Διεύθυνση email',
+    'Sign in': 'Σύνδεση',
+    'Signed in': 'Συνδεθήκατε',
+    'That does not look like an email address.': 'Αυτό δεν μοιάζει με διεύθυνση email.',
+    'Signed out': 'Αποσυνδεθήκατε',
+    'Could not sign out. Please try again.': 'Η αποσύνδεση δεν έγινε. Δοκιμάστε ξανά.',
+    'Signing out needs a connection.': 'Η αποσύνδεση χρειάζεται σύνδεση στο διαδίκτυο.',
+    'Sign out': 'Αποσύνδεση',
+    'Signing in needs a connection.': 'Η σύνδεση χρειάζεται σύνδεση στο διαδίκτυο.',
     'Your newsstand is empty': 'Το περίπτερό σας είναι άδειο',
     'a few seconds': 'λίγα δευτερόλεπτα',
     'a sync takes about {n} min': 'ένας συγχρονισμός κρατά περίπου {n} λεπτά',
@@ -362,9 +390,11 @@
     try { if (code === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, code); } catch { /* private mode */ }
   }
 
-  // Dates and times in the same language as the text when one is picked; the
-  // device's own format otherwise.
-  const locale = choice === 'auto' ? undefined : lang;
+  // Dates, times and "2 hours ago" always in the text's language (the browser's own
+  // default can be another one: English text with Greek times). In the device's form
+  // of that language when it lists one (en-GB: day before month), else plain.
+  const prefs = (self.navigator && (navigator.languages?.length ? navigator.languages : [navigator.language])) || [];
+  const locale = prefs.find((l) => l && l.toLowerCase().split('-')[0] === lang) || lang;
 
   self.OPI18N = { lang, choice, locale, languages: LANGUAGES, dicts, t, ordinal, applyStatic, setLanguage };
 })();

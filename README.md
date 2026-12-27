@@ -111,8 +111,9 @@ news sites directly (CORS blocks it).
   *What's new* keeps the whole history. Notes live in `public/changelog.json`, newest first
   (see *Releases*).
 - **Share:** the reader's share button opens the phone's share sheet (or copies the link) with
-  `s/<slug>` on the server, the source, day and title in Latin letters
-  (`mysite-2026-12-24-the-title-…`): the article alone, readable by anyone who can reach the server, with
+  `a/<id>/<slug>` on the server, the slug being the title in Latin letters
+  (`a/9f2c…/the-title-…`); in the app the article is at the same
+  `#/a/<id>/<slug>`: the article alone, readable by anyone who can reach the server, with
   no list, stars or read state, and nothing stored on their device. Opened offline where the
   app is installed, the link opens the app's own copy instead. A link stops working once the
   server deletes the article (see retention).
@@ -170,7 +171,34 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `MEDIA_DOWNLOADS` | `2` | podcast/video shows downloading at once |
 | `ENCODE_CONCURRENCY` | `2` | ffmpeg encodes (smaller versions) at once |
 | `NO_EXTERNAL` | unset | `1`: never contact another server (staging): no scheduled runs, no yt-dlp, `fetch()` only to this machine, `POST /api/fetch` refused |
+| `SMTP_URL` | unset | the mail server for sign-in emails (see *Accounts*): `smtps://user:password@host:465` or `smtp://…:587`; `log`: to the server log. Unset: no signing in |
+| `MAIL_FROM` | unset | the sender of sign-in emails, e.g. `OfflinePress <news@example.org>` |
+| `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the link in sign-in emails |
 | `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>` |
+
+## Accounts
+
+Without an account the app works as before: anyone reads every source the server offers.
+*Account*, at the top of Settings, is where people sign in with their email address; once
+signed in, it shows the address and its first letter (also offline).
+
+- No passwords. The server emails a 6-digit code and a link (`/auth/email?t=…`); either
+  signs in. The code is for the installed app (the email may open in another browser); the
+  link opens a page with a *Sign in* button rather than signing in at once, since mail
+  scanners open links. Both work for 2 hours and once; 5 wrong codes and it stops working.
+  At most one email a minute and 10 an hour to an address, 10 an hour from one IP.
+- The server doesn't keep the address: it sends the email at once, and `users` and `logins`
+  have only an HMAC of it (and of the IP, for the limits). The key is `account-key` in the
+  data folder, apart from the database; losing it means nobody finds their account again.
+  The device that signed in shows the address. Sessions are one per browser (`sessions`:
+  only a hash of the cookie's token); the cookie is `HttpOnly`, `SameSite=Lax`, `Secure` over
+  https, limited to the app's path, and lasts a year from its last use. Codes are hashed and
+  kept a day. Reading, stars and votes stay on the device as before.
+- To turn it on, set `SMTP_URL` and `MAIL_FROM` in `.env` (and `PUBLIC_URL` if the link's
+  address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the
+  server log instead, for trying it locally. Staging sends real emails too (`NO_EXTERNAL`
+  stops `fetch()`, not mail).
+- Coming next: accounts add sources of their own; an admin area.
 
 ## Adding a site
 
@@ -334,7 +362,9 @@ fails.
   episode the server hasn't downloaded (its notes, and `media.streamUrl` to play it from the
   podcast's host)
 - `GET /api/article?id=`: one whole article
-- `GET /s/<slug>`: one article as a page of its own (the share link); `s/<id>` redirects there
+- `POST /api/login {email, lang}` → `{id}` (an email with a code and a link is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie; `GET`/`POST /auth/email?t=` (the email's link)
+- `GET /api/me`: `{signIn, user: {id, since} or null}`; `POST /api/logout`
+- `GET /a/<id>/<slug>`: one article as a page of its own (the share link; `<slug>` is its title in words). `a/<id>`, a wrong slug and the older `s/<slug>` and `s/<id>` links redirect there. In the app an article is `#/a/<id>/<slug>`, and `#/a/<id>` works too.
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
 - `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two

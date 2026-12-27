@@ -33,6 +33,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith(BASE + 'api/')) return; // always network
+  if (url.pathname.startsWith(BASE + 'auth/')) return; // the sign-in link's page, from the server, never the app shell
 
   if (url.pathname.startsWith(BASE + 'media/')) {
     if (url.search) return; // a download asking for a given quality: straight to the network
@@ -44,13 +45,13 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(imageFirst(e.request));
     return;
   }
-  // A shared article is its own page, from the server. Offline, open it in
-  // the app instead, which may have it.
-  const shared = url.pathname.match(new RegExp('^' + BASE + 's/([a-z0-9-]+)$'));
+  // A shared article (a/<id>/<slug>, or an older s/<slug>) is its own page, from the
+  // server. Offline, open it in the app instead, which may have it.
+  const shared = url.pathname.slice(BASE.length).match(/^(?:a\/([a-f0-9]{24})(?:\/[a-z0-9-]*)?\/?|s\/([a-z0-9-]+))$/);
   if (shared) {
     e.respondWith(fetch(e.request).catch(async () => {
-      const key = shared[1];
-      const a = (await OPDB.listArticles()).find((x) => x.slug === key || x.id === key);
+      const key = shared[1] || shared[2];
+      const a = (await OPDB.listArticles()).find((x) => x.id === key || x.slug === key);
       return Response.redirect(BASE + (a ? '#/a/' + a.id : ''), 302);
     }));
     return;

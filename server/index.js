@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { config } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
@@ -11,6 +12,7 @@ import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare } from './episodes.js';
 import { episodePreview } from './podcast.js';
+import { startLogin, verifyLogin, emailLink, me, logout } from './auth.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -25,17 +27,24 @@ function send(req, res, status, body, headers = {}) {
   const h = { 'content-type': 'application/json; charset=utf-8', ...headers };
   const compressible = /json|text|javascript|svg|manifest/.test(h['content-type']);
   const accept = req.headers['accept-encoding'] || '';
-  if (compressible && buf.length > 1024 && /\b(br|gzip)\b/.test(accept)) {
-    // Brotli is ~20% smaller than gzip on article HTML; quality 5 keeps it fast.
-    const br = /\bbr\b/.test(accept);
-    buf = br ? zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } })
-      : zlib.gzipSync(buf);
-    h['content-encoding'] = br ? 'br' : 'gzip';
-    h.vary = 'accept-encoding';
-  }
-  h['content-length'] = buf.length;
-  res.writeHead(status, h);
-  res.end(req.method === 'HEAD' ? undefined : buf);
+  const finish = (out) => {
+    h['content-length'] = out.length;
+    res.writeHead(status, h);
+    res.end(req.method === 'HEAD' ? undefined : out);
+  };
+  if (!(compressible && buf.length > 1024 && /\b(br|gzip)\b/.test(accept))) return finish(buf);
+  // Brotli is ~20% smaller than gzip on article HTML; quality 5 keeps it fast.
+  const br = /\bbr\b/.test(accept);
+  h['content-encoding'] = br ? 'br' : 'gzip';
+  h.vary = 'accept-encoding';
+  const opts = br ? { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } } : {};
+  // Big bodies (sync batches, ~2 MB) compress on a worker thread, so the server
+  // keeps answering others meanwhile; small ones are quicker done at once.
+  if (buf.length < 64 * 1024) return finish(br ? zlib.brotliCompressSync(buf, opts) : zlib.gzipSync(buf));
+  (br ? zlib.brotliCompress : zlib.gzip)(buf, opts, (err, out) => {
+    if (err) { log('compress failed:', err.message); delete h['content-encoding']; return finish(buf); }
+    finish(out);
+  });
 }
 
 /** 'news', 'podcast' or 'video': which section of the app a site belongs to. */
@@ -73,15 +82,20 @@ const toArticle = (r) => ({
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+/** An article's share address: a/<id>/<title words> (its slug without source and date). */
+const urlSlug = (r) => (r.slug && r.slug.startsWith(r.site_id + '-') ? r.slug.slice(r.site_id.length + 12) : '');
+const articlePath = (r) => `a/${r.id}${urlSlug(r) ? '/' + urlSlug(r) : ''}`;
+
 /**
- * GET /s/<id>: one article as a page of its own, for links people share.
- * Just the article: no list, no stars or read state, nothing stored on the
- * visitor's device.
+ * GET /a/<id>/<slug>: one article as a page of its own, for links people share.
+ * a/<id> and a/<id>/<old words> move to the address with its words; links from
+ * before (s/<slug>, s/<id>) move there too. Just the article: no list, no stars or
+ * read state, nothing stored on the visitor's device.
  */
-function sharedPage(req, res, key, prefix) {
-  const r = q.articleBySlug.get(key) || q.articleById.get(key);
-  // Links shared before slugs existed (s/<id>) move to the article's slug.
-  if (r?.slug && r.slug !== key) { res.writeHead(301, { location: `${prefix}/s/${encodeURIComponent(r.slug)}` }); return res.end(); }
+function sharedPage(req, res, { id, words, old }, prefix) {
+  const r = old ? (q.articleBySlug.get(old) || q.articleById.get(old)) : q.articleById.get(id);
+  if (r && (old || (words ?? '') !== urlSlug(r))) { res.writeHead(301, { location: `${prefix}/${articlePath(r)}` }); return res.end(); }
+  const key = id || old;
   const page = (title, body, lang = 'en', status = 200) => send(req, res, status, `<!DOCTYPE html>
 <html lang="${esc(lang)}">
 <head>
@@ -453,29 +467,59 @@ async function serveImage(req, res, h, quality) {
   send(req, res, 200, buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
 }
 
+/**
+ * App files, kept in memory once read and compressed (until the file changes),
+ * with an ETag: a phone that has a file asks "changed?" and gets a few bytes back
+ * (304) instead of the whole file again.
+ */
+const staticCache = new Map(); // file + prefix -> { stamp, etag, type, raw, br, gzip }
+
 function serveStatic(req, res, pathname, prefix) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.resolve(config.publicDir, rel);
   if (!file.startsWith(config.publicDir + path.sep)) return send(req, res, 403, 'forbidden', { 'content-type': 'text/plain' });
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(req, res, 404, 'not found', { 'content-type': 'text/plain' });
-    const ext = path.extname(file);
-    let body = fs.readFileSync(file);
-    // All client URLs are relative; <base> anchors them to wherever the app is mounted.
-    if (ext === '.html') body = Buffer.from(body.toString().replace('<head>', `<head>\n  <base href="${prefix}/">`));
-    // The beta app (served under a path ending in "beta") installs under a name of its own.
-    if (rel === 'manifest.webmanifest' && /beta$/.test(prefix)) {
-      const m = JSON.parse(body);
-      body = Buffer.from(JSON.stringify({ ...m, name: `${m.name} beta`, short_name: `${m.short_name} β` }));
+    const key = file + '\0' + prefix, stamp = st.mtimeMs + ':' + st.size;
+    let entry = staticCache.get(key);
+    if (!entry || entry.stamp !== stamp) {
+      entry = loadStatic(file, rel, prefix, stamp);
+      staticCache.set(key, entry);
     }
     // The service worker handles offline caching; always revalidate here so
     // deploys show up immediately.
-    send(req, res, 200, body, {
-      'content-type': TYPES[ext] || 'application/octet-stream',
-      'cache-control': 'no-cache',
-      'x-content-type-options': 'nosniff',
-    });
+    const headers = { 'content-type': entry.type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', etag: entry.etag, vary: 'accept-encoding' };
+    const tags = (req.headers['if-none-match'] || '').split(',').map((x) => x.trim().replace(/^W\//, ''));
+    if (tags.includes(entry.etag)) { res.writeHead(304, headers); return res.end(); }
+    const accept = req.headers['accept-encoding'] || '';
+    const enc = entry.br && /\bbr\b/.test(accept) ? 'br' : entry.gzip && /\bgzip\b/.test(accept) ? 'gzip' : null;
+    const body = enc ? entry[enc] : entry.raw;
+    if (enc) headers['content-encoding'] = enc;
+    headers['content-length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
   });
+}
+
+/** Read an app file as served under prefix, and its compressed forms. */
+function loadStatic(file, rel, prefix, stamp) {
+  const ext = path.extname(file);
+  let body = fs.readFileSync(file);
+  // All client URLs are relative; <base> anchors them to wherever the app is mounted.
+  if (ext === '.html') body = Buffer.from(body.toString().replace('<head>', `<head>\n  <base href="${prefix}/">`));
+  // The beta app (served under a path ending in "beta") installs under a name of its own.
+  if (rel === 'manifest.webmanifest' && /beta$/.test(prefix)) {
+    const m = JSON.parse(body);
+    body = Buffer.from(JSON.stringify({ ...m, name: `${m.name} beta`, short_name: `${m.short_name} β` }));
+  }
+  const type = TYPES[ext] || 'application/octet-stream';
+  const etag = '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"';
+  const small = !/json|text|javascript|svg|manifest/.test(type) || body.length <= 1024;
+  return {
+    stamp, etag, type, raw: body,
+    br: small ? null : zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } }),
+    gzip: small ? null : zlib.gzipSync(body, { level: 9 }),
+  };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -492,6 +536,17 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
+    if (url.pathname === '/api/logout' && req.method === 'POST') return send(req, res, 200, { ok: true }, { 'set-cookie': logout(req, prefix), 'cache-control': 'no-store' });
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const [status, body] = await startLogin(req, prefix, await readJson(req, 4096));
+      return send(req, res, status, body, { 'cache-control': 'no-store' });
+    }
+    if (url.pathname === '/api/login/verify' && req.method === 'POST') {
+      const [status, body, headers] = verifyLogin(req, prefix, await readJson(req, 4096));
+      return send(req, res, status, body, { 'cache-control': 'no-store', ...headers });
+    }
+    if (url.pathname === '/auth/email') return await emailLink(req, res, url, prefix);
+    if (url.pathname === '/api/me') return send(req, res, 200, me(req), { 'cache-control': 'no-store' });
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
@@ -517,8 +572,10 @@ const server = http.createServer(async (req, res) => {
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
     if (mm && dev) streaming(dev, res); // a long download keeps the device's sync turn
     if (mm) return serveMedia(req, res, mm[1], url.searchParams.get('q'));
-    const sh = url.pathname.match(/^\/s\/([a-z0-9-]{1,200})$/);
-    if (sh) return sharedPage(req, res, sh[1], prefix);
+    const sh = url.pathname.match(/^\/a\/([a-f0-9]{24})(?:\/([a-z0-9-]{0,200}))?\/?$/);
+    if (sh) return sharedPage(req, res, { id: sh[1], words: sh[2] || '' }, prefix);
+    const old = url.pathname.match(/^\/s\/([a-z0-9-]{1,200})$/); // share links from before a/<id>/<slug>
+    if (old) return sharedPage(req, res, { old: old[1] }, prefix);
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
     return serveStatic(req, res, url.pathname, prefix);

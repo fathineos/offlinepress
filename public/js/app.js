@@ -404,12 +404,20 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) rend
 
 /* ---------- routing ---------- */
 
+/**
+ * An article's address: a/<id>/<title words>, in the app (#/a/…) and in share links
+ * (the server page). The words are its slug without the source and date it starts
+ * with; a/<id> alone works too (the app and the server add the words).
+ */
+const urlSlug = (a) => (a?.slug && a.siteId && a.slug.startsWith(a.siteId + '-') ? a.slug.slice(a.siteId.length + 12) : '');
+const articlePath = (a) => `a/${a.id}${urlSlug(a) ? '/' + urlSlug(a) : ''}`;
+
 function route() {
   const hash = location.hash.slice(1) || '/';
   let m;
-  if ((m = hash.match(/^\/a\/([\w-]+)$/))) return { name: 'article', id: m[1] };
+  if ((m = hash.match(/^\/a\/([\w-]+)(?:\/[\w-]*)?$/))) return { name: 'article', id: m[1] };
   if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
-  if (hash === '/sites') return { name: 'sites' };
+  if ((m = hash.match(/^\/sites(?:\?login=([\w-]+))?$/))) return { name: 'sites', login: m[1] || null }; // ?login: back from the email's link
   if (hash === '/stats') return { name: 'stats' };
   if (hash === '/search') return { name: 'search' };
   if (hash === '/whatsnew') return { name: 'whatsnew' };
@@ -631,7 +639,7 @@ async function renderHome(restoreScroll) {
     const star = h('span', { class: 'star', 'aria-label': t('Starred') }, '★');
     // Swipe right to star, left to mark read (again to undo). Keys s and r do the same.
     const link = h('a', {
-      href: `#/a/${a.id}`, draggable: 'false',
+      href: `#/${articlePath(a)}`, draggable: 'false',
       onkeydown: (e) => {
         if (e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.key === 's') setStar(a, !a.starred);
@@ -672,6 +680,8 @@ async function renderArticle(id, opened = false) {
   const a = await OPDB.getArticle(id);
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
   if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
+  // Opened as #/a/<id> (or with old words): show its full address, without a new history step.
+  if (location.hash !== `#/${articlePath(a)}`) history.replaceState(history.state, '', `#/${articlePath(a)}`);
 
   // ★ at the top and at the bottom: both show the same state.
   const starBtns = [];
@@ -698,7 +708,7 @@ async function renderArticle(id, opened = false) {
   const doneAndNext = async () => {
     a.read = true;
     await OPDB.updateArticle(id, { read: true });
-    if (next) { location.replace(`#/a/${next.id}`); toast(t('Marked as read')); }
+    if (next) { location.replace(`#/${articlePath(next)}`); toast(t('Marked as read')); }
     else { location.replace('#/'); toast(t('Marked as read · all caught up')); }
   };
   const readBtn = h('button', {
@@ -776,7 +786,7 @@ async function shareLink(title, link) {
 }
 
 /**
- * Share: a link to the item alone (server page /s/<slug or id>), for anyone.
+ * Share: a link to the item alone (server page a/<id>/<slug>), for anyone.
  * An episode the server hasn't downloaded is fetched there first, so the link
  * plays from this server; `onReady` hears when it has it.
  */
@@ -784,7 +794,7 @@ function shareButton(a, onReady) {
   return h('button', {
     class: 'icon-btn', type: 'button', 'aria-label': t('Share'), title: t('Share a link to this'),
     onclick: () => (a.preview ? prepareShare(a, onReady)
-      : shareLink(a.title, new URL(`s/${a.slug || a.id}`, document.baseURI).href)), // older copies have no slug: the id link redirects to it
+      : shareLink(a.title, new URL(articlePath(a), document.baseURI).href)), // without a slug, a/<id>: the server adds it
   }, svg(SHARE));
 }
 
@@ -818,7 +828,7 @@ function prepareShare(a, onReady) {
     } catch (e) { set(null, navigator.onLine ? t('Trying again… ({error})', { error: e.message }) : t('Waiting for a connection…')); timer = setTimeout(poll, 4000); return; }
     if (stopped) return;
     if (st?.state === 'ready' && st.article) {
-      const link = new URL(`s/${st.article.slug || st.article.id}`, document.baseURI).href;
+      const link = new URL(articlePath(st.article), document.baseURI).href;
       title.textContent = t('Ready to share');
       set(100, t('It plays from your server now.'));
       actions.replaceChildren(
@@ -1001,7 +1011,7 @@ async function renderSearch() {
       })),
     ] : [];
     const list = h('ul', { class: 'list' }, articles.map((a) => {
-      const link = h('a', { href: `#/a/${a.id}` },
+      const link = h('a', { href: `#/${articlePath(a)}` },
         h('div', {},
           h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), a.publishedAt ? h('span', {}, ago(a.publishedAt)) : null,
             a.media ? h('span', {}, `· ${a.media.type.startsWith('video') ? '▶' : '♪'}${a.media.duration ? ' ' + clock(a.media.duration) : ''}`) : null,
@@ -1022,7 +1032,7 @@ async function renderSearch() {
 
   /** Open a result: this device's copy, or the server's (asking to add its source first). */
   async function openResult(a) {
-    if (await OPDB.getArticle(a.id)) { location.hash = `#/a/${a.id}`; return; }
+    if (await OPDB.getArticle(a.id)) { location.hash = `#/${articlePath(a)}`; return; }
     // Podcasts and videos open on their own page, with a button to keep them offline.
     if (a.episode || a.media) { location.hash = `#/e/${a.id}`; return; }
     if (!added(a.siteId)) {
@@ -1036,7 +1046,7 @@ async function renderSearch() {
       const r = await fetch('api/article?id=' + encodeURIComponent(a.id));
       if (!r.ok) throw new Error(r.status === 404 ? t('it is no longer on the server') : 'HTTP ' + r.status);
       await OPDB.addArticles([(await r.json()).article]);
-      location.hash = `#/a/${a.id}`;
+      location.hash = `#/${articlePath(a)}`;
     } catch (e) {
       toast(t('Could not open it: {error}', { error: navigator.onLine ? e.message : t('you are offline') }));
     }
@@ -1057,7 +1067,7 @@ async function renderEpisode(id) {
   if (episodeListener) { removeEventListener('op-picks', episodeListener); episodeListener = null; }
   const toReader = async () => {
     const mine = await OPDB.getArticle(id);
-    if (mine && !OPSync.pickState.has(id)) { location.replace(`#/a/${id}`); return true; }
+    if (mine && !OPSync.pickState.has(id)) { location.replace(`#/${articlePath(mine)}`); return true; }
     return false;
   };
   if (await toReader()) return;
@@ -1406,6 +1416,7 @@ async function renderSites() {
       h('strong', {}, t('Limited offline mode.') + ' '),
       t('This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline.') + ' ',
       t('Article text is still saved. Open it over HTTPS for full offline reading.')),
+    accountSection(),
     ...siteSections,
 
     h('h2', { class: 'section-title' }, t('Syncing')),
@@ -1537,6 +1548,174 @@ function showChanges(entries, { title = t("What's new"), reload = false } = {}) 
 }
 
 /** Every version's notes (settings › What's new). */
+/* ---------- account ---------- */
+
+/**
+ * Who is signed in on this server, kept on the device so Settings shows it offline
+ * too: { signIn: whether the server offers it, user: { id, email, since } or null }. The server doesn't keep the address:
+ * it's what this device typed (none if it signed in before keeping it).
+ * Without an account anyone reads every source the server offers; an account
+ * will add sources of their own.
+ */
+let account = await OPDB.getMeta('account', null);
+const ENTER = 'M5 12h14M13 6l6 6-6 6';
+const SEND = 'M4 12L20 4l-5 16-3.5-6.5zM11.5 13.5L20 4';
+const PERSON = 'M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0';
+/** The letter that stands for them in the bar (their address's first). */
+const initial = (u) => (u.email || '').trim().charAt(0).toLocaleUpperCase(OPI18N.locale);
+
+/** Ask the server who is signed in (on start, coming online, after the email's link). */
+async function refreshAccount() {
+  if (!navigator.onLine) return;
+  try {
+    const r = await fetch('api/me', { cache: 'no-store' });
+    if (!r.ok) return;
+    const me = await r.json();
+    const was = JSON.stringify(account), whoWas = account?.user?.id;
+    const email = me.user && account?.user?.id === me.user.id ? account.user.email : me.user ? linkedEmail : null; // kept here only
+    linkedEmail = null;
+    account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since } : null };
+    if (JSON.stringify(account) === was) return;
+    await OPDB.setMeta('account', account);
+    // Redraw, unless they're typing in the form and nothing but that changed.
+    if (accountBox?.isConnected && (account.user?.id !== whoWas || !document.activeElement?.closest?.('.account form'))) drawAccount();
+  } catch { /* offline or server away: keep what we knew */ }
+}
+
+/**
+ * A sign-in under way, waiting for the code: { id, email, at }. On the device, not
+ * just this tab: the email's link usually opens in a new one, which then knows the
+ * address (the server doesn't keep it).
+ */
+const LOGIN_KEY = 'op-login' + self.OP_NS;
+const pendingLogin = () => { try { const p = JSON.parse(localStorage.getItem(LOGIN_KEY) || 'null'); return p && Date.now() - p.at < 2 * 3600e3 ? p : null; /* as long as a code works: CODE_MIN on the server */ } catch { return null; } };
+const setPendingLogin = (p) => { try { if (p) localStorage.setItem(LOGIN_KEY, JSON.stringify(p)); else localStorage.removeItem(LOGIN_KEY); } catch { /* private mode */ } };
+/** Signed in by the email's link (#/sites?login=<its id>): the address it was for, if this device asked for it. */
+let linkedEmail = null;
+{
+  const r = route();
+  if (r.name === 'sites' && r.login) {
+    const p = pendingLogin();
+    if (p?.id === r.login) { linkedEmail = p.email; setPendingLogin(null); }
+    history.replaceState(history.state, '', '#/sites');
+  }
+}
+
+const LOGIN_ERROR_LABEL = {
+  email: 'That does not look like an email address.',
+  off: 'Signing in is not set up on this server.',
+  send: 'The email could not be sent. Please try again later.',
+  code: 'That code is not right.',
+  expired: 'That code has expired. Ask for a new one.',
+  offline: 'Signing in needs a connection.',
+};
+
+/** The Account section at the top of Settings: who is signed in, or the sign-in form. */
+let accountBox = null;
+function accountSection() {
+  accountBox = h('div', { class: 'account' });
+  drawAccount();
+  return accountBox;
+}
+
+function drawAccount() {
+  const u = account?.user;
+  const head = h('h2', { class: 'section-title' }, t('Account'));
+  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. What you read and star stays on this device.'));
+  if (u) {
+    const signOut = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+      signOut.disabled = true;
+      try {
+        const r = await fetch('api/logout', { method: 'POST' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        account = { ...account, user: null };
+        await OPDB.setMeta('account', account);
+        drawAccount();
+        toast(t('Signed out'));
+      } catch { signOut.disabled = false; toast(navigator.onLine ? t('Could not sign out. Please try again.') : t('Signing out needs a connection.')); }
+    } }, t('Sign out'));
+    accountBox.replaceChildren(head,
+      h('div', { class: 'panel account-card' },
+        h('span', { class: 'avatar big', 'aria-hidden': 'true' }, initial(u) || svg(PERSON)),
+        h('div', { class: 'who' }, h('strong', {}, u.email || t('Signed in')), signOut)));
+    return;
+  }
+
+  if (account && account.signIn === false) {
+    accountBox.replaceChildren(head, h('p', { class: 'hint' }, t(LOGIN_ERROR_LABEL.off)));
+    return;
+  }
+  const msg = h('p', { class: 'err', role: 'alert' });
+  const say = (r) => {
+    if (r.error === 'wait') msg.textContent = r.retryAfter > 120 ? t('Too many emails to this address. Please try again in an hour.') : t('An email was just sent. You can ask again in {n} seconds.', { n: r.retryAfter });
+    else if (r.error === 'code' && r.triesLeft) msg.textContent = t.n(r.triesLeft, 'That code is not right. {n} try left.', 'That code is not right. {n} tries left.');
+    else msg.textContent = t(LOGIN_ERROR_LABEL[r.error] || LOGIN_ERROR_LABEL.send);
+  };
+  const post = async (path, body) => {
+    if (!navigator.onLine) return { error: 'offline' };
+    try { return await (await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); }
+    catch { return { error: navigator.onLine ? 'send' : 'offline' }; }
+  };
+  const pending = pendingLogin();
+
+  if (!pending) {
+    const email = h('input', { type: 'email', name: 'email', autocomplete: 'email', inputmode: 'email', required: true, placeholder: t('you@example.com'), 'aria-label': t('Email address') });
+    const go = h('button', { class: 'icon-btn send', type: 'submit', disabled: true, title: t('Email me a code'), 'aria-label': t('Email me a code') }, svg(SEND));
+    // Same check as the server's: something@something.tld, no spaces.
+    const valid = () => { const v = email.value.trim(); return v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); };
+    const update = () => { go.disabled = !valid(); };
+    email.addEventListener('input', update);
+    email.addEventListener('change', update); // autofill
+    const form = h('form', { class: 'signin', onsubmit: async (e) => {
+      e.preventDefault();
+      if (!valid()) return;
+      go.disabled = true; msg.textContent = '';
+      const address = email.value.trim().toLowerCase();
+      const r = await post('api/login', { email: address, lang: OPI18N.lang });
+      update();
+      if (r.id) { setPendingLogin({ id: r.id, email: address, at: Date.now() }); drawAccount(); return; }
+      say(r);
+    } }, h('label', { class: 'field' }, h('span', {}, t('Register account')), h('span', { class: 'inline-send' }, email, go)), msg);
+    accountBox.replaceChildren(head, form, privacy);
+    return;
+  }
+
+  const code = h('input', { type: 'text', name: 'code', autocomplete: 'one-time-code', inputmode: 'numeric', pattern: '[0-9 ]*', maxlength: '7', required: true, placeholder: '123456', 'aria-label': t('Code from the email') });
+  const go = h('button', { class: 'icon-btn send', type: 'submit', disabled: true, title: t('Sign in'), 'aria-label': t('Sign in') }, svg(ENTER));
+  const codeOk = () => /^\d{6}$/.test(code.value.replace(/\s/g, ''));
+  const updateGo = () => { go.disabled = !codeOk(); };
+  code.addEventListener('input', updateGo);
+  code.addEventListener('change', updateGo); // filled in from the email by the keyboard
+  const again = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+    again.disabled = true; msg.textContent = '';
+    const r = await post('api/login', { email: pending.email, lang: OPI18N.lang });
+    again.disabled = false;
+    if (r.id) { setPendingLogin({ id: r.id, email: pending.email, at: Date.now() }); toast(t('A new code is on its way.')); return; }
+    say(r);
+  } }, t('send a new code'));
+  const other = h('button', { class: 'linkbtn', type: 'button', onclick: () => { setPendingLogin(null); drawAccount(); } }, t('use another address'));
+  const form = h('form', { class: 'signin', onsubmit: async (e) => {
+    e.preventDefault();
+    if (!codeOk()) return;
+    go.disabled = true; msg.textContent = '';
+    const p = pendingLogin() || pending;
+    const r = await post('api/login/verify', { id: p.id, code: code.value });
+    updateGo();
+    if (r.ok) {
+      setPendingLogin(null);
+      account = { ...account, user: { id: r.id, email: p.email, since: null } }; // the address stays on this device
+      await OPDB.setMeta('account', account);
+      await refreshAccount(); drawAccount(); toast(t('Signed in')); return;
+    }
+    say(r);
+    code.select();
+  } },
+    h('p', {}, t.parts('We emailed a code to {email}. Type it here, or open the link in the email on this device.', { email: h('strong', {}, pending.email) })),
+    h('label', { class: 'field' }, h('span', {}, t('Code from the email')), h('span', { class: 'inline-send' }, code, go)), msg,
+    h('p', { class: 'hint small' }, t.parts('No email? Look in spam, wait a minute and {resend}, or {other}.', { resend: again, other })));
+  accountBox.replaceChildren(head, form, privacy);
+}
+
 async function renderWhatsNew() {
   const list = await loadChanges();
   $view.replaceChildren(h('div', { class: 'whatsnew' },
@@ -1580,6 +1759,8 @@ if (!catalog.length && navigator.onLine) {
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
 await render();
+refreshAccount(); // who is signed in
+addEventListener('online', refreshAccount);
 renderStatus();
 
 // Just updated: offer what changed since the version this device last ran

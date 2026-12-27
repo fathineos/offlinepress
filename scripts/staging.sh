@@ -76,7 +76,7 @@ if [ "$mode" = "--fresh-data" ] || [ "$mode" = "--full-data" ]; then
     echo "$SITES" | in_volume 'cat > /data/.sample'
     echo "copied $(wc -l < "$tmp/media-files") media files and $(wc -l < "$tmp/image-files") picture files"
   else
-    in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
+    in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes; DROP TABLE IF EXISTS logins; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
   fi
   in_volume 'chown -R node:node /data'
 fi

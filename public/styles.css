@@ -371,3 +371,43 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 
 /* A source's country */
 .flag { margin-right: .35em; font-size: .95em; line-height: 1; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+
+/* Account (top of Settings): the signed-in person's initial in a circle. */
+.avatar {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-weight: 700; font-size: .95rem; line-height: 1;
+}
+.account-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.account-card .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.account-card .who small { color: var(--muted); }
+.avatar svg { width: 62%; height: 62%; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; }
+.avatar.big { width: 52px; height: 52px; font-size: 1.5rem; flex: none; }
+.account-card .who { flex: 1; }
+.account-card .who strong { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.account-card .who .linkbtn { align-self: flex-start; font-size: .85rem; padding: 2px 0; }
+.linkbtn { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkbtn:disabled { opacity: .5; }
+.hint .linkbtn { padding: 0; }
+.signin .btn:disabled { opacity: .4; cursor: default; }
+.signin .inline-send { position: relative; display: block; }
+.signin .inline-send input { padding-right: 52px; }
+.signin .inline-send .send {
+  position: absolute; right: 5px; top: 5px; bottom: 5px; width: auto; height: auto; aspect-ratio: 1;
+  border-radius: 8px; background: var(--accent); color: #fff;
+}
+.signin .inline-send .send svg { width: 18px; height: 18px; }
+.signin .inline-send .send:hover { background: var(--accent); filter: brightness(1.08); }
+.signin .send:disabled, .signin .send:disabled:hover { background: var(--faint); color: var(--muted); filter: none; cursor: default; }
+.account-card + .hint { margin-top: 14px; }
+.account .err { color: var(--accent); }
+.account .err:empty { display: none; }
+.signin .field { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.signin .field > span:first-child { font-size: .9rem; color: var(--muted); }
+.signin input {
+  width: 100%; font: inherit; font-size: 1.05rem; padding: 10px 14px; border-radius: 12px;
+  border: 1px solid var(--faint); background: var(--card); color: var(--ink);
+}
+.signin input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* The page the email's link opens (from the server). */
+.signin-page { max-width: 30rem; margin: 12vh auto 0; padding: 0 20px; }
+.signin-page .btn { text-decoration: none; display: inline-block; }

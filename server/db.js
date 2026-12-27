@@ -10,6 +10,7 @@ export const db = new DatabaseSync(path.join(config.dataDir, 'offlinepress.db'))
 
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL; -- safe with WAL: a power cut loses at most the last writes, never the database
   CREATE TABLE IF NOT EXISTS articles (
     id           TEXT PRIMARY KEY,
     site_id      TEXT NOT NULL,

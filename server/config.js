@@ -47,6 +47,17 @@ export const config = {
   // NO_EXTERNAL=1 (staging): never contact another server. No scheduled runs, no
   // yt-dlp, and fetch() refuses any address but this machine; it serves what it has.
   noExternal: process.env.NO_EXTERNAL === '1',
+  // Sign in by email: the mail server that sends the codes, as a URL
+  // (smtps://user:password@smtp.example.org:465, or smtp://… for STARTTLS on 587),
+  // and the sender ("OfflinePress <news@example.org>"). Unset: no signing in, everyone
+  // reads anonymously. SMTP_URL=log writes the emails to the server log instead
+  // (trying it out locally). Email is not fetch(): staging sends it too.
+  smtpUrl: process.env.SMTP_URL || '',
+  mailFrom: process.env.MAIL_FROM || '',
+  // The address people open the app at, without the sub-path (https://example.org),
+  // for the link in sign-in emails. Unset: taken from the request (Host and
+  // X-Forwarded-Proto/Host).
+  publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
 };
 
 if (config.noExternal) {
