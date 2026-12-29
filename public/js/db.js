@@ -4,6 +4,9 @@
 // app's origin, so its storage gets names of its own: this suffix on the database,
 // caches and saved settings. The live app keeps the plain names.
 self.OP_NS = /beta\/$/.test(new URL('./', self.location).pathname) ? '-beta' : '';
+// The page (not the service worker): the browser may say the app can be installed
+// before app.js has started; keep that for it (see installApp in app.js).
+if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); self.OP_INSTALL = e; });
 
 (function () {
   const DB_NAME = 'offlinepress' + self.OP_NS;

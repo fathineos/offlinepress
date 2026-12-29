@@ -518,6 +518,68 @@ async function nextUnread(id, filter) {
   return list.find((x) => later.has(x.id)) || list[0] || null;
 }
 
+/*
+ * Installing the app. Chrome, Edge and Android browsers say when it can be installed
+ * (beforeinstallprompt), and our own button then opens their dialog. iPhone and iPad
+ * have no such dialog: we show the steps. Installed, or opened as the installed app: nothing.
+ */
+let installPrompt = self.OP_INSTALL || null; // caught by db.js if it came before this
+addEventListener('beforeinstallprompt', async (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  // Chrome says so a while after the page loads: the list drawn before it gets its card now.
+  if (route().name !== 'home' || $view.querySelector('.install-card')) return;
+  const card = await installHint((await OPDB.listArticles()).length > 0);
+  if (card && route().name === 'home' && !$view.querySelector('.install-card')) $view.prepend(card);
+});
+addEventListener('appinstalled', () => { installPrompt = null; document.querySelectorAll('.install-ui').forEach((el) => el.remove()); });
+const installedApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const appleDevice = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canInstall = () => !installedApp() && (!!installPrompt || appleDevice());
+
+/** Opens the browser's install dialog, or (iPhone) shows the steps in `where`. */
+async function installApp(where) {
+  if (installPrompt) {
+    const p = installPrompt;
+    installPrompt = null; // a prompt can be shown once
+    p.prompt();
+    const { outcome } = await p.userChoice.catch(() => ({}));
+    if (outcome === 'accepted') document.querySelectorAll('.install-ui').forEach((el) => el.remove());
+    else if (!installPrompt) document.querySelectorAll('.install-card').forEach((el) => el.remove()); // no second dialog this visit
+    return;
+  }
+  where?.replaceChildren(appleSteps());
+}
+const appleSteps = () => {
+  const [before, after] = t('On iPhone or iPad: tap Share {icon}, then “Add to Home Screen”.').split('{icon}');
+  return h('span', {}, before, h('span', { class: 'inline-icon', 'aria-hidden': 'true' }, svg(SHARE)), after);
+};
+
+/** Settings: a row while the app isn't installed. */
+function installRow() {
+  if (!canInstall()) return null;
+  const note = h('small', {}, t('Opens from your home screen, full screen, like any other app'));
+  return h('button', { class: 'row install-ui', type: 'button', onclick: () => installApp(note) },
+    h('span', { class: 'label' }, t('Install the app'), note), h('span', { 'aria-hidden': 'true' }, '›'));
+}
+
+/** The list, once it has articles: a suggestion to install, until it's closed (×), Install is clicked, or the app is installed. */
+async function installHint(hasArticles) {
+  if (!hasArticles || !canInstall() || await OPDB.getMeta('installClosed', false)) return null;
+  // An app card at the top of the list: the icon, what it's for, Install; × closes it.
+  const box = h('div', { class: 'install-ui install-card', role: 'note' });
+  const close = () => { box.remove(); OPDB.setMeta('installClosed', true); };
+  const sub = h('small', {}, t('Opens like any other app.'), ' ',
+    h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+      OPDB.setMeta('installClosed', true); // clicked: not shown again (the Settings row stays)
+      if (installPrompt) { box.remove(); await installApp(); } else installApp(sub); // iPhone: the steps, in its place
+    } }, t('Install')));
+  box.append(h('img', { src: 'icons/icon-192.png', alt: '', width: 44, height: 44 }),
+    h('span', { class: 'install-text' }, h('b', {}, t('OfflinePress on your home screen')), sub),
+    h('button', { class: 'install-close', type: 'button', 'aria-label': t('Close'), onclick: close }, '×'));
+  return box;
+}
+
 async function renderHome(restoreScroll) {
   const all = await OPDB.listArticles();
   const filter = getFilter();
@@ -680,7 +742,8 @@ async function renderHome(restoreScroll) {
     !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')) : null);
 
   refresh();
-  $view.replaceChildren(chips, ...(includeRead ? [includeRead] : []), body);
+  const hint = await installHint(all.length > 0);
+  $view.replaceChildren(...(hint ? [hint] : []), chips, ...(includeRead ? [includeRead] : []), body);
   hideBroken(list);
   if (restoreScroll) scrollTo(0, Number(sessionStorage.getItem('scroll') || 0));
 }
@@ -1833,6 +1896,7 @@ async function renderSites() {
 
     h('h2', { class: 'section-title' }, t('About')),
     h('div', { class: 'panel' },
+      installRow(),
       h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, t("What's new"), h('small', {}, t('Version {version} · what changed in each version', { version: APP_VERSION }))), h('span', { 'aria-hidden': 'true' }, '›'))),
 
     h('h2', { class: 'section-title' }, t('Storage')),

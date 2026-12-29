@@ -477,3 +477,14 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 20px 0 4px; }
 .section-head .section-title { margin: 0; }
 .section-head .linkbtn { font-size: .9rem; }
+/* Install the app: the one-time card above the list. */
+.install-card { position: relative; display: flex; gap: 12px; align-items: center; margin: 0 0 14px; padding: 12px 34px 12px 12px;
+  background: var(--card); border: 1px solid var(--faint); border-radius: 14px; }
+.install-card img { width: 44px; height: 44px; border-radius: 11px; flex: none; }
+.install-card .install-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.install-card b { font-size: .92rem; }
+.install-card small { color: var(--muted); font-size: .8rem; }
+.install-card small .linkbtn { padding: 0; font-weight: 600; }
+.install-card .install-close { position: absolute; top: 4px; right: 6px; background: none; border: 0; font-size: 1.25rem; line-height: 1; color: var(--muted); padding: 4px 6px; cursor: pointer; }
+button.row.install-ui { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.inline-icon svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
