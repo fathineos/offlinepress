@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.66.0",
+    "date": "2026-12-29",
+    "changes": [
+      "When you add a source, its latest articles or episodes download right away, without syncing all the others. A note tells you when they're in.",
+      "Search now lists all the sources. Tap one of yours to see its articles, or add a new one. You can type names in Greek or Latin letters.",
+      "On a computer, press Ctrl+K (⌘K on a Mac) to open search from any page.",
+      "Search is cleared when you go to another page."
+    ],
+    "el": [
+      "Όταν προσθέτετε μια πηγή, τα νεότερα άρθρα ή επεισόδιά της κατεβαίνουν αμέσως, χωρίς να συγχρονίζονται όλες οι άλλες. Ένα μήνυμα σας ενημερώνει όταν είναι έτοιμα.",
+      "Η αναζήτηση δείχνει πλέον όλες τις πηγές. Πατήστε μία δική σας για να δείτε τα άρθρα της ή προσθέστε μια νέα. Μπορείτε να γράψετε τα ονόματα με ελληνικά ή λατινικά γράμματα.",
+      "Στον υπολογιστή, πατήστε Ctrl+K (⌘K σε Mac) για να ανοίξετε την αναζήτηση από οποιαδήποτε σελίδα.",
+      "Η αναζήτηση καθαρίζει όταν πηγαίνετε σε άλλη σελίδα."
+    ]
+  },
+  {
     "version": "0.65.0",
     "date": "2026-12-29",
     "changes": [
