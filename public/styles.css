@@ -525,10 +525,13 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 button.row.install-ui { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .inline-icon svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .note-bar { width: min(520px, calc(100% - 32px)); flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 8px 8px 16px; }
-.note-bar .update-head { align-items: flex-start; }
-.note-bar .toast-action { text-decoration: none; align-self: flex-start; }
+.note-bar .update-head { align-items: flex-start; gap: 2px; }
+.note-line { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 2px 0; }
+.note-bar .note-line span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.note-bar .note-line .spin { flex: none; }
+.note-bar .toast-action { flex: none; text-decoration: none; }
 .btn[hidden] { display: none; }
-.note-bar.waiting .update-head > span:first-child { display: flex; align-items: center; gap: 10px; }
+.note-bar.waiting .note-line > span { display: flex; align-items: center; gap: 10px; }
 .note-bar .spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .note-bar .spin { animation: none; } }
 .site-sections { display: contents; } /* redrawn on its own when the server's list comes in */

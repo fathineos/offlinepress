@@ -2685,13 +2685,14 @@ function reloadApp() {
 function showNote(kind, text, action) {
   document.querySelector(`.note-bar[data-kind="${kind}"]`)?.remove();
   const close = () => bar.remove();
+  // Beside the text when both fit on a line, else under it.
+  const act = !action ? null : action.href
+    ? h('a', { class: 'toast-action', href: action.href, onclick: close }, action.label)
+    : h('button', { class: 'toast-action', type: 'button', onclick: () => { close(); action.onclick(); } }, action.label);
   const bar = h('div', { class: 'update-bar note-bar', role: 'status', 'data-kind': kind, 'data-at': Date.now() },
     h('div', { class: 'update-head' },
-      h('span', {}, text),
-      h('button', { class: 'update-close', type: 'button', 'aria-label': t('Dismiss'), onclick: close }, '×')),
-    action ? (action.href
-      ? h('a', { class: 'toast-action', href: action.href, onclick: close }, action.label)
-      : h('button', { class: 'toast-action', type: 'button', onclick: () => { close(); action.onclick(); } }, action.label)) : null);
+      h('div', { class: 'note-line' }, h('span', {}, text), act),
+      h('button', { class: 'update-close', type: 'button', 'aria-label': t('Dismiss'), onclick: close }, '×')));
   document.body.append(bar);
   return bar;
 }
@@ -2713,7 +2714,7 @@ function waitNote(kind) {
 function showSyncNote() {
   if (document.querySelector('.note-bar[data-kind="sync"]')) return;
   showNote('sync', t('Your articles are ready to read. Pictures, podcasts and videos keep downloading in the background.'),
-    route().name !== 'home' ? { label: t('Show articles'), href: '#/' } : null);
+    route().name !== 'home' ? { label: t('Show'), href: '#/' } : null);
 }
 
 /** "A new version is available", what's new in it, and Reload: until reloaded or dismissed. */

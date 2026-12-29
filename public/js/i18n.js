@@ -361,7 +361,6 @@
     'Opens like any other app.': 'Ανοίγει όπως κάθε άλλη εφαρμογή.',
     'Install': 'Εγκατάσταση',
     'Your articles are ready to read. Pictures, podcasts and videos keep downloading in the background.': 'Τα άρθρα σας είναι έτοιμα για διάβασμα. Οι εικόνες, τα podcasts και τα βίντεο συνεχίζουν να κατεβαίνουν στο παρασκήνιο.',
-    'Show articles': 'Προβολή άρθρων',
     'No episodes listed yet.': 'Δεν υπάρχουν ακόμα επεισόδια.',
     'No videos listed yet.': 'Δεν υπάρχουν ακόμα βίντεο.',
     'The list of episodes is ready.': 'Η λίστα επεισοδίων είναι έτοιμη.',
