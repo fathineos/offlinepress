@@ -1682,8 +1682,9 @@ async function statsTab(box) {
         h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, [t('waiting in line'), s.typicalSyncSeconds ? t('a sync takes about {n} min', { n: Math.max(1, Math.round(s.typicalSyncSeconds / 60)) }) : null].filter(Boolean).join(' · ')))),
       ...activitySection(s.activity),
       ...peopleSection(s, d, tile),
-      h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
       ...votesSection(s.votes),
+      h('h2', { class: 'section-title stats-title' }, t('Downloads')),
+      h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
       ...sections.flat().filter(Boolean),
       h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
   };
@@ -1767,14 +1768,14 @@ function activitySection(a) {
  * signed in and not; devices as before when the server doesn't count people yet.
  */
 function peopleSection(s, d, tile) {
-  if (!s.people) return [h('p', { class: 'hint' }, t('Devices that synced')),
+  if (!s.people) return [h('h2', { class: 'section-title stats-title' }, t('Devices that synced')),
     h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever')))];
   const cell = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.users + p.anon)), h('span', {}, label),
     h('span', { class: 'tile-note' }, t('{users} signed in · {anon} not', { users: p.users, anon: p.anon })));
   const P = s.people;
   return [
-    h('p', { class: 'hint' }, t('People who synced')),
-    h('div', { class: 'tiles' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
+    h('h2', { class: 'section-title stats-title' }, t('People who synced')),
+    h('div', { class: 'tiles people' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
   ];
 }
 
@@ -1784,7 +1785,7 @@ function votesSection(v) {
   const tile = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.up + p.down)), h('span', {}, label),
     h('span', { class: 'tile-note' }, `👍 ${p.up} · 👎 ${p.down}`));
   return [
-    h('p', { class: 'hint' }, t('Reactions to “Should more people read this?”')),
+    h('h2', { class: 'section-title stats-title' }, t('Reactions')),
     h('div', { class: 'tiles' }, tile(v.today, t('today')), tile(v.week, t('7 days')), tile(v.month, t('30 days')), tile(v.total, t('ever'))),
   ];
 }

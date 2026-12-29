@@ -269,6 +269,8 @@ audio.player { background: transparent; }
 .tile.now { grid-column: 1 / -1; flex-direction: row; align-items: baseline; justify-content: center; gap: 8px; }
 .tile.now b { font-size: 2rem; }
 .tile.live b { color: var(--ok); }
+.stats-title { font-size: 1.15rem; margin-bottom: 8px; }
+@media (max-width: 480px) { .tiles.people { grid-template-columns: repeat(2, 1fr); } } /* its notes are long words */
 .stats-kind { font: 600 .75rem/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
 table.stats { width: 100%; border-collapse: collapse; font-size: .875rem; }
 table.stats th, table.stats td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--faint); font-variant-numeric: tabular-nums; }
