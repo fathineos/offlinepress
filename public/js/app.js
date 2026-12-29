@@ -659,7 +659,9 @@ async function renderHome(restoreScroll) {
         h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), byVotes ? h('span', { class: 'ups' }, `· 👍 ${recommended.get(a.id).up}`) : null, star),
         h('h2', { lang: a.lang }, a.title),
         a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
-      a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null);
+      a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false',
+        // Not on the server or this device (a site that blocks its pictures): the text takes its room.
+        onerror: (e) => { e.target.closest('.item')?.classList.add('noimg'); e.target.remove(); } }) : null);
     const li = h('li', { class: 'item' + (a.image ? '' : ' noimg') },
       h('div', { class: 'swipe-bg', 'aria-hidden': 'true' },
         h('span', { class: 'swipe-star' }, svg(STAR)), h('span', { class: 'swipe-read' }, svg(TICK))),
