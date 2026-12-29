@@ -15,7 +15,7 @@ import { episodePreview as podcastPreview, storeProgress } from './podcast.js';
 import { videoPreview, videoProgress } from './youtube.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, foldIntoDefaults, sourceMoves } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, foldIntoDefaults, sourceMoves } from './sources.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -661,6 +661,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/admin/sources' && req.method === 'GET') {
         return send(req, res, 200, { ...adminSources(), activity: adminActivity() }, { 'cache-control': 'no-store' });
+      }
+      if (url.pathname === '/api/admin/sources' && req.method === 'POST') {
+        const [status, body] = await addDefault(userOf(req), await readJson(req, 4096));
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
       const md = url.pathname.match(/^\/api\/admin\/sources\/(c[a-f0-9]{8})\/default$/);
       if (md && req.method === 'POST') {

@@ -1436,6 +1436,7 @@ async function adminSourcesTab(box, data) {
       h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
       ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null), log.list])(sourceLogBox(s))));
   box.replaceChildren(
+    addDefaultSource(),
     h('p', { class: 'hint' }, [
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
       data.fetching ? null : t('This server does not sync on its own (staging).'),
@@ -1459,6 +1460,47 @@ async function adminSourcesTab(box, data) {
       } catch { /* next time */ }
     }, 10e3);
   }
+}
+
+/**
+ * The admin adds a default source: any link people may add, offered to everyone
+ * (not in anyone's own list, no limits). One people added already becomes the default.
+ */
+function addDefaultSource() {
+  const msg = h('p', { class: 'err', role: 'alert' });
+  const link = h('input', { type: 'text', name: 'default-source', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+    placeholder: t('Paste a link'), 'aria-label': t('Link of the source') });
+  const go = h('button', { class: 'icon-btn send', type: 'submit', disabled: true, title: t('Add source'), 'aria-label': t('Add source') }, svg(PLUS));
+  const ok = () => /\S+\.\S+/.test(link.value.trim()) && !/\s/.test(link.value.trim());
+  link.addEventListener('input', () => { go.disabled = !ok(); if (msg.classList.contains('warn')) msg.replaceChildren(); });
+  const send = async (ignoreRobots = false) => {
+    if (!ok()) return;
+    go.disabled = link.disabled = true;
+    msg.className = 'hint'; msg.textContent = t('Looking for its feed…');
+    let r;
+    try {
+      const res = await fetch('api/admin/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link.value.trim(), ...(ignoreRobots ? { ignoreRobots } : {}) }) });
+      r = await res.json();
+    } catch { r = { error: navigator.onLine ? 'failed' : 'offline' }; }
+    link.disabled = false; go.disabled = !ok();
+    msg.className = 'err';
+    if (r.error === 'robots') {
+      msg.className = 'hint warn';
+      msg.replaceChildren(h('span', { class: 'warn-icon' }, svg(WARN)), h('span', {}, `${t(SOURCE_ERROR_LABEL.robots)} `,
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => send(true) }, t('Add anyway'))));
+      return;
+    }
+    if (!r.source) { msg.textContent = t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed); return; }
+    msg.textContent = '';
+    toast(r.builtin ? t('{name} is a default source already', { name: r.name })
+      : r.madeDefault ? t('{name} is a default source now', { name: r.name })
+      : t('Added {name} as a default source: its first articles are on their way', { name: r.name }));
+    await render();
+  };
+  return h('form', { class: 'signin admin-add', onsubmit: (e) => { e.preventDefault(); send(); } },
+    h('label', { class: 'field' }, h('span', {}, t('Add a default source'), ' ', h('small', { class: 'try-tag' }, t('(offered to everyone)'))),
+      h('span', { class: 'inline-send' }, link, go)),
+    msg);
 }
 
 /** The admin's Overview: usage, live (every 10 seconds). */

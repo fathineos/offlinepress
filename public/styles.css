@@ -471,3 +471,5 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 /* Log and Make default: small links side by side; an open log's lines under them. */
 .admin .row-actions { display: flex; gap: 18px; align-items: baseline; margin-top: 2px; }
 .admin .row-actions .linkbtn { font-size: .82rem; padding: 2px 0; }
+/* Admin, Sources: add a default source, above the list. */
+.admin .admin-add { margin: 0 0 18px; }

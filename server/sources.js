@@ -30,7 +30,8 @@ const q = {
   byId: db.prepare('SELECT * FROM custom_sources WHERE id = ?'),
   byFeed: db.prepare('SELECT * FROM custom_sources WHERE feed = ?'),
   all: db.prepare('SELECT * FROM custom_sources'),
-  makeShared: db.prepare('UPDATE custom_sources SET shared = 1 WHERE id = ?'),
+  makeShared: db.prepare('UPDATE custom_sources SET shared = 1, site = ? WHERE id = ?'),
+  addShared: db.prepare('INSERT INTO custom_sources (id, feed, site, created_at, shared) VALUES (?, ?, ?, ?, 1)'),
   unlinkAll: db.prepare('DELETE FROM user_sources WHERE source_id = ?'),
   addMove: db.prepare('INSERT OR REPLACE INTO source_moves (old_id, new_id, at) VALUES (?, ?, ?)'),
   moves: db.prepare('SELECT old_id, new_id FROM source_moves'),
@@ -407,11 +408,22 @@ function roomFor(userId, site) {
  * `request`: the admin adding a link for a request (the person's, or the feed
  * they found): no try limit, and the request's own place under the limit.
  */
-function add(userId, body, request = null) {
-  return importing.run({ ignoreRobots: body?.ignoreRobots === true }, () => adding(userId, body, request));
+function add(userId, body, request = null, asDefault = false) {
+  return importing.run({ ignoreRobots: body?.ignoreRobots === true }, () => adding(userId, body, request, asDefault));
 }
 
-async function adding(userId, body, request) {
+/**
+ * The admin adds a default source: found and checked as one people add, but offered
+ * to everyone, in nobody's own list; no limits, and nothing waits for a request.
+ */
+export function addDefault(userId, body) {
+  return online.run(true, () => add(userId, body, null, true));
+}
+
+// A default keeps as many episodes as sites.json's shows (people's own: SHOW_EPISODES).
+const asDefaultSite = (site) => { const { maxItems, ...rest } = site; return rest; };
+
+async function adding(userId, body, request, asDefault = false) {
   const input = String(body?.url || '').slice(0, 2000);
   const done = (source, error, detail) => {
     q.log.run(Date.now(), userId, input, source, error,
@@ -420,11 +432,11 @@ async function adding(userId, body, request) {
     const had = source && !request && q.pendingFor.get(userId, input);
     if (had) { q.resolve.run('added', source, null, Date.now(), had.id); log(`sources: request ${had.id} added as ${source} (tried again)`); }
   };
-  if (!request && q.tries.get(userId, Date.now() - 3600e3).n >= TRIES_PER_HOUR) return [429, { error: 'wait' }];
+  if (!request && !asDefault && q.tries.get(userId, Date.now() - 3600e3).n >= TRIES_PER_HOUR) return [429, { error: 'wait' }];
   const u = toUrl(input);
   if (!u) { done(null, 'url'); return [400, { error: 'url' }]; }
   // Waiting requests count: each may become a source.
-  if (q.count.get(userId).n + q.pendingCount.get(userId).n - (request || q.pendingFor.get(userId, input) ? 1 : 0) >= MAX_PER_USER) {
+  if (!asDefault && q.count.get(userId).n + q.pendingCount.get(userId).n - (request || q.pendingFor.get(userId, input) ? 1 : 0) >= MAX_PER_USER) {
     done(null, 'limit'); return [400, { error: 'limit', max: MAX_PER_USER }];
   }
   robotsCache.clear();
@@ -438,6 +450,14 @@ async function adding(userId, body, request) {
       || (!s.type && found.kind === 'feed' && /^\/?$/.test(u.pathname) && hostOf(s.url) === hostOf(u.href)));
     if (builtin) { done(builtin.id, null, 'already offered'); return [200, { source: builtin.id, name: builtin.name, builtin: true }]; }
     const known = q.byFeed.get(found.url) || q.all.all().find((r) => sameFeed(r.feed, found.url));
+    if (known && asDefault) {
+      // One people added: it becomes the default.
+      const site = JSON.parse(known.site);
+      if (known.shared) { done(known.id, null, 'already a default'); return [200, { source: known.id, name: site.name, builtin: true }]; }
+      makeDefault(known.id);
+      done(known.id, null, 'added by someone before: made a default');
+      return [200, { source: known.id, name: site.name, madeDefault: true }];
+    }
     if (known) {
       const site = JSON.parse(known.site);
       if (!mySourceIds(userId).has(known.id)) { const full = roomFor(userId, site); if (full) throw full; }
@@ -445,18 +465,19 @@ async function adding(userId, body, request) {
       done(known.id, null, 'added by someone before');
       return [200, { source: known.id, name: site.name, ...(site.limited ? { limited: true } : {}) }];
     }
-    const site = { id: 'c' + crypto.randomBytes(4).toString('hex'), ...(await makeSite(found)) };
-    const full = roomFor(userId, site);
-    if (full) throw full;
+    let site = { id: 'c' + crypto.randomBytes(4).toString('hex'), ...(await makeSite(found)) };
+    if (asDefault) site = asDefaultSite(site);
+    else { const full = roomFor(userId, site); if (full) throw full; }
     db.exec('BEGIN');
     try {
-      q.add.run(site.id, site.feed, JSON.stringify(site), Date.now());
-      q.link.run(userId, site.id, Date.now());
+      if (asDefault) q.addShared.run(site.id, site.feed, JSON.stringify(site), Date.now());
+      else { q.add.run(site.id, site.feed, JSON.stringify(site), Date.now()); q.link.run(userId, site.id, Date.now()); }
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     const lim = site.limited ? ' (limited access: the articles block us)' : '';
-    done(site.id, null, `${site.type || 'news'}: ${site.feed}${note}${lim}`);
-    log(`sources: added ${site.id} (${site.type || 'news'}) ${site.feed}${note}${lim}`);
+    const as = asDefault ? ' as a default' : '';
+    done(site.id, null, `${site.type || 'news'}: ${site.feed}${note}${lim}${as}`);
+    log(`sources: added ${site.id} (${site.type || 'news'}) ${site.feed}${note}${lim}${as}`);
     // Its first articles, now; removed meanwhile, what that fetch brought goes too.
     const first = fetchOne(site).catch((e) => log(`sources: first fetch of ${site.id} failed: ${e.message}`))
       .finally(() => { fetching.delete(site.id); if (!q.byId.get(site.id)) purge(site); });
@@ -468,7 +489,7 @@ async function adding(userId, body, request) {
     log(`sources: could not add ${JSON.stringify(input)}: ${code}: ${e.message}`);
     const out = { error: code, ...(code.startsWith('limit-') ? { max: MAX_KIND[code.slice(6)] } : {}) };
     // The admin may find a way: it waits for them (once per link and person).
-    if (!request && REQUESTABLE.has(code)) {
+    if (!request && !asDefault && REQUESTABLE.has(code)) {
       const had = q.pendingFor.get(userId, input);
       out.request = had?.id || 'r' + crypto.randomBytes(6).toString('hex');
       if (!had) {
@@ -491,7 +512,7 @@ export function makeDefault(id) {
   if (row.shared) return [409, { error: 'already' }];
   const people = q.users.get(id).n;
   db.exec('BEGIN');
-  try { q.makeShared.run(id); q.unlinkAll.run(id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try { q.makeShared.run(JSON.stringify(asDefaultSite(JSON.parse(row.site))), id); q.unlinkAll.run(id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
   const name = JSON.parse(row.site).name;
   log(`sources: ${id} (${name}) made a default; out of ${people} people's own lists`);
   return [200, { ok: true, name }];
