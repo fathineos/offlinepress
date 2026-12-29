@@ -327,8 +327,10 @@
       try {
         const r = await get('api/sites', { cache: 'no-store', signal });
         if (r.ok) {
-          const catalog = (await r.json()).sites;
+          const { sites: catalog, moved = {} } = await r.json();
           await OPDB.setMeta('catalog', catalog);
+          // A source that became another (one people added, now a default): the new one instead.
+          if (settings.sites.some((id) => moved[id])) settings = await OPDB.saveSettings({ sites: [...new Set(settings.sites.map((id) => moved[id] || id))] });
           // Sites the server no longer offers: turn them off (removeDeselected then clears them).
           const offered = new Set(catalog.map((s) => s.id));
           if (settings.sites.some((id) => !offered.has(id))) settings = await OPDB.saveSettings({ sites: settings.sites.filter((id) => offered.has(id)) });

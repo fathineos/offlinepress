@@ -175,6 +175,17 @@ if (!haveStatus.has('added_total')) {
     UPDATE site_status SET added_total = (SELECT count(*) FROM
       (SELECT id FROM articles WHERE site_id = site_status.site_id UNION SELECT article_id FROM downloads WHERE site_id = site_status.site_id))`);
 }
+// A source people added that the admin made a default (offered to everyone, in
+// nobody's own list), and sources folded into a sites.json one with the same feed
+// (old id -> new, so phones switch their choice over).
+if (!new Set(db.prepare('PRAGMA table_info(custom_sources)').all().map((c) => c.name)).has('shared')) {
+  db.exec('ALTER TABLE custom_sources ADD COLUMN shared INTEGER NOT NULL DEFAULT 0');
+}
+db.exec(`CREATE TABLE IF NOT EXISTS source_moves (
+  old_id TEXT PRIMARY KEY,
+  new_id TEXT NOT NULL,
+  at     INTEGER NOT NULL
+)`);
 // The account a device was signed in to when last seen (NULL: not signed in), so
 // stats count a person once however many devices they use.
 if (!new Set(db.prepare('PRAGMA table_info(devices)').all().map((c) => c.name)).has('user_id')) {

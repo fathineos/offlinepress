@@ -16,7 +16,7 @@ import Parser from 'rss-parser';
 import { config, online, mayGoOnline } from './config.js';
 import { db } from './db.js';
 import { extract } from './extract-pool.js';
-import { builtinSites, fetchOne, purgeSite, shortDescription } from './fetcher.js';
+import { builtinSites, fetchOne, loadSites, purgeSite, shortDescription } from './fetcher.js';
 import { listVideos, youtubePage } from './youtube.js';
 import { fetchWithTimeout, log } from './util.js';
 
@@ -30,6 +30,10 @@ const q = {
   byId: db.prepare('SELECT * FROM custom_sources WHERE id = ?'),
   byFeed: db.prepare('SELECT * FROM custom_sources WHERE feed = ?'),
   all: db.prepare('SELECT * FROM custom_sources'),
+  makeShared: db.prepare('UPDATE custom_sources SET shared = 1 WHERE id = ?'),
+  unlinkAll: db.prepare('DELETE FROM user_sources WHERE source_id = ?'),
+  addMove: db.prepare('INSERT OR REPLACE INTO source_moves (old_id, new_id, at) VALUES (?, ?, ?)'),
+  moves: db.prepare('SELECT old_id, new_id FROM source_moves'),
   add: db.prepare('INSERT INTO custom_sources (id, feed, site, created_at) VALUES (?, ?, ?, ?)'),
   link: db.prepare('INSERT OR IGNORE INTO user_sources (user_id, source_id, added_at) VALUES (?, ?, ?)'),
   unlink: db.prepare('DELETE FROM user_sources WHERE user_id = ? AND source_id = ?'),
@@ -428,7 +432,8 @@ async function adding(userId, body, request) {
   try {
     if (!mayGoOnline()) throw new ImportError('off', 'NO_EXTERNAL: this server reads nothing from outside');
     const found = await findFeed(u);
-    const builtin = builtinSites().find((s) => sameFeed(s.feed, found.url) || sameFeed(s.feed, u.href)
+    // Every default: sites.json's, and those the admin made defaults.
+    const builtin = loadSites().filter((s) => !s.custom).find((s) => sameFeed(s.feed, found.url) || sameFeed(s.feed, u.href)
       // A site's home page, for a news site we already offer: that one.
       || (!s.type && found.kind === 'feed' && /^\/?$/.test(u.pathname) && hostOf(s.url) === hostOf(u.href)));
     if (builtin) { done(builtin.id, null, 'already offered'); return [200, { source: builtin.id, name: builtin.name, builtin: true }]; }
@@ -474,6 +479,44 @@ async function adding(userId, body, request) {
     return [code === 'failed' ? 500 : 400, out];
   }
 }
+
+/**
+ * The admin makes a source people added a default: offered to everyone, under the
+ * same id (phones keep what they have), and no longer in anyone's own list (so it
+ * no longer counts towards their limit).
+ */
+export function makeDefault(id) {
+  const row = q.byId.get(id);
+  if (!row) return [404, { error: 'notfound' }];
+  if (row.shared) return [409, { error: 'already' }];
+  const people = q.users.get(id).n;
+  db.exec('BEGIN');
+  try { q.makeShared.run(id); q.unlinkAll.run(id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  const name = JSON.parse(row.site).name;
+  log(`sources: ${id} (${name}) made a default; out of ${people} people's own lists`);
+  return [200, { ok: true, name }];
+}
+
+/**
+ * Sources people added whose feed sites.json now offers too: they go, for the
+ * sites.json one (their data deleted; that one has its own). Phones switch over
+ * by the moves api/sites lists. Run at start, as sites.json changes with a deploy.
+ */
+export function foldIntoDefaults() {
+  const builtin = builtinSites();
+  for (const row of q.all.all()) {
+    const b = builtin.find((s) => sameFeed(s.feed, row.feed));
+    if (!b) continue;
+    const site = JSON.parse(row.site);
+    db.exec('BEGIN');
+    try { q.addMove.run(row.id, b.id, Date.now()); q.unlinkAll.run(row.id); q.drop.run(row.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+    log(`sources: ${row.id} (${site.name}) is in sites.json now, as ${b.id}: folded into it`);
+    if (!fetching.has(row.id)) purge(site);
+  }
+}
+
+/** Sources that became another (old id -> new), for phones to switch their choice. */
+export const sourceMoves = () => Object.fromEntries(q.moves.all().map((r) => [r.old_id, r.new_id]));
 
 /** How many sources a person may have (waiting requests count), for the app. */
 export const SOURCE_MAX = MAX_PER_USER;
@@ -541,7 +584,7 @@ function purge(site) {
 export function removeSource(userId, id) {
   q.unlink.run(userId, id);
   const row = q.byId.get(id);
-  if (row && !q.users.get(id).n) {
+  if (row && !row.shared && !q.users.get(id).n) {
     q.drop.run(id);
     log(`sources: removed ${id}, nobody has it`);
     if (!fetching.has(id)) purge(JSON.parse(row.site)); // else once that fetch ends

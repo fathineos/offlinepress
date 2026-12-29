@@ -1408,9 +1408,25 @@ async function adminSourcesTab(box, data) {
   const KIND_LABEL = { news: t('News'), podcast: t('Podcasts'), video: t('Video') };
   const order = (x, y) => (y.lastError ? 1 : 0) - (x.lastError ? 1 : 0) || y.devices.month - x.devices.month || x.name.localeCompare(y.name);
   const failing = data.sources.filter((s) => s.lastError).length;
+  // One people added: the admin may make it a default (offered to everyone, in nobody's own list).
+  const makeDefault = (s) => {
+    const btn = h('button', { class: 'linkbtn', type: 'button' }, t('Make default'));
+    btn.onclick = async () => {
+      if (!confirm(t('Make {name} a default source, offered to everyone? It leaves the own lists of those who added it, and stops counting towards their limit; they keep what they have.', { name: s.name }))) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch(`api/admin/sources/${encodeURIComponent(s.id)}/default`, { method: 'POST' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        toast(t('{name} is a default source now', { name: s.name }));
+        render();
+      } catch { btn.disabled = false; toast(t('Could not do it. Please try again.')); }
+    };
+    return btn;
+  };
   const row = (s) => h('div', { class: 'row' + (s.lastError ? ' failing' : '') },
     h('span', { class: 'label' },
       h('span', {}, s.name, s.custom ? h('small', { class: 'tag' }, t.n(s.accounts, '{n} account', '{n} accounts')) : null,
+        s.shared ? h('small', { class: 'tag' }, t('Made default')) : null,
         s.limited ? h('small', { class: 'tag limited' }, t('Limited access')) : null),
       busy(s),
       s.lastError ? h('small', { class: 'err' }, `${t('Failed')} ${ago(s.lastRun)}: ${s.lastError}${s.lastOk ? ` · ${t('last worked {when}', { when: ago(s.lastOk) })}` : ''}`) : null,
@@ -1418,7 +1434,7 @@ async function adminSourcesTab(box, data) {
         `${t('Stored')}: ${num(s.stored)}${s.kind === 'podcast' && s.listed ? ` / ${num(s.listed)}` : ''}`,
         `${t('Ever added')}: ${num(s.addedTotal)}`].join(' · ')),
       h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
-      sourceLogBox(s)));
+      ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null), log.list])(sourceLogBox(s))));
   box.replaceChildren(
     h('p', { class: 'hint' }, [
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
@@ -1535,7 +1551,7 @@ function sourceLogBox(s) {
       h('span', { class: 'log-meta' }, [l.why ? t(WHY_LABEL[l.why] || l.why) : null, l.bytes ? mb(l.bytes) : null,
         l.seconds ? t('{n} s', { n: l.seconds }) : null].filter(Boolean).join(' · '))))));
   };
-  return h('div', { class: 'log-wrap' }, btn, list);
+  return { btn, list }; // the link goes with the row's other links, the lines under them
 }
 
 const WHY_LABEL = { run: 'Scheduled run', import: 'First import', request: 'Asked for by a device' };
@@ -1632,7 +1648,12 @@ async function renderSites() {
   if (navigator.onLine) {
     try {
       const r = await fetch('api/sites', { cache: 'no-store' });
-      if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); }
+      if (r.ok) {
+        const { sites, moved = {} } = await r.json();
+        catalog = sites; await OPDB.setMeta('catalog', catalog);
+        // A source that became another (one people added, now a default): the new one is on instead.
+        if (settings.sites.some((id) => moved[id])) settings = await OPDB.saveSettings({ sites: [...new Set(settings.sites.map((id) => moved[id] || id))] });
+      }
     } catch { /* use cached catalog */ }
   }
   watchImports();

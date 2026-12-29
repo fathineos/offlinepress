@@ -17,10 +17,13 @@ const parser = new Parser({
 /** The sources sites.json offers everyone. */
 export const builtinSites = () => JSON.parse(fs.readFileSync(config.sitesFile, 'utf8'));
 
-const customRows = db.prepare('SELECT site FROM custom_sources ORDER BY created_at');
-/** Every source the server fetches: sites.json, then those people added (custom: true). */
+const customRows = db.prepare('SELECT site, shared FROM custom_sources ORDER BY created_at');
+/**
+ * Every source the server fetches: sites.json, then those people added (custom: true),
+ * or, made a default by the admin, offered to everyone (shared: true).
+ */
 export function loadSites() {
-  return [...builtinSites(), ...customRows.all().map((r) => ({ ...JSON.parse(r.site), custom: true }))];
+  return [...builtinSites(), ...customRows.all().map((r) => ({ ...JSON.parse(r.site), ...(r.shared ? { shared: true } : { custom: true }) }))];
 }
 
 function itemImage(item) {
@@ -197,7 +200,7 @@ async function runSite(site, why = 'run') {
     if (site.type === 'youtube') {
       const { added, listing } = await fetchYouTubeSite(site, why);
       n = added;
-      if (site.custom) fillYouTubeSite(site, listing);
+      if (site.custom || site.shared) fillYouTubeSite(site, listing);
     } else n = site.type === 'podcast' ? await fetchPodcastSite(site, why) : await fetchSite(site, why);
     q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
     if (n) q.countAdded.run(n, site.id);

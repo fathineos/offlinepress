@@ -222,7 +222,11 @@ else gets 403 from `/api/admin/*`. Three tabs:
   added (`site_status.added_total`, counted per run, started from what's on record), and
   devices that downloaded from it in 7 and 30 days (the server doesn't know which sources a
   phone has on); for sources people added, the accounts that have it. A source being worked on
-  says what and at which step. *Log* opens its last 200 lines (`source_log`, 60 days): runs
+  says what and at which step. A source people added has *Make default*: offered to everyone
+  from then on under the same id (phones keep what they have), out of everyone's own list and
+  limit (`custom_sources.shared`). One whose feed `sites.json` gets too is folded into that
+  entry at start: its row and data go, and `api/sites` lists the move (`moved`, old id → new)
+  so phones switch their choice over. *Log* opens its last 200 lines (`source_log`, 60 days): runs
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
 

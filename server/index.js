@@ -15,7 +15,7 @@ import { episodePreview as podcastPreview, storeProgress } from './podcast.js';
 import { videoPreview, videoProgress } from './youtube.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, foldIntoDefaults, sourceMoves } from './sources.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -75,7 +75,8 @@ function apiSites(req, res) {
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,
   }));
-  send(req, res, 200, { sites, serverTime: Date.now() }, { ...CORS, vary: 'cookie' });
+  // moved: sources that became another (one people added, now in sites.json), old id -> new.
+  send(req, res, 200, { sites, moved: sourceMoves(), serverTime: Date.now() }, { ...CORS, vary: 'cookie' });
 }
 
 const PAGE = 200;
@@ -475,7 +476,7 @@ function adminSources() {
     sources: loadSites().map((s) => {
       const st = status.get(s.id), d = devices.get(s.id);
       return {
-        id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, limited: !!s.limited, feed: s.feed, url: s.url,
+        id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
         lastRun: st?.last_run || null, lastOk: st?.last_ok || null, lastError: st?.last_error || null, lastAdded: st?.added ?? null, addedTotal: st?.added_total || 0,
         stored: stored.get(s.id) || 0, listed: listed.get(s.id) || 0,
         devices: { week: d?.week || 0, month: d?.month || 0, total: d?.total || 0 },
@@ -661,6 +662,11 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/admin/sources' && req.method === 'GET') {
         return send(req, res, 200, { ...adminSources(), activity: adminActivity() }, { 'cache-control': 'no-store' });
       }
+      const md = url.pathname.match(/^\/api\/admin\/sources\/(c[a-f0-9]{8})\/default$/);
+      if (md && req.method === 'POST') {
+        const [status, body] = makeDefault(md[1]);
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
       const ar = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})$/);
       if (ar && req.method === 'POST') {
         const [status, body] = await answerRequest(ar[1], await readJson(req, 4096));
@@ -721,6 +727,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
+  try { foldIntoDefaults(); } catch (e) { log('sources: folding into sites.json failed', e); }
   try { const n = fillSlugs(); if (n) log(`slugs: named ${n} articles`); } catch (e) { log('slug error', e); }
   convertOriginals().catch((e) => log('image conversion error', e)) // older caches only
     .then(prepareStoredImages) // and any stored article's images not ready yet

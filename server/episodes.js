@@ -23,7 +23,7 @@ async function work() {
       if (!site) throw new Error('episode not found');
       // A source someone added may go online on staging (OWN_SOURCES_ONLINE), as its add did.
       const store = () => (site.type === 'youtube' ? storeVideo : storeEpisode)(site, JSON.parse(e.item), 'request');
-      if (!q.hasArticle.get(working)) await (site.custom ? online.run(true, store) : store());
+      if (!q.hasArticle.get(working)) await (site.custom || site.shared ? online.run(true, store) : store());
       if (!q.hasArticle.get(working)) throw new Error('could not download');
     } catch (err) {
       failed.set(working, err.message);
