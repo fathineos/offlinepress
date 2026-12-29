@@ -329,9 +329,20 @@ async function sync({ manual = false } = {}) {
     progress = { phase: 'articles', done: 0, total: settings.sites.length };
     renderStatus();
     let queued = false;
+    // The first sync (nothing on the device yet): once the articles are in, a note
+    // that they can be read now, while pictures, podcasts and videos go on downloading.
+    let first = !(await OPDB.listArticles()).length;
     const r = await OPSync.run({
       onProgress: (p) => {
         progress = p;
+        if (first && p.phase !== 'articles' && p.phase !== 'queued') {
+          first = false;
+          OPDB.listArticles().then((all) => {
+            if (!all.length) return;
+            if (route().name === 'home') render();
+            showSyncNote();
+          });
+        }
         if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (progress) renderStatus(); }); }
       },
     });
@@ -352,6 +363,9 @@ async function sync({ manual = false } = {}) {
     toast(t('Sync failed: {error}', { error: e.message }));
   } finally {
     progress = null;
+    // Done: nothing left in the background (a note that just came stays a few seconds, to be read).
+    const note = document.querySelector('.sync-note');
+    if (note) setTimeout(() => note.remove(), Math.max(0, 6000 - (Date.now() - note.dataset.at)));
     renderStatus();
     if (route().name !== 'article') render();
   }
@@ -2280,6 +2294,11 @@ function drawAccount() {
       const address = email.value.trim().toLowerCase();
       const r = await post('api/login', { email: address, lang: OPI18N.lang });
       update();
+      if (r.ok) { // beta: signed in without a code
+        account = { ...account, user: { id: r.id, email: address, since: null } };
+        await OPDB.setMeta('account', account);
+        await refreshAccount(); drawAccount(); toast(t('Signed in')); return;
+      }
       if (r.id) { setPendingLogin({ id: r.id, email: address, at: Date.now() }); drawAccount(); return; }
       say(r);
     } }, h('label', { class: 'field' }, h('span', {}, t('Sign up / Sign in')), h('span', { class: 'inline-send' }, email, go)), msg);
@@ -2294,11 +2313,6 @@ function drawAccount() {
   code.addEventListener('input', updateGo);
   code.addEventListener('change', updateGo); // filled in from the email by the keyboard
   const again = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
-      if (r.ok) { // beta: signed in without a code
-        account = { ...account, user: { id: r.id, email: address, since: null } };
-        await OPDB.setMeta('account', account);
-        await refreshAccount(); drawAccount(); toast(t('Signed in')); return;
-      }
     again.disabled = true; msg.textContent = '';
     const r = await post('api/login', { email: pending.email, lang: OPI18N.lang });
     again.disabled = false;
@@ -2339,6 +2353,17 @@ async function renderWhatsNew() {
 function reloadApp() {
   if (OPSync.running && !confirm(t('A sync is running. Reload now and stop it?'))) return;
   location.reload();
+}
+
+/** The first sync: its articles are here; the rest goes on in the background (an info bar, as for updates). */
+function showSyncNote() {
+  if (document.querySelector('.sync-note')) return;
+  const bar = h('div', { class: 'update-bar sync-note', role: 'status', 'data-at': Date.now() },
+    h('div', { class: 'update-head' },
+      h('span', {}, t('Your articles are ready to read. Pictures, podcasts and videos keep downloading in the background.')),
+      h('button', { class: 'update-close', type: 'button', 'aria-label': t('Dismiss'), onclick: () => bar.remove() }, '×')),
+    route().name !== 'home' ? h('a', { class: 'toast-action', href: '#/', onclick: () => bar.remove() }, t('Show articles')) : null);
+  document.body.append(bar);
 }
 
 /** "A new version is available", what's new in it, and Reload: until reloaded or dismissed. */
