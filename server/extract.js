@@ -100,7 +100,7 @@ function dropBoilerplate(root) {
   for (const el of [...root.querySelectorAll('p, div, span, li, h2, h3, h4, h5, h6, strong')].reverse()) {
     if (!el.isConnected || textLen(el) > 220) continue;
     const t = fold(el.textContent);
-    const promo = el.querySelector('a[href*="news.google.com/publications"]');
+    const promo = el.querySelector('a[href*="news.google.com/publications"], a[href*="google.com/preferences/source"]');
     if (promo || BOILERPLATE.some((re) => re.test(t))) el.remove();
   }
 }
