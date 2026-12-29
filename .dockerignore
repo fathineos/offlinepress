@@ -1,4 +1,6 @@
-node_modules
-data
-.git
-test-results
+# Only what the app's image needs (test/Dockerfile has a list of its own).
+*
+!package.json
+!package-lock.json
+!server
+!public

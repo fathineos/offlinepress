@@ -1,0 +1,5 @@
+# Only what the test image needs.
+*
+!package-lock.json
+!test/lib.mjs
+!test/features
