@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { config } from './config.js';
-import { q } from './db.js';
+import { config, online } from './config.js';
+import { db, q } from './db.js';
 import { fetchWithTimeout, hash, log } from './util.js';
 
 const dir = path.join(config.dataDir, 'images');
@@ -119,10 +119,17 @@ const PREPARE_AT_ONCE = 3;
 const toPrepare = [];
 const queued = new Set();
 let preparing = 0;
+// Pictures of sources people added, which may go online under NO_EXTERNAL (staging):
+// the queue and a phone asking later run outside the work that found them.
+const mayGo = new Set();
+const prepared = (h) => (mayGo.has(h) ? online.run(true, () => ensureVariants(h)) : ensureVariants(h))
+  .then((ok) => { if (ok) mayGo.delete(h); return ok; });
 
 /** Queue images (hashes) to be downloaded and converted now. */
 export function prepareImages(hashes) {
+  const go = online.getStore() === true;
   for (const h of hashes) {
+    if (go && !hasAll(h)) mayGo.add(h);
     if (queued.has(h) || hasAll(h)) continue;
     queued.add(h);
     toPrepare.push(h);
@@ -132,7 +139,7 @@ export function prepareImages(hashes) {
     (async () => {
       while (toPrepare.length) {
         const h = toPrepare.shift();
-        try { await ensureVariants(h); } catch { /* logged; a phone asking retries */ }
+        try { await prepared(h); } catch { /* logged; a phone asking retries */ }
         queued.delete(h);
       }
       preparing--;
@@ -143,6 +150,19 @@ export function prepareImages(hashes) {
 /** At startup: images of stored articles that aren't ready yet (from before this, or interrupted). */
 export function prepareStoredImages() {
   prepareImages(q.allImageHashes.all().map((r) => r.hash));
+}
+
+/**
+ * At start, under NO_EXTERNAL with OWN_SOURCES_ONLINE (staging): the missing pictures of
+ * sources people added, which may go online (as they could not before this).
+ */
+export function prepareOwnSourceImages() {
+  if (!config.noExternal || !config.ownSourcesOnline) return;
+  const hashes = new Set();
+  for (const r of db.prepare('SELECT image, content FROM articles WHERE site_id IN (SELECT id FROM custom_sources)').iterate()) {
+    for (const m of `${r.image || ''} ${r.content || ''}`.matchAll(/img\/([a-f0-9]{24})/g)) if (!hasAll(m[1])) hashes.add(m[1]);
+  }
+  if (hashes.size) { log(`pictures: ${hashes.size} of sources people added to download`); online.run(true, () => prepareImages([...hashes])); }
 }
 
 /** Size on disk of an image at a quality, or null when it isn't ready. */
@@ -157,7 +177,7 @@ export async function getImage(h, quality = 'high') {
   if (hit) return hit;
   // Archived: only the low version is kept, whatever quality was asked for.
   if (q.getImage.get(h)?.demoted) return cached(variantFile(h, 'low'));
-  if (!(await ensureVariants(h))) return null;
+  if (!(await prepared(h))) return null;
   return cached(variantFile(h, quality));
 }
 

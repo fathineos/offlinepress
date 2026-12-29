@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { config, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
 import { fetchAll, fetchFull, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
-import { convertOriginals, getImage, imageSize, prepareStoredImages, pruneOrphanImages } from './images.js';
+import { convertOriginals, getImage, imageSize, prepareOwnSourceImages, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
@@ -732,6 +732,7 @@ server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
   try { foldIntoDefaults(); } catch (e) { log('sources: folding into sites.json failed', e); }
+  try { prepareOwnSourceImages(); } catch (e) { log('pictures of sources people added', e); }
   try { const n = fillSlugs(); if (n) log(`slugs: named ${n} articles`); } catch (e) { log('slug error', e); }
   convertOriginals().catch((e) => log('image conversion error', e)) // older caches only
     .then(prepareStoredImages) // and any stored article's images not ready yet
