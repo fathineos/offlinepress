@@ -453,6 +453,8 @@ async function render() {
   if (r.name === 'article' && lastArticle !== r.id) backToShow = lastRoute === 'show' || lastRoute === 'episode'; // not after "next"
   lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
+  // A search is kept while its results are read, and cleared on going to another page.
+  if (!['search', 'article', 'episode'].includes(r.name)) sessionStorage.removeItem('search');
   // The gear is lit on the settings pages; tapping it there goes back to the list.
   const inSettings = r.name === 'sites' || r.name === 'whatsnew' || r.name === 'admin';
   const gear = document.getElementById('sites-btn');
@@ -1125,6 +1127,7 @@ async function renderSearch() {
 
   let timer = null, seq = 0;
   const run = async () => {
+    if (!input.isConnected) return; // left the page meanwhile
     const text = input.value.trim();
     sessionStorage.setItem('search', input.value);
     const mine = ++seq;
