@@ -6,6 +6,10 @@ import { config } from './config.js';
 import { extractArticle } from './extract.js';
 import { log } from './util.js';
 
+// Without a limit each worker lets its memory grow for as long as pages keep coming (GBs
+// together, in a big run). With it they clean up sooner; only a page of several MB, nearly all
+// links, needs more: it is dropped, and its worker replaced.
+const MEMORY = { maxOldGenerationSizeMb: 1024, maxYoungGenerationSizeMb: 32 };
 const TIMEOUT_MS = 60e3; // a page that takes longer is dropped (and its worker replaced)
 
 if (!isMainThread) {
@@ -24,7 +28,7 @@ let seq = 0;
 let reaper = null;
 
 function spawn() {
-  const w = new Worker(new URL(import.meta.url));
+  const w = new Worker(new URL(import.meta.url), { resourceLimits: MEMORY });
   workers++;
   w.on('message', ({ id, art, error }) => {
     const task = busy.get(w);
