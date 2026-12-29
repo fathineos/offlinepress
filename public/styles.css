@@ -270,6 +270,7 @@ audio.player { background: transparent; }
 .tile.now b { font-size: 2rem; }
 .tile.live b { color: var(--ok); }
 .stats-title { font-size: 1.15rem; margin-bottom: 8px; }
+.stats-sub { font-size: 1rem; margin: 16px 0 8px; } /* a part of the section above it */
 @media (max-width: 480px) { .tiles.people { grid-template-columns: repeat(2, 1fr); } } /* its notes are long words */
 .stats-kind { font: 600 .75rem/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
 table.stats { width: 100%; border-collapse: collapse; font-size: .875rem; }

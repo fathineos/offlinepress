@@ -1579,17 +1579,15 @@ async function adminSourcesTab(box, data) {
       ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null, s.limited ? permit(s) : null), log.list])(sourceLogBox(s))));
   box.replaceChildren(
     adminTitle(t('Add a default source')),
-    h('p', { class: 'hint' }, t('Offered to everyone.')),
     addDefaultSource(),
     adminTitle(t('Sync status')),
     h('p', { class: 'hint' }, [
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
       data.fetching ? null : t('This server does not sync on its own (staging).'),
     ].filter(Boolean).join(' ')),
-    h('p', { class: 'hint small' }, t('People: those who downloaded from it. The server doesn’t know which sources a phone has on. Stored: articles or episodes on the server now (podcasts: of those listed). Ever added: all it brought, old ones deleted since included.')),
     ...['news', 'podcast', 'video'].flatMap((k) => {
       const list = data.sources.filter((s) => s.kind === k).sort(order);
-      return list.length ? [adminTitle(KIND_LABEL[k]),
+      return list.length ? [h('h3', { class: 'section-title stats-sub' }, KIND_LABEL[k]),
         h('div', { class: 'panel' }, list.map(row))] : [];
     }));
   // While the server works on something, follow it (every 10 seconds, as Overview does).
