@@ -18,7 +18,7 @@ import { mediaBreaker, mediaHeld } from './throttle.js';
 import { mediaDue, parseHours } from './night.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
-import { logoOf, readLogo } from './logos.js';
+import { logoOf, readLogo, saveLogo } from './logos.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves } from './sources.js';
 
 const TYPES = {
@@ -70,7 +70,8 @@ function apiSites(req, res) {
   const listed = Object.fromEntries(q.listedBySite.all().map((r) => [r.site_id, r.n]));
   const importing = importingIds();
   const sites = visibleSites(req).map((s) => ({
-    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, logo: logoOf(s.id) || undefined, description: s.description || null,
+    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, logo: (!s.custom && logoOf(s.id)) || undefined, // icons are for the defaults
+    description: s.description || null,
     // Where it's from (ISO 3166 code, for its flag): set in its entry, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
     url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
@@ -84,6 +85,7 @@ function apiSites(req, res) {
 }
 
 const PAGE = 200;
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 
 // Image paths are relative to the app; older rows stored them as /img/...
 const rel = (s) => s && s.replaceAll('src="/img/', 'src="img/');
@@ -367,6 +369,18 @@ async function readJson(req, max = 65536) {
     if (body.length > max) return null;
   }
   try { return JSON.parse(body); } catch { return null; }
+}
+
+/** A request's body as it is, or null when it's over max bytes. */
+async function readBody(req, max) {
+  const parts = [];
+  let n = 0;
+  for await (const chunk of req) {
+    n += chunk.length;
+    if (n <= max) parts.push(chunk); // over: read to the end, so the answer gets through
+    else if (n > max * 8) return null;
+  }
+  return n <= max ? Buffer.concat(parts) : null;
 }
 
 /** POST {op: 'join'|'beat'|'done'|'leave'}: one device syncs at a time, the rest wait in line. */
@@ -695,6 +709,15 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/admin/sources' && req.method === 'POST') {
         const [status, body] = await addDefault(userOf(req), await readJson(req, 4096));
         return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
+      // A source's icon: the picture is the body.
+      const li = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/logo$/);
+      if (li && req.method === 'PUT') {
+        if (!loadSites().some((x) => x.id === li[1] && !x.custom)) return send(req, res, 404, { error: 'notfound' }, { 'cache-control': 'no-store' });
+        const buf = await readBody(req, LOGO_MAX_BYTES);
+        if (!buf) return send(req, res, 413, { error: 'big' }, { 'cache-control': 'no-store' });
+        if (!await saveLogo(li[1], buf)) return send(req, res, 400, { error: 'image' }, { 'cache-control': 'no-store' });
+        return send(req, res, 200, { logo: logoOf(li[1]) }, { 'cache-control': 'no-store' });
       }
       // A limited-access site's permission to be read with a real browser (or taking it back).
       const bp = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/browser$/);

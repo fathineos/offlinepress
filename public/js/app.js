@@ -490,7 +490,7 @@ const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 const isChip = (f) => ['unread', 'starred', 'recommended'].includes(f) || f.startsWith('kind:');
 /** Home's row of sources, under the chips: how far it is scrolled, kept when the list is drawn again. */
 let sourcesScroll = 0;
-/** A source's circle: its initials ("The Daily News" → DN), in a colour that stays its own. */
+/** A source's circle, without an icon: its initials ("The Daily News" → DN), in a colour that stays its own. */
 const sourceColor = (id) => 'c' + ([...id].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % 10); // .c0 to .c9 in styles.css
 const initials = (name) => {
   const words = name.match(/[\p{L}\p{N}]+/gu) || [name];
@@ -1648,6 +1648,7 @@ async function adminSourcesTab(box, data) {
  * (not in anyone's own list, no limits). One people added already becomes the default.
  */
 function addDefaultSource() {
+  const icon = iconPicker();
   const msg = h('p', { class: 'err', role: 'alert' });
   const link = h('input', { type: 'text', name: 'default-source', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
     placeholder: t('Paste a link'), 'aria-label': t('Link of the source') });
@@ -1672,15 +1673,87 @@ function addDefaultSource() {
       return;
     }
     if (!r.source) { msg.textContent = t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed); return; }
+    let iconFailed = false;
+    if (icon.picked()) {
+      try { iconFailed = !(await fetch(`api/admin/sources/${encodeURIComponent(r.source)}/logo`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: icon.picked() })).ok; }
+      catch { iconFailed = true; }
+      if (!iconFailed) await refreshCatalog(); // home's circles show it at once
+    }
     msg.textContent = '';
-    toast(r.builtin ? t('{name} is a default source already', { name: r.name })
+    toast(iconFailed ? t('{name} was added, but its icon could not be saved. Add its link again with the icon.', { name: r.name })
+      : r.builtin && icon.picked() ? t('{name} has a new icon', { name: r.name })
+      : r.builtin ? t('{name} is a default source already', { name: r.name })
       : r.madeDefault ? t('{name} is a default source now', { name: r.name })
       : t('Added {name} as a default source: its first articles are on their way', { name: r.name }));
     await render();
   };
   return h('form', { class: 'signin admin-add', onsubmit: (e) => { e.preventDefault(); send(); } },
     h('span', { class: 'inline-send' }, link, go),
-    msg);
+    icon.el, msg);
+}
+
+/** A source's icon, chosen from this device: shown round, as it will be. picked() is the picture to send, or null. */
+function iconPicker() {
+  let blob = null;
+  const face = h('span', { class: 'icon-face', 'aria-hidden': 'true' }, svg(PICTURE));
+  const err = h('small', { class: 'err', role: 'alert' });
+  const label = h('span', {}, t('Choose an icon (optional)'));
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, tabindex: '-1' });
+  const remove = h('button', { class: 'linkbtn', type: 'button', hidden: true }, t('Remove'));
+  const show = (canvas) => {
+    face.replaceChildren(canvas || svg(PICTURE)); face.classList.toggle('chosen', !!canvas);
+    label.textContent = canvas ? t('Change icon') : t('Choose an icon (optional)'); remove.hidden = !canvas;
+  };
+  remove.onclick = () => { blob = null; err.textContent = ''; show(null); };
+  file.onchange = async () => {
+    const f = file.files[0];
+    file.value = ''; // the same file can be chosen again
+    if (!f) return;
+    err.textContent = '';
+    try {
+      const canvas = await roundIcon(f);
+      blob = await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
+      show(canvas);
+    } catch { err.textContent = t('That file can’t be read as a picture. Try a PNG or JPG.'); }
+  };
+  const el = h('div', { class: 'icon-pick' }, h('button', { class: 'icon-choose', type: 'button', onclick: () => file.click() }, face, label), remove, file, err);
+  return { el, picked: () => blob };
+}
+
+/**
+ * A picture made ready for a circle: a square one fills it; a wide or tall one fits
+ * inside, on its own background; a see-through logo goes on white (a white one on dark).
+ */
+async function roundIcon(file) {
+  if (file.size > 20e6) throw new Error('too big');
+  const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const S = 384, w = img.naturalWidth || S, hh = img.naturalHeight || S;
+  const canvas = h('canvas', { width: S, height: S }), c = canvas.getContext('2d', { willReadFrequently: true });
+  const draw = (size) => { const k = size / Math.max(w, hh); c.drawImage(img, (S - w * k) / 2, (S - hh * k) / 2, w * k, hh * k); };
+  // A small copy, stretched to a square, to look at its colours.
+  const N = 64, probe = h('canvas', { width: N, height: N }).getContext('2d', { willReadFrequently: true });
+  probe.drawImage(img, 0, 0, N, N);
+  const px = probe.getImageData(0, 0, N, N).data, at = (x, y) => px.subarray((y * N + x) * 4, (y * N + x) * 4 + 4);
+  const E = N - 1, H = N / 2, seeThrough = [[0, 0], [E, 0], [0, E], [E, E]].some(([x, y]) => at(x, y)[3] < 200);
+  const square = w / hh > 0.8 && w / hh < 1.25;
+  if (seeThrough) {
+    let light = 0, n = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { light += (px[i] + px[i + 1] + px[i + 2]) / 3; n++; }
+    c.fillStyle = n && light / n > 225 ? '#1f2a37' : '#ffffff';
+    c.fillRect(0, 0, S, S);
+    const round = square && [[H, 1], [H, E - 1], [1, H], [E - 1, H]].every(([x, y]) => at(x, y)[3] > 200); // a round badge already
+    draw(S * (round ? 1.02 : square ? 0.7 : 0.84));
+  } else if (square) {
+    draw(S * Math.max(w, hh) / Math.min(w, hh));
+  } else {
+    const [r, g, b] = at(1, 1);
+    c.fillStyle = `rgb(${r},${g},${b})`; c.fillRect(0, 0, S, S);
+    draw(S * 0.86);
+  }
+  return canvas;
 }
 
 /** The admin's Overview: usage, live (every 10 seconds). */
@@ -2120,6 +2193,7 @@ function showChanges(entries, { title = t("What's new"), reload = false } = {}) 
  */
 let account = await OPDB.getMeta('account', null);
 const PLUS = 'M12 5v14M5 12h14';
+const PICTURE = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01';
 const WARN = 'M12 4l9 16H3zM12 10v4.5M12 17.2v.3';
 const CLOCK = 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7.5V12l3 2';
 const ENTER = 'M5 12h14M13 6l6 6-6 6';
