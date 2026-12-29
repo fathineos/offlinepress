@@ -29,6 +29,8 @@
     'Added {name} · sync to download its articles': 'Προστέθηκε: {name} · συγχρονίστε για να κατέβουν τα άρθρα του',
     'Added {name} · downloading its latest': 'Προστέθηκε: {name} · κατεβαίνουν τα νεότερα',
     'Added {n} sources · downloading their latest': 'Προστέθηκαν {n} πηγές · κατεβαίνουν τα νεότερα',
+    '{name} has nothing to download yet': 'Δεν υπάρχει ακόμη κάτι για λήψη: {name}',
+    'Nothing to download from them yet': 'Δεν υπάρχει ακόμη κάτι για λήψη από αυτές',
     '{name} is synced': 'Συγχρονίστηκε: {name}',
     '{n} sources are synced': 'Συγχρονίστηκαν {n} πηγές',
     'Show': 'Εμφάνιση',

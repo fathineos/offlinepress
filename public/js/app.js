@@ -350,9 +350,15 @@ async function unqueue(id) {
   await s.done.catch(() => {});
 }
 /** Added sources are in: say so, with a link to them on the home page (unless they're on screen). */
-function syncedNote(ids) {
-  const on = ids.filter((id) => settings.sites.includes(id));
-  if (!on.length) return;
+async function syncedNote(ids) {
+  const mine = ids.filter((id) => settings.sites.includes(id));
+  if (!mine.length) return;
+  const have = new Set((await OPDB.listArticles()).map((a) => a.siteId)), on = mine.filter((id) => have.has(id));
+  if (!on.length) { // the server has nothing of theirs yet
+    document.querySelector('.toast')?.remove();
+    showNote('synced', mine.length === 1 ? t('{name} has nothing to download yet', { name: siteName(mine[0]) }) : t('Nothing to download from them yet'));
+    return;
+  }
   const one = on.length === 1 ? on[0] : null;
   const here = route().name === 'home' && one && sessionStorage.getItem('filter') === one;
   document.querySelector('.toast')?.remove(); // "downloading", on a quick one
@@ -402,7 +408,7 @@ async function sync({ manual = false, only = null } = {}) {
     const bits = [];
     if (r.added) bits.push(t.n(r.added, '{n} new article', '{n} new articles'));
     if (r.media) bits.push(t.n(r.media, '{n} episode', '{n} episodes')); // videos and podcasts
-    if (only) { if (!r.errors.length) syncedNote(only); }
+    if (only) { if (!r.errors.length) await syncedNote(only); }
     else if (manual || bits.length) toast(bits.length ? t('{what} saved for offline', { what: bits.join(t(' and ')) }) : t('Already up to date'));
     if (r.mediaSkipped) setTimeout(() => toast(t.n(r.mediaSkipped, '{n} video will download on Wi-Fi', '{n} videos will download on Wi-Fi')), 3200);
     if (r.errors.length) console.warn('sync errors', r.errors);
