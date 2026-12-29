@@ -16,16 +16,13 @@ const parser = new Parser({
   customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
 });
 
-/** The sources sites.json offers everyone. */
-export const builtinSites = () => JSON.parse(fs.readFileSync(config.sitesFile, 'utf8'));
-
-const customRows = db.prepare('SELECT site, shared FROM custom_sources ORDER BY created_at');
+const siteRows = db.prepare('SELECT site, shared FROM custom_sources ORDER BY shared DESC, created_at');
 /**
- * Every source the server fetches: sites.json, then those people added (custom: true),
- * or, made a default by the admin, offered to everyone (shared: true).
+ * Every source the server fetches, all in the database: the defaults, offered to
+ * everyone (shared: true), then those people added for themselves (custom: true).
  */
 export function loadSites() {
-  return [...builtinSites(), ...customRows.all().map((r) => ({ ...JSON.parse(r.site), ...(r.shared ? { shared: true } : { custom: true }) }))];
+  return siteRows.all().map((r) => ({ ...JSON.parse(r.site), ...(r.shared ? { shared: true } : { custom: true }) }));
 }
 
 function itemImage(item) {

@@ -1548,7 +1548,6 @@ async function adminSourcesTab(box, data) {
   const row = (s) => h('div', { class: 'row' + (s.lastError ? ' failing' : '') },
     h('span', { class: 'label' },
       h('span', {}, s.name, s.custom ? h('small', { class: 'tag' }, t.n(s.accounts, '{n} account', '{n} accounts')) : null,
-        s.shared ? h('small', { class: 'tag' }, t('Made default')) : null,
         s.limited ? h('small', { class: 'tag limited' }, s.browser ? t('Browser permitted') : t('Limited access')) : null,
         ...(s.resting || []).map((r) => h('small', { class: 'tag limited', title: r.key },
           t('{site} resting until {time}', { site: r.key, time: new Date(r.until).toLocaleString(OPI18N.locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })))),

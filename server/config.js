@@ -12,7 +12,6 @@ export const config = {
   port: num(process.env.PORT, 8080),
   host: process.env.HOST || '0.0.0.0',
   dataDir: path.resolve(process.env.DATA_DIR || path.join(root, 'data')),
-  sitesFile: path.resolve(process.env.SITES_FILE || path.join(root, 'server', 'sites.json')),
   publicDir: path.join(root, 'public'),
   // Optional sub-path the app is also served under, e.g. /news behind a proxy
   // that keeps the prefix. The app keeps working at / too.

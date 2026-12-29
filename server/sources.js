@@ -2,7 +2,7 @@
  * Sources people add themselves (signed in only). They paste a link: a feed, a
  * website, a YouTube channel or playlist, or a podcast (its feed or its Apple
  * Podcasts page). We find the feed behind it, check that we may read it, and
- * store it as a sites.json-like entry the fetcher runs with the rest.
+ * store it as an entry the fetcher runs with the rest.
  *
  * A site that refuses automated readers (HTTP 401/403/429/451, a "checking your
  * browser" page) is refused here too: we never get around that. robots.txt is a
@@ -12,11 +12,13 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import Parser from 'rss-parser';
 import { config, online, mayGoOnline } from './config.js';
 import { db } from './db.js';
 import { extract } from './extract-pool.js';
-import { builtinSites, fetchOne, loadSites, purgeSite, shortDescription } from './fetcher.js';
+import { fetchOne, loadSites, purgeSite, shortDescription } from './fetcher.js';
 import { listVideos, youtubePage } from './youtube.js';
 import { fetchWithTimeout, log } from './util.js';
 
@@ -32,6 +34,10 @@ const q = {
   all: db.prepare('SELECT * FROM custom_sources'),
   makeShared: db.prepare('UPDATE custom_sources SET shared = 1, site = ? WHERE id = ?'),
   addShared: db.prepare('INSERT INTO custom_sources (id, feed, site, created_at, shared) VALUES (?, ?, ?, ?, 1)'),
+  // A default from sources.json: new, or its entry updated (its place in the list kept).
+  putDefault: db.prepare(`INSERT INTO custom_sources (id, feed, site, created_at, shared) VALUES (?, ?, ?, ?, 1)
+    ON CONFLICT (id) DO UPDATE SET feed = excluded.feed, site = excluded.site, shared = 1`),
+  defaults: db.prepare('SELECT site FROM custom_sources WHERE shared = 1 ORDER BY created_at'),
   unlinkAll: db.prepare('DELETE FROM user_sources WHERE source_id = ?'),
   addMove: db.prepare('INSERT OR REPLACE INTO source_moves (old_id, new_id, at) VALUES (?, ?, ?)'),
   moves: db.prepare('SELECT old_id, new_id FROM source_moves'),
@@ -346,7 +352,7 @@ async function checkReadable(feed) {
 async function makeSite({ url, feed, kind }) {
   if (!feed.items?.length) throw new ImportError('empty', `${url}: the feed has no items`);
   // YouTube's robots.txt asks readers to stay off its channel feeds; the app reads them
-  // anyway, as it does for the channels in sites.json (the owner's call).
+  // anyway, as it does for the default channels (the owner's call).
   if (kind !== 'youtube' && !(await robotsAllow(url))) throw new ImportError('robots', `${url}: robots.txt disallows the feed`);
   const home = (() => { try { const l = new URL(feed.link || url); return /^https?:$/.test(l.protocol) ? l.href : new URL(url).origin; } catch { return new URL(url).origin; } })();
   const base = {
@@ -385,7 +391,7 @@ function toUrl(input) {
 
 /**
  * POST /api/sources {url}: add a source for this person. [status, body]:
- * {source: id, name, existing?} or {error, detail?}. A feed sites.json already
+ * {source: id, name, existing?} or {error, detail?}. A feed a default already
  * has gives that source (builtin: true): the app simply turns it on.
  */
 export function addSource(userId, body) {
@@ -420,7 +426,7 @@ export function addDefault(userId, body) {
   return online.run(true, () => add(userId, body, null, true));
 }
 
-// A default keeps as many episodes as sites.json's shows (people's own: SHOW_EPISODES).
+// A default keeps as many episodes as EPISODES_PER_SHOW (people's own: SHOW_EPISODES).
 const asDefaultSite = (site) => { const { maxItems, ...rest } = site; return rest; };
 
 async function adding(userId, body, request, asDefault = false) {
@@ -444,7 +450,6 @@ async function adding(userId, body, request, asDefault = false) {
   try {
     if (!mayGoOnline()) throw new ImportError('off', 'NO_EXTERNAL: this server reads nothing from outside');
     const found = await findFeed(u);
-    // Every default: sites.json's, and those the admin made defaults.
     const builtin = loadSites().filter((s) => !s.custom).find((s) => sameFeed(s.feed, found.url) || sameFeed(s.feed, u.href)
       // A site's home page, for a news site we already offer: that one.
       || (!s.type && found.kind === 'feed' && /^\/?$/.test(u.pathname) && hostOf(s.url) === hostOf(u.href)));
@@ -519,21 +524,61 @@ export function makeDefault(id) {
 }
 
 /**
- * Sources people added whose feed sites.json now offers too: they go, for the
- * sites.json one (their data deleted; that one has its own). Phones switch over
- * by the moves api/sites lists. Run at start, as sites.json changes with a deploy.
+ * The default sources come from outside the code: a private file, sources.json in
+ * the data folder (a list of entries, see README), read into the database at start
+ * and then renamed, so it's read once. An entry whose id is there already updates it.
+ * Ids stay as written: phones' choices, share links, articles and stats go by them.
+ * One people added with the same feed is folded into it (its data deleted; phones
+ * switch over by the moves api/sites lists).
  */
-export function foldIntoDefaults() {
-  const builtin = builtinSites();
-  for (const row of q.all.all()) {
-    const b = builtin.find((s) => sameFeed(s.feed, row.feed));
-    if (!b) continue;
-    const site = JSON.parse(row.site);
+export function importDefaults() {
+  const file = path.join(config.dataDir, 'sources.json');
+  if (fs.existsSync(file)) {
+    const list = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(list)) throw new Error('sources.json: not a list');
+    const ids = new Set();
+    for (const s of list) {
+      if (!/^[\w-]+$/.test(s?.id || '') || !s.name || !s.feed || !s.url) throw new Error(`sources.json: id, name, url and feed needed: ${JSON.stringify(s).slice(0, 100)}`);
+      if (ids.has(s.id)) throw new Error(`sources.json: ${s.id} is there twice`);
+      ids.add(s.id);
+    }
+    const folded = [], now = Date.now();
     db.exec('BEGIN');
-    try { q.addMove.run(row.id, b.id, Date.now()); q.unlinkAll.run(row.id); q.drop.run(row.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
-    log(`sources: ${row.id} (${site.name}) is in sites.json now, as ${b.id}: folded into it`);
-    if (!fetching.has(row.id)) purge(site);
+    try {
+      list.forEach((s, i) => {
+        for (const row of q.all.all()) {
+          if (row.id === s.id || !sameFeed(row.feed, s.feed)) continue;
+          if (row.shared) throw new Error(`sources.json: ${s.id} has the feed of the default ${row.id}`);
+          q.addMove.run(row.id, s.id, now); q.unlinkAll.run(row.id); q.drop.run(row.id);
+          folded.push(JSON.parse(row.site));
+        }
+        q.putDefault.run(s.id, s.feed, JSON.stringify(s), now + i); // in the file's order
+        q.unlinkAll.run(s.id);
+      });
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    fs.renameSync(file, `${file}.imported`);
+    log(`sources: ${list.length} defaults read from sources.json${folded.length ? `, ${folded.length} people had added folded into them` : ''}`);
+    folded.forEach(purge);
   }
+  // Without its sources the server would delete every article as a dropped site's, and
+  // phones would turn their sources off: better not to start.
+  if (!q.all.all().length && db.prepare('SELECT 1 FROM articles LIMIT 1').get()) {
+    throw new Error(`there are articles but no sources: put the list in ${file} (see README, "Adding a site")`);
+  }
+}
+
+/** The defaults, as sources.json has them (for the command line). */
+export const listDefaults = () => q.defaults.all().map((r) => JSON.parse(r.site));
+
+/** A default no longer offered: it goes, with everything kept for it. */
+export function removeDefault(id) {
+  const row = q.byId.get(id);
+  if (!row?.shared) return [404, { error: 'notfound' }];
+  q.drop.run(id);
+  log(`sources: default ${id} removed`);
+  purge(JSON.parse(row.site));
+  return [200, { ok: true }];
 }
 
 /** Sources that became another (old id -> new), for phones to switch their choice. */

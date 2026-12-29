@@ -12,8 +12,8 @@
 #                                    episodes and videos (their files stay on the live server)
 #   npm run staging -- --stop        stop and remove the staging container (its data stays)
 #
-# The sample keeps only STAGING_SITES (default: a news site, a podcast and a
-# video channel): their articles, listed episodes and pictures, and the media
+# The sample keeps only STAGING_SITES (ids, comma-separated; default: the news site,
+# podcast and video channel with the most articles): their articles, listed episodes and pictures, and the media
 # files they have, copied from the live server. Staging then sees only those
 # sources. Its stats start empty. Rebuild the data to bring newer articles over.
 #
@@ -30,7 +30,7 @@ VOLUME=offlinepress-staging-data
 IMAGE=offlinepress:staging
 PORT=${STAGING_PORT:-8081}
 BASE=/newsbeta
-SITES=${STAGING_SITES:-mysite,mypodcast,mychannel}
+SITES=${STAGING_SITES:-}
 
 mode=${1:-}
 if [ "$mode" = "--stop" ]; then
@@ -73,35 +73,20 @@ if [ "$mode" = "--fresh-data" ] || [ "$mode" = "--full-data" ]; then
     docker exec "$LIVE" sh -c 'cd /data/images && ls' | grep -F -f "$tmp/image-ids" > "$tmp/image-files" || true
     [ -s "$tmp/media-files" ] && docker exec -i "$LIVE" tar -cf - -C /data/media -T - < "$tmp/media-files" | in_volume 'tar -xf - -C /data/media'
     [ -s "$tmp/image-files" ] && docker exec -i "$LIVE" tar -cf - -C /data/images -T - < "$tmp/image-files" | in_volume 'tar -xf - -C /data/images'
-    echo "$SITES" | in_volume 'cat > /data/.sample'
     echo "copied $(wc -l < "$tmp/media-files") media files and $(wc -l < "$tmp/image-files") picture files"
   else
-    in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes; DROP TABLE IF EXISTS logins; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS user_sources; DROP TABLE IF EXISTS custom_sources; DROP TABLE IF EXISTS source_imports; DROP TABLE IF EXISTS source_requests\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
+    in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes; DROP TABLE IF EXISTS logins; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS user_sources; DELETE FROM custom_sources WHERE shared = 0; DROP TABLE IF EXISTS source_imports; DROP TABLE IF EXISTS source_requests\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
   fi
   in_volume 'chown -R node:node /data'
 fi
 
-# A sample keeps to its sources: the repo's source list, cut down to them (redone on each run,
-# so changes to server/sites.json reach staging too).
-extra=""
-kept=$(in_volume 'cat /data/.sample 2>/dev/null || true')
-if [ -n "$kept" ]; then
-  node -e "
-    const keep = process.argv[1].split(',');
-    const all = JSON.parse(require('fs').readFileSync('server/sites.json', 'utf8'));
-    process.stdout.write(JSON.stringify(all.filter((s) => keep.includes(s.id)), null, 2));
-  " "$kept" | in_volume 'cat > /data/sites.json && chown node:node /data/sites.json'
-  extra="-e SITES_FILE=/data/sites.json"
-fi
-
 # Fully offline: nothing goes out (add OWN_SOURCES_ONLINE=1 to let adding a source,
 # and the work for sources people added, go online).
-# shellcheck disable=SC2086
 docker run -d --restart unless-stopped --name "$NAME" \
   -p "127.0.0.1:$PORT:8080" -v "$VOLUME:/data" --env-file .env \
-  -e NO_EXTERNAL=1 -e SIGNIN_NO_CODE=1 -e EPISODES_PER_SHOW=1 -e BASE_PATH=$BASE $extra \
+  -e NO_EXTERNAL=1 -e SIGNIN_NO_CODE=1 -e EPISODES_PER_SHOW=1 -e BASE_PATH=$BASE \
   "$IMAGE" >/dev/null
 
 sleep 4
 v=$(curl -s "http://127.0.0.1:$PORT$BASE/js/app.js" | grep -o "APP_VERSION = '[^']*'" || true)
-echo "staging running on 127.0.0.1:$PORT$BASE — ${v:-not answering yet}${kept:+ — sources: $kept}"
+echo "staging running on 127.0.0.1:$PORT$BASE — ${v:-not answering yet}"

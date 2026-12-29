@@ -14,7 +14,7 @@ news sites directly (CORS blocks it).
 ## How it works
 
 **Server** (`server/`)
-- Every `FETCH_INTERVAL_MIN` minutes it reads each news feed in `server/sites.json`, downloads
+- Every `FETCH_INTERVAL_MIN` minutes it reads each news source's feed (see *Adding a site*), downloads
   new articles, and extracts the readable text with Mozilla Readability.
 - News sites are fetched several at a time (`FETCH_SITES`), but never more than
   `FETCH_CONCURRENCY` requests at once to the same website. Extraction runs in worker threads, so
@@ -227,8 +227,8 @@ else gets 403 from `/api/admin/*`. Three tabs:
   limits and no request when it fails; a link someone already added becomes the default.
   A source people added has *Make default*: offered to everyone
   from then on under the same id (phones keep what they have), out of everyone's own list and
-  limit (`custom_sources.shared`). One whose feed `sites.json` gets too is folded into that
-  entry at start: its row and data go, and `api/sites` lists the move (`moved`, old id → new)
+  limit (`custom_sources.shared`). One whose feed `sources.json` brings too is folded into that
+  entry: its row and data go, and `api/sites` lists the move (`moved`, old id → new)
   so phones switch their choice over. *Log* opens its last 200 lines (`source_log`, 60 days): runs
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
@@ -249,7 +249,7 @@ home page is behind a challenge may still have an open feed. Then:
   browser" pages. Never got around. robots.txt rules (for the feed and the articles) are a
   request: the app warns, and the person may *Add anyway* (`ignoreRobots`; the log says
   "robots.txt ignored"). YouTube's channel feeds, which its robots.txt rules out, are read
-  without asking, as for the channels in `sites.json`.
+  without asking, as for the default channels.
   Spotify has no feeds; one video isn't a channel.
 - News must have readable articles (two of the newest are tried). If the feed is open but the
   article pages block us, it's added with *limited access* (`"limited": "blocked"`): the fetcher
@@ -276,7 +276,7 @@ home page is behind a challenge may still have an open feed. Then:
   refused too the next rest is twice as long, up to `BREAKER_MAX_HOURS` (48). A resting
   site shows on its sources' rows in the admin area. Otherwise: a feed whose items are
   mostly audio is a podcast (the server keeps its newest 3 episodes, as for channels).
-- A feed `sites.json` already has is that source (the app turns it on). A feed someone added
+- A feed a default already has is that source (the app turns it on). A feed someone added
   before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and
   only they see it (in `/api/sites` and search). Removed by its last person, it goes at once with
   everything kept for it: articles (archived ones too), their pictures unless another source
@@ -301,11 +301,26 @@ home page is behind a challenge may still have an open feed. Then:
 
 ## Adding a site
 
-Add an entry to `server/sites.json`:
+The code comes with no sources: they live in the database (`custom_sources`; `shared` marks
+the defaults, offered to everyone). A new server starts empty. Add defaults in the admin area
+(*Add a default source*), or many at once with a file, `sources.json`, in the data folder:
 
 ```json
-{ "id": "mysite", "name": "My Site", "short": "MS", "description": "Τι καλύπτει",
-  "url": "https://example.com", "feed": "https://example.com/rss", "lang": "el" }
+[
+  { "id": "mysite", "name": "My Site", "short": "MS", "description": "Τι καλύπτει",
+    "url": "https://example.com", "feed": "https://example.com/rss", "lang": "el" }
+]
+```
+
+It's read into the database at the next start, then renamed `sources.json.imported`. An entry
+whose `id` is there already updates it; none is removed. Ids are for good: phones' choices,
+share links, stored articles and stats go by them. A server that has articles but no sources
+doesn't start (it would delete them all as dropped sites'): give it the file.
+
+```sh
+docker exec -w /app offlinepress node server/admin-cli.js defaults > sources.json   # the list now, to edit or keep
+docker cp sources.json offlinepress:/data/ && docker restart offlinepress           # read it in
+docker exec -w /app offlinepress node server/admin-cli.js remove-default <id>       # with all its data
 ```
 
 `description` is a one-line summary written in the source's own language (`lang`), as its
@@ -313,8 +328,8 @@ articles are. `country` (an ISO code such as `"GB"`) sets its flag; without it t
 the language (`el` → 🇬🇷, `en` → 🇬🇧).
 
 If the site splits its article body into several blocks and Readability keeps only one,
-add a `"contentSelector"` (a CSS selector for the article). Some sites block
-automated requests (HTTP 403). They are left out for that reason.
+add a `"contentSelector"` (a CSS selector for the parts of the page that are the article). Some
+sites block automated requests (HTTP 403). Leave them out.
 
 ## YouTube channels (video/audio offline)
 
@@ -420,8 +435,8 @@ picture or episode downloads, no yt-dlp. It serves what the copy gave it; rebuil
 bring newer articles over. Its stats start empty.
 
 - **Sample** (the default, and what its first start builds): the live data cut down to
-  `STAGING_SITES` (default `mysite,mypodcast,mychannel`: a news site, a podcast and a
-  video channel), with their pictures and media files copied from the live server (about
+  `STAGING_SITES` (ids; default: the news site, podcast and video channel with the most
+  articles), with their pictures and media files copied from the live server (about
   550 MB). Staging then lists only those sources.
 - **Full**: every source, without downloaded episodes and videos (their files stay on the
   live server) or pictures (only those already copied show).

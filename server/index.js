@@ -17,7 +17,7 @@ import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
 import { mediaBreaker } from './throttle.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, foldIntoDefaults, sourceMoves } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves } from './sources.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -56,7 +56,7 @@ function send(req, res, status, body, headers = {}) {
 const siteKind = (s) => s.type === 'podcast' || (s.type === 'youtube' && s.media === 'audio') ? 'podcast'
   : s.type === 'youtube' ? 'video' : 'news';
 
-/** The sources this request may see: sites.json's, and those its person added. */
+/** The sources this request may see: the defaults, and those its person added. */
 function visibleSites(req) {
   const mine = mySourceIds(userOf(req));
   return loadSites().filter((s) => !s.custom || mine.has(s.id));
@@ -69,7 +69,7 @@ function apiSites(req, res) {
   const importing = importingIds();
   const sites = visibleSites(req).map((s) => ({
     id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, description: s.description || null,
-    // Where it's from (ISO 3166 code, for its flag): set in sites.json, or by its language.
+    // Where it's from (ISO 3166 code, for its flag): set in its entry, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
     url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
     articles: counts[s.id]?.n || 0,
@@ -77,7 +77,7 @@ function apiSites(req, res) {
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,
   }));
-  // moved: sources that became another (one people added, now in sites.json), old id -> new.
+  // moved: sources that became another (one people added, now a default), old id -> new.
   send(req, res, 200, { sites, moved: sourceMoves(), serverTime: Date.now() }, { ...CORS, vary: 'cookie' });
 }
 
@@ -762,10 +762,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+importDefaults(); // before anything looks at the sources; stops the start if it can't
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
-  try { foldIntoDefaults(); } catch (e) { log('sources: folding into sites.json failed', e); }
   try { prepareOwnSourceImages(); } catch (e) { log('pictures of sources people added', e); }
   try { const n = fillSlugs(); if (n) log(`slugs: named ${n} articles`); } catch (e) { log('slug error', e); }
   convertOriginals().catch((e) => log('image conversion error', e)) // older caches only

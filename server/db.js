@@ -88,7 +88,7 @@ db.exec(`
     requested_at INTEGER
   );
   CREATE INDEX IF NOT EXISTS idx_episodes_site ON episodes(site_id, published_at);
-  -- Sources people added themselves (signed in): a sites.json entry each, one per
+  -- The sources: the defaults (shared), and those people added (signed in), one per
   -- feed however many people added it, offered only to those who did.
   CREATE TABLE IF NOT EXISTS custom_sources (
     id         TEXT PRIMARY KEY,
@@ -175,8 +175,8 @@ if (!haveStatus.has('added_total')) {
     UPDATE site_status SET added_total = (SELECT count(*) FROM
       (SELECT id FROM articles WHERE site_id = site_status.site_id UNION SELECT article_id FROM downloads WHERE site_id = site_status.site_id))`);
 }
-// A source people added that the admin made a default (offered to everyone, in
-// nobody's own list), and sources folded into a sites.json one with the same feed
+// The defaults (offered to everyone, in nobody's own list: from sources.json, or made
+// one by the admin), and sources folded into a default with the same feed
 // (old id -> new, so phones switch their choice over).
 if (!new Set(db.prepare('PRAGMA table_info(custom_sources)').all().map((c) => c.name)).has('shared')) {
   db.exec('ALTER TABLE custom_sources ADD COLUMN shared INTEGER NOT NULL DEFAULT 0');

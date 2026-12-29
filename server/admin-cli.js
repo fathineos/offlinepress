@@ -5,12 +5,14 @@
  *   docker exec -w /app offlinepress node server/admin-cli.js requests [--all]
  *   docker exec -w /app offlinepress node server/admin-cli.js add <request id> [<link or feed>]
  *   docker exec -w /app offlinepress node server/admin-cli.js decline <request id> [<note for the person>]
+ *   docker exec -w /app offlinepress node server/admin-cli.js defaults            the default sources, as sources.json has them
+ *   docker exec -w /app offlinepress node server/admin-cli.js remove-default <source id>   and all its data
  *
  * "add" goes through the same checks as the app (robots.txt, blocks, limits):
  * it never adds what the server may not read. Without a link it tries the one
  * the person pasted again. Prints JSON.
  */
-import { listRequests, answerRequest, firstFetches } from './sources.js';
+import { listRequests, answerRequest, firstFetches, listDefaults, removeDefault } from './sources.js';
 
 const [cmd, id, ...rest] = process.argv.slice(2);
 const print = (x) => console.log(JSON.stringify(x, null, 2));
@@ -22,8 +24,14 @@ if (cmd === 'requests') {
   print({ status, ...out });
   if (status >= 400) code = 1;
   await firstFetches(); // a new source's first articles, before we go
+} else if (cmd === 'defaults') {
+  print(listDefaults());
+} else if (cmd === 'remove-default' && id) {
+  const [status, out] = removeDefault(id);
+  print({ status, ...out });
+  if (status >= 400) code = 1;
 } else {
-  console.error('usage: admin-cli.js requests [--all] | add <request id> [<link>] | decline <request id> [<note>]');
+  console.error('usage: admin-cli.js defaults | remove-default <source id> | requests [--all] | add <request id> [<link>] | decline <request id> [<note>]');
   code = 2;
 }
 process.exit(code); // the imports keep the process alive

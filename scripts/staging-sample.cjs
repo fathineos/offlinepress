@@ -1,13 +1,20 @@
 // Cut a copy of the live database down to a few sources, for staging. Runs in
 // the app's image on the staging volume (see scripts/staging.sh):
-//   node staging-sample.cjs /data/offlinepress.db mysite,mypodcast,mychannel
+//   node staging-sample.cjs /data/offlinepress.db [id,id,…]
+// Without a list: of each kind (news, podcast, video) the default with the most articles.
 // Prints, one per line, "media <file>" and "image <hash>" for the files those
 // sources use, so they can be copied over from the live server.
 const { DatabaseSync } = require('node:sqlite');
 
-const [file, list] = process.argv.slice(2);
-const keep = list.split(',').map((s) => s.trim()).filter(Boolean);
+const [file, list = ''] = process.argv.slice(2);
 const d = new DatabaseSync(file);
+let keep = list.split(',').map((s) => s.trim()).filter(Boolean);
+if (!keep.length) {
+  const best = {};
+  for (const r of d.prepare(`SELECT id, site, (SELECT count(*) FROM articles WHERE site_id = c.id) n
+    FROM custom_sources c WHERE shared = 1 ORDER BY n DESC`).all()) best[JSON.parse(r.site).type || 'news'] ??= r.id;
+  keep = Object.values(best);
+}
 const ids = JSON.stringify(keep);
 const inKeep = (col) => `${col} IN (SELECT value FROM json_each('${ids.replace(/'/g, "''")}'))`;
 
@@ -23,7 +30,9 @@ const gone = {
 // Votes too (the table exists once a server with votes has run on the live data).
 if (d.prepare("SELECT 1 FROM sqlite_master WHERE name = 'votes'").get()) d.exec('DELETE FROM votes');
 // And accounts: live's people and their sign-ins don't carry over (beta signs in on its own).
-for (const t of ['logins', 'sessions', 'users', 'user_sources', 'custom_sources', 'source_imports', 'source_requests']) if (d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(t)) d.exec(`DELETE FROM ${t}`);
+for (const t of ['logins', 'sessions', 'users', 'user_sources', 'source_imports', 'source_requests']) if (d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(t)) d.exec(`DELETE FROM ${t}`);
+// Of the sources, only the kept defaults.
+d.exec(`DELETE FROM custom_sources WHERE shared = 0 OR NOT ${inKeep('id')}`);
 
 // Pictures the kept articles use (lead image and inline), by hash; drop the rest.
 const hashes = new Set();
