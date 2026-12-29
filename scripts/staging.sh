@@ -99,7 +99,7 @@ fi
 # shellcheck disable=SC2086
 docker run -d --restart unless-stopped --name "$NAME" \
   -p "127.0.0.1:$PORT:8080" -v "$VOLUME:/data" --env-file .env \
-  -e NO_EXTERNAL=1 -e SIGNIN_NO_CODE=1 -e BASE_PATH=$BASE $extra \
+  -e NO_EXTERNAL=1 -e SIGNIN_NO_CODE=1 -e EPISODES_PER_SHOW=1 -e BASE_PATH=$BASE $extra \
   "$IMAGE" >/dev/null
 
 sleep 4
