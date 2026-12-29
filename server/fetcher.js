@@ -7,6 +7,7 @@ import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
 import { dropImages, prepareImages, pruneImageCache } from './images.js';
+import { browserMay, browserPage } from './browser.js';
 import { fetchYouTubeSite, makeMissingVariants, pruneMedia, mediaDir, youtubePage } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
 
@@ -129,7 +130,8 @@ const fullRunning = new Map(); // article id -> its try
 /**
  * The whole article of a limited-access source, tried once with the server's usual
  * request (no disguise: a block stays a block). {state}: 'full' (in articles now,
- * also when an earlier try got it), 'blocked' (tried, kept as the teaser), 'no'
+ * also when an earlier try got it), 'blocked' (tried, kept as the teaser), 'later'
+ * (the browser's hourly limit: not tried, ask again another time), 'no'
  * (not a limited source's article, or archived).
  */
 export function fetchFull(id) {
@@ -147,10 +149,17 @@ export function fetchFull(id) {
     let why;
     try {
       const res = await fetchWithTimeout(r.url, { headers: { accept: 'text/html,application/xhtml+xml' } });
-      const html = res.ok && !res.headers.get('cf-mitigated') ? await res.text() : (res.body?.cancel().catch(() => {}), null);
+      let html = res.ok && !res.headers.get('cf-mitigated') ? await res.text() : (res.body?.cancel().catch(() => {}), null);
       if (!html) why = `HTTP ${res.status}${res.headers.get('cf-mitigated') ? ' (Cloudflare challenge)' : ''}`;
-      else if (/<title>\s*(Just a moment|Attention Required|Access denied)/i.test(html.slice(0, 5000))) why = 'a "checking your browser" page';
-      else {
+      else if (/<title>\s*(Just a moment|Attention Required|Access denied)/i.test(html.slice(0, 5000))) { why = 'a "checking your browser" page'; html = null; }
+      let via = '';
+      // Blocked, from a site that agreed to a real browser (BROWSER_HOSTS): that, once.
+      const busy = !html ? browserMay(r.url) : null;
+      if (busy?.startsWith('rate limit')) { log(`  [${site.id}] whole article later: ${r.url}: browser ${busy}`); return { state: 'later' }; }
+      if (!html && !busy) {
+        try { html = await browserPage(r.url); via = ' (browser)'; why = null; } catch (e) { why += `; browser: ${e.message}`; }
+      }
+      if (html) {
         const art = await extract(html, res.url || r.url, { title: r.title, creator: r.byline, contentSnippet: r.excerpt }, { contentSelector: site.contentSelector });
         if (!art) why = 'no readable article';
         else {
@@ -158,8 +167,8 @@ export function fetchFull(id) {
           prepareImages(art.images.map(([h]) => h));
           q.setFull.run(art.content, art.excerpt, art.byline, art.image, art.wordCount, id);
           q.putFullTry.run(id, Date.now(), 1, null);
-          log(`  [${site.id}] whole article: ${r.url}`);
-          sourceLog(site.id, true, 'whole', { title: r.title, why: 'request' });
+          log(`  [${site.id}] whole article${via}: ${r.url}`);
+          sourceLog(site.id, true, 'whole', { title: r.title, why: 'request', detail: via ? 'browser' : null });
           return { state: 'full' };
         }
       }

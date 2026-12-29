@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { config, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
 import { fetchAll, fetchFull, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
+import { browserPermitted, setBrowserPermit } from './browser.js';
 import { convertOriginals, getImage, imageSize, prepareOwnSourceImages, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { fold, log } from './util.js';
@@ -477,6 +478,7 @@ function adminSources() {
       const st = status.get(s.id), d = devices.get(s.id);
       return {
         id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
+        browser: s.limited ? browserPermitted(s.url || s.feed) : undefined,
         lastRun: st?.last_run || null, lastOk: st?.last_ok || null, lastError: st?.last_error || null, lastAdded: st?.added ?? null, addedTotal: st?.added_total || 0,
         stored: stored.get(s.id) || 0, listed: listed.get(s.id) || 0,
         devices: { week: d?.week || 0, month: d?.month || 0, total: d?.total || 0 },
@@ -665,6 +667,16 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/admin/sources' && req.method === 'POST') {
         const [status, body] = await addDefault(userOf(req), await readJson(req, 4096));
         return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
+      // A limited-access site's permission to be read with a real browser (or taking it back).
+      const bp = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/browser$/);
+      if (bp && req.method === 'POST') {
+        const s = loadSites().find((x) => x.id === bp[1]);
+        if (!s?.limited) return send(req, res, 404, { error: 'notfound' }, { 'cache-control': 'no-store' });
+        const on = (await readJson(req, 1024))?.on === true;
+        setBrowserPermit(s.url || s.feed, on);
+        if (on) q.dropBlockedTries.run(s.id);
+        return send(req, res, 200, { ok: true, browser: browserPermitted(s.url || s.feed) }, { 'cache-control': 'no-store' });
       }
       const md = url.pathname.match(/^\/api\/admin\/sources\/(c[a-f0-9]{8})\/default$/);
       if (md && req.method === 'POST') {

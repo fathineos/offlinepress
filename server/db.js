@@ -181,6 +181,11 @@ if (!haveStatus.has('added_total')) {
 if (!new Set(db.prepare('PRAGMA table_info(custom_sources)').all().map((c) => c.name)).has('shared')) {
   db.exec('ALTER TABLE custom_sources ADD COLUMN shared INTEGER NOT NULL DEFAULT 0');
 }
+// Sites whose permission the admin noted to read them with a real browser (server/browser.js).
+db.exec(`CREATE TABLE IF NOT EXISTS browser_permits (
+  host TEXT PRIMARY KEY,
+  at   INTEGER NOT NULL
+)`);
 db.exec(`CREATE TABLE IF NOT EXISTS source_moves (
   old_id TEXT PRIMARY KEY,
   new_id TEXT NOT NULL,
@@ -253,6 +258,8 @@ export const q = {
   articleById: db.prepare('SELECT * FROM articles WHERE id = ?'),
   fullTry: db.prepare('SELECT * FROM full_tries WHERE id = ?'),
   putFullTry: db.prepare('INSERT OR REPLACE INTO full_tries (id, at, ok, detail) VALUES (?, ?, ?, ?)'),
+  // A site's blocked tries, forgotten (permitted a browser now: they may be tried again).
+  dropBlockedTries: db.prepare('DELETE FROM full_tries WHERE ok = 0 AND id IN (SELECT id FROM articles WHERE site_id = ?)'),
   setFull: db.prepare('UPDATE articles SET content = ?, excerpt = ?, byline = coalesce(byline, ?), image = coalesce(image, ?), word_count = ? WHERE id = ? AND archived = 0'),
   articleBySlug: db.prepare('SELECT * FROM articles WHERE slug = ?'),
   deleteArticle: db.prepare('DELETE FROM articles WHERE id = ?'),

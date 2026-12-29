@@ -757,7 +757,8 @@ async function renderArticle(id, opened = false) {
     h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Read the rest on the site ↗')));
   if (limitedNote) {
     sayLimited();
-    if (!a.wholeTried && navigator.onLine) {
+    // Blocked before: again after a few hours (the site may have been permitted a browser since).
+    if (Date.now() - (a.wholeTriedAt || 0) > 6 * 3600e3 && navigator.onLine) {
       limitedNote.replaceChildren(t('Trying to get the whole article…'));
       (async () => {
         let out;
@@ -767,15 +768,15 @@ async function renderArticle(id, opened = false) {
         } catch { out = null; }
         if (out?.state === 'full' && out.article) {
           const w = out.article;
-          await OPDB.updateArticle(id, { content: w.content, excerpt: w.excerpt, byline: w.byline, image: w.image, wordCount: w.wordCount, full: true, wholeTried: true });
+          await OPDB.updateArticle(id, { content: w.content, excerpt: w.excerpt, byline: w.byline, image: w.image, wordCount: w.wordCount, full: true, wholeTriedAt: Date.now() });
           if (!limitedNote.isConnected) return;
           if (w.content === a.content) { limitedNote.remove(); return; } // this copy is the whole one already
           limitedNote.replaceChildren(t('The whole article is here.'), ' ',
             h('button', { class: 'linkbtn', type: 'button', onclick: () => renderArticle(id) }, t('Reload article')));
           return;
         }
-        // Tried: blocked (or not one): the teaser stays. (wholeTried: fullTried was set by a server error.)
-        if (out?.state === 'blocked' || out?.state === 'no') await OPDB.updateArticle(id, { wholeTried: true });
+        // Tried: blocked (or not one): the teaser stays.
+        if (out?.state === 'blocked' || out?.state === 'no') await OPDB.updateArticle(id, { wholeTriedAt: Date.now() });
         if (limitedNote.isConnected) sayLimited();
       })();
     }
@@ -1429,18 +1430,33 @@ async function adminSourcesTab(box, data) {
     };
     return btn;
   };
+  // Limited access: the admin notes the site's permission to read it with a real browser.
+  const permit = (s) => {
+    const btn = h('button', { class: 'linkbtn', type: 'button' }, s.browser ? t('Withdraw permit') : t('Permit crawling'));
+    btn.onclick = async () => {
+      if (!s.browser && !confirm(t('Has {name} agreed to be read with a real browser? Its articles are then loaded that way when someone opens one (at most 30 an hour, one at a time), with no disguise: if the site still blocks it, it stays a teaser.', { name: s.name }))) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch(`api/admin/sources/${encodeURIComponent(s.id)}/browser`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: !s.browser }) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        toast(s.browser ? t('{name}: no browser from now on', { name: s.name }) : t('{name}: articles load with a browser from now on', { name: s.name }));
+        render();
+      } catch { btn.disabled = false; toast(t('Could not do it. Please try again.')); }
+    };
+    return btn;
+  };
   const row = (s) => h('div', { class: 'row' + (s.lastError ? ' failing' : '') },
     h('span', { class: 'label' },
       h('span', {}, s.name, s.custom ? h('small', { class: 'tag' }, t.n(s.accounts, '{n} account', '{n} accounts')) : null,
         s.shared ? h('small', { class: 'tag' }, t('Made default')) : null,
-        s.limited ? h('small', { class: 'tag limited' }, t('Limited access')) : null),
+        s.limited ? h('small', { class: 'tag limited' }, s.browser ? t('Browser permitted') : t('Limited access')) : null),
       busy(s),
       s.lastError ? h('small', { class: 'err' }, `${t('Failed')} ${ago(s.lastRun)}: ${s.lastError}${s.lastOk ? ` · ${t('last worked {when}', { when: ago(s.lastOk) })}` : ''}`) : null,
       h('small', {}, [`${t('Last sync')}: ${s.lastOk ? ago(s.lastOk) : '–'}`,
         `${t('Stored')}: ${num(s.stored)}${s.kind === 'podcast' && s.listed ? ` / ${num(s.listed)}` : ''}`,
         `${t('Ever added')}: ${num(s.addedTotal)}`].join(' · ')),
       h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
-      ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null), log.list])(sourceLogBox(s))));
+      ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null, s.limited ? permit(s) : null), log.list])(sourceLogBox(s))));
   box.replaceChildren(
     addDefaultSource(),
     h('p', { class: 'hint' }, [

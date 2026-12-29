@@ -257,7 +257,12 @@ home page is behind a challenge may still have an open feed. Then:
   marks it, says so in each article with a link to the rest, and the admin area shows it.
   When someone first opens one online, the server makes one plain try at the whole page
   (`POST /api/article/full?id=`, 3 s apart per site, never disguised; `full_tries` keeps the
-  outcome): got, the app offers *Reload article*; blocked, the teaser stays; a feed whose items are
+  outcome): got, the app offers *Reload article*; blocked, the teaser stays (the app asks again
+  after 6 hours). A site that agreed to be read by a real browser, as the admin notes with
+  *Permit crawling* in the Sources tab (`browser_permits`, by domain; or `BROWSER_HOSTS`), is then loaded
+  with Chromium after a blocked plain try (`server/browser.js`: the same user agent, no
+  disguise, one page at a time, `BROWSER_PER_HOUR` a site, `BROWSER_GAP_SECONDS` apart;
+  no pictures, media or other sites' requests). Otherwise: a feed whose items are
   mostly audio is a podcast (the server keeps its newest 3 episodes, as for channels).
 - A feed `sites.json` already has is that source (the app turns it on). A feed someone added
   before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and

@@ -47,6 +47,14 @@ export const config = {
   maxImageBytes: num(process.env.MAX_IMAGE_BYTES, 4 * 1024 * 1024),
   userAgent: process.env.USER_AGENT ||
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 OfflinePress/0.1',
+  // Sites that agreed to be read by a real browser when their pages block plain requests
+  // (comma-separated hosts, e.g. www.example.com): for a limited-access article someone
+  // opens, after the plain try. Same user agent, no disguise; one page at a time, at
+  // most BROWSER_PER_HOUR a site, BROWSER_GAP_SECONDS apart. Needs CHROMIUM (the image has it).
+  browserHosts: (process.env.BROWSER_HOSTS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
+  browserPerHour: num(process.env.BROWSER_PER_HOUR, 30),
+  browserGapMs: num(process.env.BROWSER_GAP_SECONDS, 20) * 1000,
+  chromium: process.env.CHROMIUM || '/usr/bin/chromium',
   // NO_EXTERNAL=1 (staging): never contact another server. No scheduled runs, no
   // yt-dlp, and fetch() refuses any address but this machine; it serves what it has.
   noExternal: process.env.NO_EXTERNAL === '1',
