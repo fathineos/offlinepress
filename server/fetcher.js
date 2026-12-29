@@ -3,6 +3,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import Parser from 'rss-parser';
 import { Breaker } from './breaker.js';
+import { mediaRunStarts } from './throttle.js';
+import { crawlRate } from './night.js';
 import { config, mayGoOnline, online } from './config.js';
 import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
@@ -347,6 +349,7 @@ export function fetchMedia() {
     const sites = all.filter(isMedia);
     const t0 = Date.now();
     log(`media: ${sites.length} shows`);
+    mediaRunStarts();
     await mapLimit(sites, config.mediaDownloads, runSite);
     await makeMissingVariants();
     // Podcasts and video channels keep their newest N episodes instead of days.
@@ -359,7 +362,10 @@ export function fetchMedia() {
   return media;
 }
 
-/** When the last media run started (from the shows' status), so restarts don't repeat it. */
+/**
+ * When the last whole media run started (the show checked longest ago), so restarts don't
+ * repeat it, but one cut off is done again, and a show just added doesn't pass for a run.
+ */
 export function lastMediaRun() {
   return q.lastRun.get(JSON.stringify(loadSites().filter(isMedia).map((s) => s.id)))?.at || 0;
 }
@@ -417,7 +423,7 @@ export const fetchAll = () => Promise.all([fetchNews(), fetchMedia()]);
 /*
  * The slow background crawl: sites that agreed to a real browser (Permit crawling),
  * one of their newest articles nobody opened yet a site, every 60/CRAWL_PER_HOUR
- * minutes, on its own budget (server/browser.js). A site that keeps blocking it rests
+ * minutes (faster overnight, to catch up: crawlRate), on its own budget (server/browser.js). A site that keeps blocking it rests
  * (crawlBreaker: CRAWL_PAUSE_HOURS, longer each time); an article that isn't one (no
  * readable text) is simply skipped.
  */
@@ -445,5 +451,7 @@ export async function crawlTick() {
 
 export function startCrawl() {
   if (config.crawlPerHour <= 0) return;
-  setInterval(() => crawlTick().catch((e) => log('crawl error', e)), 3600e3 / config.crawlPerHour);
+  // The pace is looked at each time, as it's faster overnight.
+  const next = () => setTimeout(() => crawlTick().catch((e) => log('crawl error', e)).finally(next), 3600e3 / crawlRate());
+  next();
 }

@@ -14,7 +14,8 @@ import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare, requestQueue } from './episodes.js';
 import { episodePreview as podcastPreview, listPodcastSite, storeProgress } from './podcast.js';
 import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
-import { mediaBreaker } from './throttle.js';
+import { mediaBreaker, mediaHeld } from './throttle.js';
+import { mediaDue, parseHours } from './night.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves } from './sources.js';
@@ -771,19 +772,18 @@ server.listen(config.port, config.host, () => {
   convertOriginals().catch((e) => log('image conversion error', e)) // older caches only
     .then(prepareStoredImages) // and any stored article's images not ready yet
     .then(() => pruneOrphanImages(Date.now() - 86400e3)).catch((e) => log('image clean-up error', e));
-  // News every FETCH_INTERVAL_MIN; podcasts and videos every MEDIA_INTERVAL_HOURS,
-  // counted from the last media run (kept in the database), so a restart
+  // News every FETCH_INTERVAL_MIN; podcasts and videos overnight (MEDIA_HOURS),
+  // once a night by the last media run (kept in the database), so a restart
   // doesn't start the big downloads again.
   if (config.fetchIntervalMin > 0) {
     fetchNews().catch((e) => log('fetch error', e));
     setInterval(() => fetchNews().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);
   }
   startCrawl(); // sites that agreed to a real browser: slowly, their articles nobody opened yet
-  if (config.mediaIntervalHours > 0) {
-    const due = () => Date.now() - lastMediaRun() >= config.mediaIntervalHours * 3600e3;
-    const check = () => { if (due()) fetchMedia().catch((e) => log('fetch error', e)); };
-    const next = lastMediaRun() + config.mediaIntervalHours * 3600e3;
-    log(`media: next run ${due() ? 'now' : new Date(next).toISOString()}`);
+  const hours = parseHours(config.mediaHours);
+  if (hours) {
+    const check = () => { if (mediaDue(hours, lastMediaRun(), mediaHeld())) fetchMedia().catch((e) => log('fetch error', e)); };
+    log(`media: overnight, ${hours[0]}:00 to ${hours[1]}:00 Greek time`);
     setTimeout(check, 5 * 60e3); // a few minutes in: news first after a restart
     setInterval(check, 10 * 60e3);
   }

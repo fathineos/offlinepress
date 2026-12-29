@@ -306,7 +306,7 @@ export const q = {
     last_ok = COALESCE(excluded.last_ok, last_ok), last_error = excluded.last_error, added = excluded.added`),
   allStatus: db.prepare('SELECT * FROM site_status'),
   countAdded: db.prepare('UPDATE site_status SET added_total = added_total + ? WHERE site_id = ?'),
-  lastRun: db.prepare('SELECT MAX(last_run) AS at FROM site_status WHERE site_id IN (SELECT value FROM json_each(?))'),
+  lastRun: db.prepare('SELECT MIN(last_run) AS at FROM site_status WHERE site_id IN (SELECT value FROM json_each(?))'),
   getFeedCache: db.prepare('SELECT etag, last_modified FROM feed_cache WHERE url = ?'),
   putFeedCache: db.prepare(`INSERT INTO feed_cache (url, etag, last_modified) VALUES (?1, ?2, ?3)
     ON CONFLICT(url) DO UPDATE SET etag = ?2, last_modified = ?3`),

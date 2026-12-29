@@ -8,6 +8,9 @@ import { Breaker, isRefusal } from './breaker.js';
 const recent = new Map(); // 'pool site' -> start times within the last hour
 const lastEnd = new Map(); // site -> when its last download ended (both pools)
 export const mediaBreaker = new Breaker('media', () => config.mediaPauseHours);
+let held = false; // did the hourly limit hold back a download of the last scheduled run?
+export const mediaHeld = () => held;
+export const mediaRunStarts = () => { held = false; };
 const LIMIT = { run: () => config.mediaPerHour, request: () => config.mediaRequestPerHour };
 
 /** youtube.com for a video, the host of its files (by site: cdn.x.com → x.com) for a podcast. */
@@ -42,6 +45,7 @@ export async function mediaTurn(url, pool, sourceId) {
   for (;;) {
     const no = mediaMay(url, pool, sourceId);
     if (!no) break;
+    if (pool === 'run' && /^rate limit/.test(no)) held = true; // tried again within the hour (night.js)
     if (pool !== 'request' || /^resting/.test(no)) throw Object.assign(new Error(no), { later: true });
     // A device's request waits: for the oldest of the hour to drop out, or the try after a rest.
     const free = /^testing/.test(no) ? 30e3 : hour(`${pool} ${site}`)[0] + 3600e3 - Date.now();

@@ -20,8 +20,9 @@ news sites directly (CORS blocks it).
   `FETCH_CONCURRENCY` requests at once to the same website. Extraction runs in worker threads, so
   the server keeps answering phones during a big fetch. Feeds are asked only for changes
   (ETag / Last-Modified), and most answer "not modified" at once.
-- Podcasts and video channels are a separate run every `MEDIA_INTERVAL_HOURS` hours (counted from
-  the last one, across restarts). It never holds up news. Downloads and ffmpeg encodes are
+- Podcasts and video channels are a separate run each night, between `MEDIA_HOURS` in Greek time
+  (`server/night.js`; once a night, across restarts, and again each hour while the download
+  limits below hold some back). It never holds up news. Downloads and ffmpeg encodes are
   limited (`MEDIA_DOWNLOADS`, `ENCODE_CONCURRENCY`), and encodes run at low CPU priority.
 - It sanitises the HTML with DOMPurify, strips related-article and promo blocks, and stores the
   result in SQLite (`data/offlinepress.db`). This uses Node's built-in `node:sqlite`, so there is
@@ -161,7 +162,7 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
 | `DATA_DIR` | `./data` | SQLite database and image cache |
 | `FETCH_INTERVAL_MIN` | `30` | news; `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
-| `MEDIA_INTERVAL_HOURS` | `12` | podcasts and video channels; `0` turns it off |
+| `MEDIA_HOURS` | `2-7` | podcasts and video channels: fetched overnight between these hours, Greek time; `0` turns it off |
 | `RETENTION_DAYS` | `7` | how long news articles sync to phones (then they are archived) |
 | `ARCHIVE_DAYS` | `1826` | how long archived news is kept (text compressed, low pictures) |
 | `EPISODES_PER_SHOW` | `5` | newest episodes the server keeps per podcast/video channel (the most a phone can ask for) |
@@ -263,12 +264,13 @@ home page is behind a challenge may still have an open feed. Then:
   with Chromium after a blocked plain try (`server/browser.js`: the same user agent, no
   disguise, one page at a time, `BROWSER_PER_HOUR` a site, `BROWSER_GAP_SECONDS` apart;
   no pictures, media or other sites' requests). A slow background crawl does the same for
-  those sites' newest articles nobody opened yet (`CRAWL_PER_HOUR` a site, default 6, on its
+  those sites' newest articles nobody opened yet (`CRAWL_PER_HOUR` a site, default 6,
+  and `CRAWL_NIGHT_PER_HOUR`, 30, during `MEDIA_HOURS`, to catch up; on its
   own budget; of the last `CRAWL_DAYS`; a site that keeps blocking it rests, see below);
   its tries show in the source's *Log* as *Background crawl*. Video and podcast downloads
   have the same kind of limits, per site (youtube.com, or the host of a show's audio;
   `server/throttle.js`): `MEDIA_PER_HOUR` for the scheduled runs (default 6; the rest wait
-  for the next run, logged as *later*), `MEDIA_REQUEST_PER_HOUR` apart for what devices ask
+  for the next one, an hour later that night, logged as *later*), `MEDIA_REQUEST_PER_HOUR` apart for what devices ask
   for (default 30; they wait their turn), and `MEDIA_GAP_SECONDS` after each one (20).
   Both have a circuit breaker per site (`server/breaker.js`): `BREAKER_TRIPS` refusals in a
   row (default 2; 403, 429, "not a bot", a challenge; not a private video) rest the site

@@ -4,6 +4,7 @@
 // still refuses, the article stays a teaser. Rate limited per site, one at a time.
 // Two budgets a site: 'open' (articles people open, BROWSER_PER_HOUR) and 'crawl'
 // (the background crawl, CRAWL_PER_HOUR); the gap between two pages holds for both.
+import { crawlRate } from './night.js';
 import { config, mayGoOnline } from './config.js';
 import { db } from './db.js';
 import { log } from './util.js';
@@ -12,7 +13,7 @@ const TIMEOUT_MS = 45000; // the page, its checks included
 const CHALLENGE = /^(Just a moment|Attention Required|Access denied)/i;
 const recent = new Map(); // 'pool host' -> times of the last hour
 const lastAt = new Map(); // host -> when its last page was asked for (both pools)
-const LIMIT = { open: () => config.browserPerHour, crawl: () => config.crawlPerHour };
+const LIMIT = { open: () => config.browserPerHour, crawl: () => crawlRate() };
 let chain = Promise.resolve(); // one page at a time
 let lib;
 

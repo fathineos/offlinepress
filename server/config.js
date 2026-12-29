@@ -18,9 +18,9 @@ export const config = {
   basePath: (process.env.BASE_PATH || '').replace(/\/+$/, '').replace(/^(?=[^/])/, '/'),
   // How often the built-in scheduler fetches news (minutes). 0 disables it.
   fetchIntervalMin: num(process.env.FETCH_INTERVAL_MIN, 30),
-  // Podcasts and video channels: checked separately, every this many hours
-  // (big downloads never hold up news). 0 disables it.
-  mediaIntervalHours: num(process.env.MEDIA_INTERVAL_HOURS, 12),
+  // Podcasts and video channels: a separate run (big downloads never hold up news),
+  // overnight, between these hours in Greek time (see night.js); 0 turns it off.
+  mediaHours: process.env.MEDIA_HOURS || '2-7',
   // News older than this (or a site's keepDays) leaves syncs and goes to the
   // archive: text compressed, pictures in low quality only. Search and share
   // links still find it.
@@ -58,6 +58,8 @@ export const config = {
   // CRAWL_PER_HOUR pages a site (its own budget; 0: off), of the last CRAWL_DAYS days.
   // Blocked: the site rests CRAWL_PAUSE_HOURS.
   crawlPerHour: num(process.env.CRAWL_PER_HOUR, 6),
+  // Overnight (MEDIA_HOURS) faster, to catch up: as many as when people open articles.
+  crawlNightPerHour: num(process.env.CRAWL_NIGHT_PER_HOUR, 30),
   crawlDays: num(process.env.CRAWL_DAYS, 3),
   crawlPauseHours: num(process.env.CRAWL_PAUSE_HOURS, 6),
   // Video and podcast downloads, per site (youtube.com, or the host of a show's audio),
@@ -137,7 +139,7 @@ export const mayGoOnline = () => !config.noExternal || (config.ownSourcesOnline 
 
 if (config.noExternal) {
   config.fetchIntervalMin = 0;
-  config.mediaIntervalHours = 0;
+  config.mediaHours = '0';
   const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
   globalThis.fetch = (input, init) => {
     let host = '';
