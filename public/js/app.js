@@ -487,7 +487,7 @@ const getFilter = () => ({ all: 'unread', saved: 'starred', read: 'unread' })[se
 /** "Include read": type, site and Recommended chips show read items too (Unread and Starred never change). */
 const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 
-const KINDS = [['news', t('News')], ['podcast', t('Podcasts')], ['video', t('Video')]];
+const KINDS = [['news', t('Articles')], ['podcast', t('Podcasts')], ['video', t('Video')]];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
 const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
 /** "All episodes of …" (or videos), under a podcast episode or a video. */
@@ -1523,7 +1523,7 @@ async function adminSourcesTab(box, data) {
     if (w) return h('small', { class: 'importing' }, h('span', { class: 'pending-icon' }, svg(CLOCK)), `${w.title} · ${workStep(w)}`);
     return work.importing.some((i) => i.id === s.id) ? h('small', { class: 'importing' }, h('span', { class: 'pending-icon' }, svg(CLOCK)), t('First import: reading its feed…')) : null;
   };
-  const KIND_LABEL = { news: t('News'), podcast: t('Podcasts'), video: t('Video') };
+  const KIND_LABEL = { news: t('Articles'), podcast: t('Podcasts'), video: t('Video') };
   const order = (x, y) => (y.lastError ? 1 : 0) - (x.lastError ? 1 : 0) || y.devices.month - x.devices.month || x.name.localeCompare(y.name);
   const failing = data.sources.filter((s) => s.lastError).length;
   // One people added: the admin may make it a default (offered to everyone, in nobody's own list).
@@ -1877,7 +1877,7 @@ async function renderSites() {
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
   };
   const SECTIONS = {
-    news: [t('News'), t('Articles from the sites you turn on are downloaded to this device with their images.')],
+    news: [t('Articles'), t('Articles from the sites you turn on are downloaded to this device with their images.')],
     podcast: [t('Podcasts'), t('The latest episodes are downloaded so you can listen offline.')],
     video: [t('Video'), t('The latest videos from these YouTube channels are downloaded so you can watch offline.')],
   };
@@ -1946,7 +1946,7 @@ async function renderSites() {
         t('Downloaded with sync for articles this recent. Older ones keep their main picture; the others load when you open the article online')),
       toggle('lowImagesOnCellular', t('Lower image quality on mobile data'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t apply here') : t('Images download in low quality over mobile data, whatever the quality above')),
       toggle('wifiOnly', t('Only on Wi-Fi'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here') : t('Now: {connection}', { connection: t(CONNECTION_LABEL[conn] || conn) })),
-      select('keepDays', t('Keep news for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => OPSync.prune(settings)),
+      select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => OPSync.prune(settings)),
       select('keepEpisodes', t('Keep podcast episodes'), EPISODES, keepChanged('episode')),
       select('keepVideos', t('Keep videos'), EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes)),
 
