@@ -2452,8 +2452,9 @@ if (self.OP_NS) {
   document.title += ' beta';
 }
 applyAppearance();
-if (!catalog.length && navigator.onLine) {
-  try { const r = await fetch('api/sites'); if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); } } catch {}
+// First open: the source list comes in after the first screen, which is then drawn again (Settings asks for it itself).
+if (!catalog.length && route().name !== 'sites') {
+  refreshCatalog().then((changed) => { if (changed && ['home', 'article', 'show', 'episode'].includes(route().name)) render(); });
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
 await render();

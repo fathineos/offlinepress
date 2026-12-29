@@ -56,8 +56,10 @@ self.addEventListener('fetch', (e) => {
     }));
     return;
   }
-  // App shell: answer from cache immediately, refresh it in the background.
-  e.respondWith(networkFirst(e.request.mode === 'navigate' ? 'index.html' : e.request, e));
+  if (e.request.mode === 'navigate') { e.respondWith(startFile('index.html', startLoad(e))); return; }
+  const file = url.pathname.slice(BASE.length);
+  if (START.includes(file) && start && Date.now() - start.at < 30e3) { e.respondWith(startFile(file, start)); return; }
+  e.respondWith(networkFirst(e.request, e));
 });
 
 async function imageFirst(req) {
@@ -108,9 +110,48 @@ async function mediaFromCache(req) {
 }
 
 /**
- * App shell: network first, so a deploy shows up on the next open, but never
- * wait more than SHELL_TIMEOUT_MS on a bad connection; then use the cache.
+ * Opening the app: the files its first screen needs are asked for together. All of
+ * them here within START_WAIT_MS: the new ones are used, so a deploy shows up on the
+ * next open. Otherwise all come from the cache (never some of each), and the new ones
+ * are kept for next time. The splash screen shows meanwhile: 1 second at most.
  */
+const START = ['index.html', 'styles.css', 'js/db.js', 'js/i18n.js', 'js/sync.js', 'js/app.js'];
+const START_WAIT_MS = 800; // the rest of the second is for drawing
+let start = null; // the opening under way: { at, all, fresh, saved, stop }
+let saving = Promise.resolve(); // new files being kept: never while a set is read
+function startLoad(event) {
+  start?.stop.abort(); // an earlier one still waiting would hold up this one's connections
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 30e3);
+  const all = Promise.all(START.map(async (f) => {
+    const res = await fetch(f, { cache: 'no-cache', signal: stop.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    // Read to the end: a connection can stall halfway through a file too.
+    return [f, new Response(await res.blob(), { headers: res.headers })];
+  })).then((list) => new Map(list));
+  const fresh = Promise.race([all.catch(() => null), new Promise((r) => setTimeout(r, START_WAIT_MS, null))]);
+  // The saved set, taken as a whole now: the new files may be kept while this one is in use.
+  const saved = saving.then(async () => {
+    const cache = await caches.open(SHELL_NAME);
+    return new Map(await Promise.all(START.map(async (f) => [f, await cache.match(f)])));
+  });
+  saving = Promise.all([all, saved]).then(async ([files]) => {
+    const cache = await caches.open(SHELL_NAME);
+    await Promise.all([...files].map(([f, res]) => cache.put(f, res.clone())));
+  }).catch(() => {});
+  event.waitUntil(saving);
+  start = { at: Date.now(), all, fresh, saved, stop };
+  return start;
+}
+async function startFile(file, load) {
+  const files = await load.fresh;
+  if (files) return files.get(file).clone();
+  const hit = (await load.saved).get(file);
+  if (hit) return hit.clone();
+  try { return (await load.all).get(file).clone(); } catch { return new Response('Offline', { status: 503 }); }
+}
+
+/** The app's other files: network first, the cache after SHELL_TIMEOUT_MS or offline. */
 const SHELL_TIMEOUT_MS = 3000;
 async function networkFirst(req, event) {
   const cache = await caches.open(SHELL_NAME);
