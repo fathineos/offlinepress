@@ -502,6 +502,8 @@ let backToShow = false; // the article was opened from a show's episodes: back g
 /** The reader's back button: to the list, or to the show's episodes it was opened from. */
 const readerBack = () => h('a', { class: 'icon-btn', href: '#/', 'aria-label': backToShow ? t('Back') : t('Back to list'), title: t('Back'),
   onclick: (e) => { if (backToShow && history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
+/** Another page was opened while this one waited for its data: it must not be drawn over it. */
+const leftPage = (name, id) => route().name !== name || route().id !== id;
 async function render() {
   const r = route();
   // Opening an article marks it read; a redraw of the same one (after a sync,
@@ -535,7 +537,7 @@ async function render() {
   else if (r.name === 'episode') await renderEpisode(r.id);
   else if (r.name === 'whatsnew') await renderWhatsNew();
   else await renderHome(lastRoute === 'article');
-  lastRoute = r.name;
+  if (!leftPage(r.name, r.id)) lastRoute = r.name;
 }
 window.addEventListener('hashchange', render);
 
@@ -670,6 +672,7 @@ async function installHint(hasArticles) {
 
 async function renderHome(restoreScroll) {
   const all = await OPDB.listArticles();
+  if (leftPage('home')) return;
   const filter = getFilter();
   const switchable = filter !== 'unread' && filter !== 'starred';
   if (filter === 'recommended') OPSync.refreshRecommended(); // newest votes, when online
@@ -855,6 +858,7 @@ async function renderHome(restoreScroll) {
 
   refresh();
   const hint = await installHint(all.length > 0);
+  if (leftPage('home')) return;
   $view.replaceChildren(...(hint ? [hint] : []), chips,
     ...(sources ? [sources] : []), ...(includeRead ? [includeRead] : []), body);
   if (sources) sources.scrollLeft = sourcesScroll;
@@ -866,8 +870,10 @@ async function renderHome(restoreScroll) {
 
 async function renderArticle(id, opened = false) {
   const a = await OPDB.getArticle(id);
+  if (leftPage('article', id)) return;
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
   if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
+  if (leftPage('article', id)) return;
   // Opened as #/a/<id> (or with old words): show its full address, without a new history step.
   if (location.hash !== `#/${articlePath(a)}`) history.replaceState(history.state, '', `#/${articlePath(a)}`);
 
@@ -2186,6 +2192,7 @@ async function renderSites() {
     usage = t('{size} MB used on this device', { size: (u / 1048576).toFixed(1) }) + (persisted ? ' · ' + t('protected from automatic cleanup') : '');
   }
 
+  if (leftPage('sites')) return;
   const conn = OPSync.connection();
   sections.replaceChildren(...siteSections());
   $view.replaceChildren(
@@ -2673,6 +2680,7 @@ function drawAccount() {
 
 async function renderWhatsNew() {
   const list = await loadChanges();
+  if (leftPage('whatsnew')) return;
   $view.replaceChildren(h('div', { class: 'whatsnew' },
     h('h2', { class: 'section-title' }, t("What's new")),
     h('p', { class: 'hint' }, t('You have version {version}.', { version: APP_VERSION })),
