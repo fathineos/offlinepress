@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.65.0",
+    "date": "2026-12-29",
+    "changes": [
+      "Your sources are now round icons in a row under the filters. Tap one to see only its articles or episodes, and tap it again to go back.",
+      "“News” is now called “Articles”.",
+      "Signed in on more than one device? Your 👍 and 👎 are now the same on all of them.",
+      "When an article or a list of episodes is loading, a note says so, and tells you when it's ready."
+    ],
+    "el": [
+      "Οι πηγές σας είναι πλέον στρογγυλά εικονίδια, σε μια σειρά κάτω από τα φίλτρα. Πατήστε ένα για να δείτε μόνο τα δικά της άρθρα ή επεισόδια, και ξανά για να επιστρέψετε.",
+      "Οι «Ειδήσεις» λέγονται πλέον «Άρθρα».",
+      "Είστε συνδεδεμένοι σε πολλές συσκευές; Τα 👍 και 👎 σας είναι πλέον ίδια σε όλες.",
+      "Όταν φορτώνει ένα άρθρο ή μια λίστα επεισοδίων, εμφανίζεται ένα μήνυμα που σας ενημερώνει και όταν είναι έτοιμο."
+    ]
+  },
+  {
     "version": "0.64.2",
     "date": "2026-12-29",
     "changes": [
