@@ -1567,7 +1567,7 @@ async function adminSourcesTab(box, data) {
       h('small', {}, [`${t('Last sync')}: ${s.lastOk ? ago(s.lastOk) : '–'}`,
         `${t('Stored')}: ${num(s.stored)}${s.kind === 'podcast' && s.listed ? ` / ${num(s.listed)}` : ''}`,
         `${t('Ever added')}: ${num(s.addedTotal)}`].join(' · ')),
-      h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
+      h('small', {}, `${t('People')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
       ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null, s.limited ? permit(s) : null), log.list])(sourceLogBox(s))));
   box.replaceChildren(
     addDefaultSource(),
@@ -1575,7 +1575,7 @@ async function adminSourcesTab(box, data) {
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
       data.fetching ? null : t('This server does not sync on its own (staging).'),
     ].filter(Boolean).join(' ')),
-    h('p', { class: 'hint small' }, t('Devices: those that downloaded from it. The server doesn’t know which sources a phone has on. Stored: articles or episodes on the server now (podcasts: of those listed). Ever added: all it brought, old ones deleted since included.')),
+    h('p', { class: 'hint small' }, t('People: those who downloaded from it. The server doesn’t know which sources a phone has on. Stored: articles or episodes on the server now (podcasts: of those listed). Ever added: all it brought, old ones deleted since included.')),
     ...['news', 'podcast', 'video'].flatMap((k) => {
       const list = data.sources.filter((s) => s.kind === k).sort(order);
       return list.length ? [h('h3', { class: 'stats-kind' }, KIND_LABEL[k]),
@@ -1664,7 +1664,7 @@ async function statsTab(box) {
       const list = catalog.filter((x) => (x.kind || 'news') === k)
         .sort((x, y) => (by[y.id]?.total || 0) - (by[x.id]?.total || 0) || x.name.localeCompare(y.name));
       if (!list.length) return null;
-      const sum = (f) => s.kinds?.[k]?.[f] ?? 0; // each device once, however many sources it uses
+      const sum = (f) => s.kinds?.[k]?.[f] ?? 0; // each person once, however many sources they use
       return [
         h('h3', { class: 'stats-kind' }, label),
         h('div', { class: 'panel' }, h('table', { class: 'stats' },
@@ -1684,7 +1684,7 @@ async function statsTab(box) {
       ...peopleSection(s, d, tile),
       ...votesSection(s.votes),
       h('h2', { class: 'section-title stats-title' }, t('Downloads')),
-      h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
+      h('p', { class: 'hint' }, t('People who downloaded from each source. “All” counts each person once.')),
       ...sections.flat().filter(Boolean),
       h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
   };

@@ -207,6 +207,13 @@ db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(text, tokeni
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug);
   CREATE INDEX IF NOT EXISTS idx_articles_noslug ON articles(id) WHERE slug IS NULL`);
 
+// Who a download counts for: the account its device is signed in to, once however many
+// devices it's on, or the device itself when it isn't signed in.
+const PERSON = "COALESCE('user:' || v.user_id, d.device)";
+const PEOPLE_COUNTS = `COUNT(DISTINCT ${PERSON}) AS total, COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.at >= ?1) AS today,
+    COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.at >= ?2) AS week, COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.at >= ?3) AS month
+    FROM downloads d LEFT JOIN devices v ON v.id = d.device`;
+
 export const q = {
   hasArticle: db.prepare('SELECT 1 FROM articles WHERE id = ?'),
   insertArticle: db.prepare(`INSERT OR IGNORE INTO articles
@@ -331,15 +338,10 @@ export const q = {
     COALESCE(SUM(vote > 0 AND at >= ?2), 0) AS week_up, COALESCE(SUM(vote < 0 AND at >= ?2), 0) AS week_down,
     COALESCE(SUM(vote > 0 AND at >= ?3), 0) AS month_up, COALESCE(SUM(vote < 0 AND at >= ?3), 0) AS month_down,
     COALESCE(SUM(vote > 0), 0) AS total_up, COALESCE(SUM(vote < 0), 0) AS total_down FROM votes`),
-  // Devices that downloaded something from each source (each device once).
-  downloadStats: db.prepare(`SELECT site_id, COUNT(DISTINCT device) AS total,
-    COUNT(DISTINCT CASE WHEN at >= ?1 THEN device END) AS today, COUNT(DISTINCT CASE WHEN at >= ?2 THEN device END) AS week,
-    COUNT(DISTINCT CASE WHEN at >= ?3 THEN device END) AS month FROM downloads GROUP BY site_id`),
-  // The same over a group of sources (News, Podcasts, Video): a device counts once for the group.
-  groupDeviceStats: db.prepare(`SELECT COUNT(DISTINCT device) AS total,
-    COUNT(DISTINCT CASE WHEN at >= ?1 THEN device END) AS today, COUNT(DISTINCT CASE WHEN at >= ?2 THEN device END) AS week,
-    COUNT(DISTINCT CASE WHEN at >= ?3 THEN device END) AS month FROM downloads
-    WHERE site_id IN (SELECT value FROM json_each(?4))`),
+  // People who downloaded something from each source (each once: see PERSON).
+  downloadStats: db.prepare(`SELECT site_id, ${PEOPLE_COUNTS} GROUP BY site_id`),
+  // The same over a group of sources (Articles, Podcasts, Video): a person counts once for the group.
+  groupStats: db.prepare(`SELECT ${PEOPLE_COUNTS} WHERE site_id IN (SELECT value FROM json_each(?4))`),
   deviceStats: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(last_seen >= ?1), 0) AS today,
     COALESCE(SUM(last_seen >= ?2), 0) AS week, COALESCE(SUM(last_seen >= ?3), 0) AS month FROM devices`),
   // People: an account once however many devices it's on, and each device not signed in.

@@ -439,10 +439,10 @@ function apiStats(req, res, url) {
     // People who synced: { today: { users, anon }, … } (users: accounts, once each), and every account.
     people: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { users: r[`users_${p}`], anon: r[`anon_${p}`] }])))(q.peopleStats.get(today, week, month)),
     accounts: countUsers.get().n,
-    // Per source: how many devices downloaded from it; per kind, each device once.
+    // Per source: how many people downloaded from it (an account once); per kind, each once.
     sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
     kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
-      q.groupDeviceStats.get(today, week, month, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
+      q.groupStats.get(today, week, month, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
     // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     serverTime: now,
@@ -453,8 +453,8 @@ const countUsers = db.prepare('SELECT count(*) n FROM users');
 const accountsBySite = db.prepare('SELECT source_id, count(*) n FROM user_sources GROUP BY source_id');
 /**
  * The admin's Sources tab: every source the server fetches, with its last run
- * (and failure, if the last one failed), what it holds, and who uses it: devices
- * that downloaded from it (the server doesn't know which sources a phone has
+ * (and failure, if the last one failed), what it holds, and who uses it: people
+ * (an account once, a device not signed in) who downloaded from it (the server doesn't know which sources a phone has
  * on, only what it took), and for sources people added, the accounts that have it.
  */
 /**
@@ -486,7 +486,7 @@ function adminActivity() {
 function adminSources() {
   const now = Date.now(), day = 86400e3;
   const status = new Map(q.allStatus.all().map((r) => [r.site_id, r]));
-  const devices = new Map(q.downloadStats.all(now - day, now - 7 * day, now - 30 * day).map((r) => [r.site_id, r]));
+  const people = new Map(q.downloadStats.all(now - day, now - 7 * day, now - 30 * day).map((r) => [r.site_id, r]));
   const stored = new Map(q.countBySite.all().map((r) => [r.site_id, r.n]));
   const listed = new Map(q.listedBySite.all().map((r) => [r.site_id, r.n]));
   const accounts = new Map(accountsBySite.all().map((r) => [r.source_id, r.n]));
@@ -494,7 +494,7 @@ function adminSources() {
     serverTime: now,
     fetching: !config.noExternal && config.fetchIntervalMin > 0,
     sources: loadSites().map((s) => {
-      const st = status.get(s.id), d = devices.get(s.id);
+      const st = status.get(s.id), d = people.get(s.id);
       return {
         id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
         browser: s.limited ? browserPermitted(s.url || s.feed) : undefined,

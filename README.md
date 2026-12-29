@@ -60,8 +60,9 @@ news sites directly (CORS blocks it).
   show their place and an estimated start, from the median of recent sync times. A device that
   goes quiet for 2 minutes loses its turn (a download still streaming to it keeps it).
 - *Admin area → Overview* (admin only) shows how many devices are syncing now (a sync request in the last
-  90 s), how many synced today / in 7 and 30 days, and how many devices downloaded from each
-  source (and from all News / Podcasts / Video, each device once). The app sends a random device id (`x-op-device`) with sync requests and
+  90 s), how many synced today / in 7 and 30 days, and how many people downloaded from each
+  source (and from all Articles / Podcasts / Video, each once): an account counts once however
+  many devices it's on, a device not signed in counts as one. The app sends a random device id (`x-op-device`) with sync requests and
   reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers
   (to the admin, or with `Authorization: Bearer <ADMIN_TOKEN>`, as the deploy check does; 403 otherwise).
 - The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
@@ -208,7 +209,7 @@ For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/ad
 else gets 403 from `/api/admin/*`. Three tabs:
 
 - *Overview*: usage (devices syncing now and waiting, devices that synced today / 7 / 30 days,
-  devices per source, 👍👎 reactions); what *Usage stats* in Settings was. On top, *Server is
+  people per source, 👍👎 reactions); what *Usage stats* in Settings was. On top, *Server is
   working on*: each download or conversion now (title, source, why: scheduled run, first
   import or asked for by a device, and its step: MB so far of the size yt-dlp expects, or
   smaller version 1 of 2), what waits in line, and whether a news or media run is going
