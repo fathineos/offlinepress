@@ -1783,7 +1783,7 @@ function peopleSection(s, d, tile) {
   const P = s.people;
   return [
     adminTitle(t('People who synced')),
-    h('div', { class: 'tiles people' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
+    h('div', { class: 'tiles pairs' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
   ];
 }
 
@@ -1794,7 +1794,7 @@ function votesSection(v) {
     h('span', { class: 'tile-note' }, `👍 ${p.up} · 👎 ${p.down}`));
   return [
     adminTitle(t('Reactions')),
-    h('div', { class: 'tiles' }, tile(v.today, t('today')), tile(v.week, t('7 days')), tile(v.month, t('30 days')), tile(v.total, t('ever'))),
+    h('div', { class: 'tiles pairs' }, tile(v.today, t('today')), tile(v.week, t('7 days')), tile(v.month, t('30 days')), tile(v.total, t('ever'))),
   ];
 }
 
