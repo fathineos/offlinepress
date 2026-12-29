@@ -1729,7 +1729,16 @@ async function renderSites() {
   };
   const siteSections = catalog.length
     ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k && available(s))]).filter(([, list]) => list.length).flatMap(([k, list]) => [
-      h('h2', { class: 'section-title' }, SECTIONS[k][0]),
+      // None of this kind on yet: one tap turns them all on.
+      list.some((s) => settings.sites.includes(s.id))
+        ? h('h2', { class: 'section-title' }, SECTIONS[k][0])
+        : h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, SECTIONS[k][0]),
+          h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+            settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...list.map((s) => s.id)])] });
+            navigator.storage?.persist?.();
+            toast(t('Press sync to download'));
+            render();
+          } }, t('Select all'))),
       h('p', { class: 'hint' }, SECTIONS[k][1]),
       h('div', { class: 'panel' }, list.map(siteRow)),
     ])

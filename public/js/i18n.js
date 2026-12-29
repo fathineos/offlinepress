@@ -337,6 +337,7 @@
     '(offered to everyone)': '(διαθέσιμη σε όλους)',
     '{name} is a default source already': 'Το {name} είναι ήδη προεπιλεγμένη πηγή',
     'Added {name} as a default source: its first articles are on their way': 'Το {name} προστέθηκε ως προεπιλεγμένη πηγή· τα πρώτα του άρθρα έρχονται',
+    'Select all': 'Επιλογή όλων',
     'Make default': 'Προεπιλογή για όλους',
     'Make {name} a default source, offered to everyone? It leaves the own lists of those who added it, and stops counting towards their limit; they keep what they have.': 'Να γίνει το {name} προεπιλεγμένη πηγή, διαθέσιμη σε όλους; Θα φύγει από τις δικές τους λίστες όσων το πρόσθεσαν και δεν θα μετρά πια στο όριό τους· ό,τι έχουν το κρατούν.',
     '{name} is a default source now': 'Το {name} είναι πλέον προεπιλεγμένη πηγή',

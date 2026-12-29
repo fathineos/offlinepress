@@ -473,3 +473,7 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .admin .row-actions .linkbtn { font-size: .82rem; padding: 2px 0; }
 /* Admin, Sources: add a default source, above the list. */
 .admin .admin-add { margin: 0 0 18px; }
+/* A section's title with a link at its end (Select all). */
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 20px 0 4px; }
+.section-head .section-title { margin: 0; }
+.section-head .linkbtn { font-size: .9rem; }
