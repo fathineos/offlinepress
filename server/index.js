@@ -332,7 +332,7 @@ function seen(req) {
   if (typeof d !== 'string' || !DEVICE.test(d)) return null;
   const now = Date.now(), prev = lastRequest.get(d) || 0;
   lastRequest.set(d, now);
-  if (now - prev > 60e3) q.touchDevice.run(d, now); // at most once a minute per device
+  if (now - prev > 60e3) q.touchDevice.run(d, now, userOf(req)); // at most once a minute per device, with its account
   touch(d, now);
   return d;
 }
@@ -415,6 +415,9 @@ function apiStats(req, res, url) {
     typicalSyncSeconds: qs.typicalSeconds,
     syncStartedAt: qs.since, syncEndsAt: qs.endsAt, syncEndsFromDevice: qs.estimated,
     devices: q.deviceStats.get(today, week, month),
+    // People who synced: { today: { users, anon }, … } (users: accounts, once each), and every account.
+    people: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { users: r[`users_${p}`], anon: r[`anon_${p}`] }])))(q.peopleStats.get(today, week, month)),
+    accounts: countUsers.get().n,
     // Per source: how many devices downloaded from it; per kind, each device once.
     sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
     kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
@@ -425,6 +428,7 @@ function apiStats(req, res, url) {
   }, { 'cache-control': 'no-store' });
 }
 
+const countUsers = db.prepare('SELECT count(*) n FROM users');
 const accountsBySite = db.prepare('SELECT source_id, count(*) n FROM user_sources GROUP BY source_id');
 /**
  * The admin's Sources tab: every source the server fetches, with its last run

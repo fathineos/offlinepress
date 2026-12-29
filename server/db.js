@@ -175,6 +175,11 @@ if (!haveStatus.has('added_total')) {
     UPDATE site_status SET added_total = (SELECT count(*) FROM
       (SELECT id FROM articles WHERE site_id = site_status.site_id UNION SELECT article_id FROM downloads WHERE site_id = site_status.site_id))`);
 }
+// The account a device was signed in to when last seen (NULL: not signed in), so
+// stats count a person once however many devices they use.
+if (!new Set(db.prepare('PRAGMA table_info(devices)').all().map((c) => c.name)).has('user_id')) {
+  db.exec('ALTER TABLE devices ADD COLUMN user_id TEXT');
+}
 // Title search: the folded title plus its Latin slug, so "λιμνες", "Λίμνες"
 // and "limnes" all find "Λίμνες". Rows share the article's rowid.
 const ftsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'articles_fts'").get();
@@ -288,8 +293,8 @@ export const q = {
   putFeedCache: db.prepare(`INSERT INTO feed_cache (url, etag, last_modified) VALUES (?1, ?2, ?3)
     ON CONFLICT(url) DO UPDATE SET etag = ?2, last_modified = ?3`),
   pruneFeedCache: db.prepare('DELETE FROM feed_cache WHERE url NOT IN (SELECT value FROM json_each(?))'),
-  touchDevice: db.prepare(`INSERT INTO devices (id, first_seen, last_seen) VALUES (?1, ?2, ?2)
-    ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen`),
+  touchDevice: db.prepare(`INSERT INTO devices (id, first_seen, last_seen, user_id) VALUES (?1, ?2, ?2, ?3)
+    ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, user_id = excluded.user_id`),
   addDownload: db.prepare(`INSERT OR IGNORE INTO downloads (device, article_id, site_id, at)
     SELECT ?1, id, site_id, ?2 FROM articles WHERE id = ?3`),
   setVote: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)
@@ -319,6 +324,13 @@ export const q = {
     WHERE site_id IN (SELECT value FROM json_each(?4))`),
   deviceStats: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(last_seen >= ?1), 0) AS today,
     COALESCE(SUM(last_seen >= ?2), 0) AS week, COALESCE(SUM(last_seen >= ?3), 0) AS month FROM devices`),
+  // People: an account once however many devices it's on, and each device not signed in.
+  peopleStats: db.prepare(`SELECT
+    COUNT(DISTINCT user_id) AS users_total, COUNT(*) FILTER (WHERE user_id IS NULL) AS anon_total,
+    COUNT(DISTINCT user_id) FILTER (WHERE last_seen >= ?1) AS users_today, COUNT(*) FILTER (WHERE user_id IS NULL AND last_seen >= ?1) AS anon_today,
+    COUNT(DISTINCT user_id) FILTER (WHERE last_seen >= ?2) AS users_week, COUNT(*) FILTER (WHERE user_id IS NULL AND last_seen >= ?2) AS anon_week,
+    COUNT(DISTINCT user_id) FILTER (WHERE last_seen >= ?3) AS users_month, COUNT(*) FILTER (WHERE user_id IS NULL AND last_seen >= ?3) AS anon_month
+    FROM devices`),
 };
 
 const noSlug = db.prepare('SELECT rowid, id, site_id, title, published_at FROM articles WHERE slug IS NULL');

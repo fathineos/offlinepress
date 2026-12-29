@@ -1481,8 +1481,7 @@ async function statsTab(box) {
           h('span', {}, s.syncingNow === 1 ? t('device syncing now') : t('devices syncing now')), syncEnd(s)),
         h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, [t('waiting in line'), s.typicalSyncSeconds ? t('a sync takes about {n} min', { n: Math.max(1, Math.round(s.typicalSyncSeconds / 60)) }) : null].filter(Boolean).join(' · ')))),
       ...activitySection(s.activity),
-      h('p', { class: 'hint' }, t('Devices that synced')),
-      h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever'))),
+      ...peopleSection(s, d, tile),
       h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
       ...votesSection(s.votes),
       ...sections.flat().filter(Boolean),
@@ -1561,6 +1560,24 @@ function activitySection(a) {
       runs.length ? h('div', { class: 'row' }, h('span', { class: 'label' }, h('small', {}, runs.join(' · ')))) : null)
       : h('p', { class: 'hint' }, t('Nothing: no downloads or runs right now.')),
   ].filter(Boolean);
+}
+
+/**
+ * Stats: people who synced, an account once however many devices it's on, split into
+ * signed in and not; devices as before when the server doesn't count people yet.
+ */
+function peopleSection(s, d, tile) {
+  if (!s.people) return [h('p', { class: 'hint' }, t('Devices that synced')),
+    h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever')))];
+  const cell = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.users + p.anon)), h('span', {}, label),
+    h('span', { class: 'tile-note' }, t('{users} signed in · {anon} not', { users: p.users, anon: p.anon })));
+  const P = s.people;
+  return [
+    h('p', { class: 'hint' }, t('People who synced')),
+    h('div', { class: 'tiles' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
+    h('p', { class: 'hint small' }, [t('Someone signed in on two devices counts once; devices not signed in count one each.'),
+      t.n(s.accounts, '{n} account in all.', '{n} accounts in all.'), t('Devices: {n} ever.', { n: d.total })].join(' ')),
+  ];
 }
 
 /** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */
