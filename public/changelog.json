@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.63.0",
+    "date": "2026-12-29",
+    "changes": [
+      "Sign in with your email: we send you a code, no password needed. The server doesn't keep your address.",
+      "Signed in, you can add your own sources: a website, an RSS feed, a podcast, or a YouTube channel or playlist. You can have up to 10, of which 1 video source and 3 podcasts.",
+      "If a site asks apps like this one not to read it, you're warned and can add it anyway.",
+      "Sites that block their full articles are added with limited access: you get the title and the start of each one. The first time you open an article, the app tries once to get the whole of it.",
+      "If a link can't be added automatically, it waits for approval, and you're told when it's added.",
+      "While a new source gets its first articles or episodes, it shows “Importing…”.",
+      "YouTube channels and playlists list all their videos under “All videos”. Download any of them, as with podcast episodes.",
+      "Article links now include the title, and old links still work.",
+      "Fixed: in English, “Synced” times showed in Greek."
+    ],
+    "el": [
+      "Συνδεθείτε με το email σας: σας στέλνουμε έναν κωδικό, χωρίς συνθηματικό. Ο διακομιστής δεν κρατά τη διεύθυνσή σας.",
+      "Συνδεδεμένοι, μπορείτε να προσθέσετε δικές σας πηγές: ιστότοπο, ροή RSS, podcast ή κανάλι ή λίστα αναπαραγωγής YouTube. Έως 10, από τις οποίες 1 πηγή βίντεο και 3 podcasts.",
+      "Αν ένας ιστότοπος ζητά από εφαρμογές σαν αυτή να μην τον διαβάζουν, σας ειδοποιούμε και μπορείτε να τον προσθέσετε ούτως ή άλλως.",
+      "Ιστότοποι που μπλοκάρουν τα πλήρη άρθρα τους προστίθενται με περιορισμένη πρόσβαση: έχετε τον τίτλο και την αρχή του καθενός. Την πρώτη φορά που ανοίγετε ένα άρθρο, η εφαρμογή δοκιμάζει μία φορά να φέρει ολόκληρο.",
+      "Αν ένας σύνδεσμος δεν μπορεί να προστεθεί αυτόματα, περιμένει έγκριση, και ενημερώνεστε όταν προστεθεί.",
+      "Όσο μια νέα πηγή φέρνει τα πρώτα της άρθρα ή επεισόδια, εμφανίζει «Εισαγωγή…».",
+      "Τα κανάλια και οι λίστες YouTube εμφανίζουν όλα τους τα βίντεο στο «Όλα τα βίντεο». Κατεβάστε όποιο θέλετε, όπως τα επεισόδια podcast.",
+      "Οι σύνδεσμοι των άρθρων περιέχουν πλέον τον τίτλο, και οι παλιοί σύνδεσμοι εξακολουθούν να λειτουργούν.",
+      "Διορθώθηκε: στα Αγγλικά, οι χρόνοι «Synced» εμφανίζονταν στα Ελληνικά."
+    ]
+  },
+  {
     "version": "0.62.0",
     "date": "2026-12-26",
     "changes": [
