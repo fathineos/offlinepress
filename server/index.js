@@ -687,6 +687,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
     if (url.pathname === '/api/sync/plan' && req.method === 'POST') return await apiSyncPlan(req, res);
+    if (url.pathname === '/api/article/full' && req.method === 'POST') {
+      // A limited-access article someone opened: one plain try at the whole of it (staging: online for this).
+      const id = url.searchParams.get('id') || '';
+      const out = await online.run(true, () => fetchFull(id));
+      if (out.state === 'full') out.article = toArticle(q.articleById.get(id));
+      return send(req, res, 200, out, { 'cache-control': 'no-store' });
+    }
     const dev = seen(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, { error: 'method not allowed' });
     if (url.pathname === '/api/sites') return apiSites(req, res);
@@ -702,13 +709,6 @@ const server = http.createServer(async (req, res) => {
       return send(req, res, 200, { items, days: RECOMMENDED_DAYS, maxDays: RECOMMENDED_MAX_DAYS }, { 'cache-control': 'no-store' });
     }
     if (url.pathname === '/api/article') return apiArticle(req, res, url);
-    if (url.pathname === '/api/article/full' && req.method === 'POST') {
-      // A limited-access article someone opened: one plain try at the whole of it (staging: online for this).
-      const id = url.searchParams.get('id') || '';
-      const out = await online.run(true, () => fetchFull(id));
-      if (out.state === 'full') out.article = toArticle(q.articleById.get(id));
-      return send(req, res, 200, out, { 'cache-control': 'no-store' });
-    }
     if (url.pathname === '/api/episode') return apiEpisode(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);

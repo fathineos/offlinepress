@@ -757,21 +757,25 @@ async function renderArticle(id, opened = false) {
     h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Read the rest on the site ↗')));
   if (limitedNote) {
     sayLimited();
-    if (!a.fullTried && navigator.onLine) {
+    if (!a.wholeTried && navigator.onLine) {
       limitedNote.replaceChildren(t('Trying to get the whole article…'));
       (async () => {
         let out;
-        try { out = await (await fetch(`api/article/full?id=${encodeURIComponent(id)}`, { method: 'POST' })).json(); } catch { out = null; }
+        try {
+          const res = await fetch(`api/article/full?id=${encodeURIComponent(id)}`, { method: 'POST' });
+          out = res.ok ? await res.json() : null; // an error isn't a try: next time it asks again
+        } catch { out = null; }
         if (out?.state === 'full' && out.article) {
           const w = out.article;
-          await OPDB.updateArticle(id, { content: w.content, excerpt: w.excerpt, byline: w.byline, image: w.image, wordCount: w.wordCount, full: true, fullTried: true });
+          await OPDB.updateArticle(id, { content: w.content, excerpt: w.excerpt, byline: w.byline, image: w.image, wordCount: w.wordCount, full: true, wholeTried: true });
           if (!limitedNote.isConnected) return;
           if (w.content === a.content) { limitedNote.remove(); return; } // this copy is the whole one already
           limitedNote.replaceChildren(t('The whole article is here.'), ' ',
             h('button', { class: 'linkbtn', type: 'button', onclick: () => renderArticle(id) }, t('Reload article')));
           return;
         }
-        if (out) await OPDB.updateArticle(id, { fullTried: true }); // tried: blocked (or not one): the teaser stays
+        // Tried: blocked (or not one): the teaser stays. (wholeTried: fullTried was set by a server error.)
+        if (out?.state === 'blocked' || out?.state === 'no') await OPDB.updateArticle(id, { wholeTried: true });
         if (limitedNote.isConnected) sayLimited();
       })();
     }
