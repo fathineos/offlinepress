@@ -465,6 +465,36 @@ port turns Funnel off):
 tailscale funnel --bg --set-path=/newsbeta http://127.0.0.1:8081/newsbeta
 ```
 
+## Tests
+
+`npm test` tries the app in Chromium and Firefox, as it is in the working folder. It needs only
+Docker: it builds the app, starts a throwaway server per browser with made-up sources
+(`test/seed.mjs`) and no way out to the internet, and opens it from a test image that has both
+browsers (`test/Dockerfile`). The live and staging servers aren't touched.
+
+```sh
+npm test                       # every feature, both browsers
+npm test -- search home        # only these files of test/features/
+BROWSERS=firefox npm test      # one browser
+```
+
+Screenshots go to `test-results/<browser>/` (a failed case's is `FAILED ….png`).
+
+**Each new feature gets a test**, in `test/features/<feature>.test.mjs`:
+
+```js
+import { feature, assert } from '../lib.mjs';
+
+feature('what it does', { sources: ['morning'] }, async ({ page, go, shot }) => {
+  await go('#/search');
+  assert.equal(await page.locator('.search-sources .row').count(), 5);
+  await shot('search');
+});
+```
+
+Every case starts as a new device with `sources` turned on and synced; a script error or
+blocked content fails it. If a feature needs other content, add it to `test/seed.mjs`.
+
 ## Languages
 
 The UI is written in English in the code, wrapped in `t()` (`t('Synced {when}', { when })`,

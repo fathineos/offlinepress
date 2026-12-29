@@ -5,3 +5,6 @@ data/
 
 # Local Claude Code settings and skills (they name the private server)
 .claude/
+
+# Screenshots of the last test run
+test-results/

@@ -1,0 +1,56 @@
+// Made-up sources, articles, pictures, an episode and a video, for the tests.
+// Runs in the app's image, on an empty /data, before the server starts.
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { db, q } from '/app/server/db.js';
+
+const sharp = createRequire('/app/package.json')('sharp');
+
+const id = (n) => n.toString(16).padStart(24, '0'), now = Date.now(), HOUR = 3600e3;
+const source = (s) => ({ lang: 'en', url: `https://${s.id}.example`, feed: `https://${s.id}.example/feed`, ...s });
+fs.writeFileSync('/data/sources.json', JSON.stringify([
+  source({ id: 'morning', name: 'Morning Paper', description: 'A made-up newspaper' }),
+  source({ id: 'evening', name: 'Εσπερινά Νέα', short: 'Εσπερινά', lang: 'el', description: 'Μια φανταστική εφημερίδα' }),
+  source({ id: 'talks', name: 'Test Talks', type: 'podcast' }),
+  source({ id: 'clips', name: 'Test Clips', type: 'youtube', media: 'video' }),
+  source({ id: 'soon', name: 'Coming Soon', type: 'podcast', description: 'Lists episodes, has none stored' }),
+]));
+
+for (const d of ['images', 'media']) fs.mkdirSync('/data/' + d, { recursive: true });
+const pictures = [];
+for (const [i, background] of ['#b5482f', '#1f6f78', '#4a6b2a', '#7a4a86'].entries()) {
+  const hash = id(0xf00 + i);
+  for (const [quality, width] of [['high', 1200], ['medium', 800], ['low', 480]]) {
+    await sharp({ create: { width, height: Math.round(width * 0.6), channels: 3, background } }).webp().toFile(`/data/images/${hash}.${quality}`);
+    fs.writeFileSync(`/data/images/${hash}.${quality}.type`, 'image/webp');
+  }
+  q.putImage.run(hash, `https://pictures.example/${i}.jpg`, now);
+  pictures.push('img/' + hash);
+}
+
+const EN = 'The quick brown fox reads the paper on the train, where there is no signal, and turns the page. ';
+const EL = 'Η γρήγορη αλεπού διαβάζει την εφημερίδα στο τρένο, όπου δεν υπάρχει σήμα, και γυρίζει σελίδα. ';
+let n = 0;
+db.exec('BEGIN');
+for (const [site, lang, titles] of [
+  ['morning', 'en', ['Harbour bridge reopens', 'A quiet week for markets', 'Library stays open late', 'New tram line announced', 'The garden that feeds a street', 'A long headline that needs more than two lines on a small phone, to see how it wraps']],
+  ['evening', 'el', ['Σεισμός χωρίς ζημιές', 'Οι λίμνες του βορρά', 'Νέο ωράριο στα μουσεία', 'Το τελευταίο καΐκι']],
+]) for (const [i, title] of titles.entries()) {
+  const p = `<p>${(lang === 'el' ? EL : EN).repeat(4)}</p>`, image = i % 3 === 2 ? null : pictures[i % 4];
+  q.insertArticle.run(id(++n), site, `https://${site}.example/${n}`, title, 'A. Writer', (lang === 'el' ? EL : EN), p.repeat(5) + `<p><img src="${pictures[(i + 1) % 4]}" alt=""></p>` + p.repeat(3), image, lang, 600, now - i * 5 * HOUR, now - i * 1000);
+}
+const ffmpeg = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
+const store = (site, ext, type, title, args) => {
+  const k = id(++n), file = `/data/media/${k}.${ext}`;
+  ffmpeg(...args, file);
+  for (const v of ['medium', 'low']) fs.copyFileSync(file, `/data/media/${k}.${v}.${ext}`);
+  q.insertMediaArticle.run(k, site, `https://${site}.example/${n}`, title, 'Test', 'Notes', '<p>Notes of the episode.</p>', pictures[0], 'en', 5, now - n * HOUR, now, `media/${k}.${ext}`, type, fs.statSync(file).size, 120);
+};
+store('talks', 'm4a', 'audio/mp4', 'Episode one', ['-f', 'lavfi', '-i', 'sine=frequency=330:duration=120', '-c:a', 'aac', '-b:a', '48k']);
+store('clips', 'mp4', 'video/mp4', 'A test video', ['-f', 'lavfi', '-i', 'testsrc2=size=426x240:rate=10:duration=120', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=120', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '32k', '-movflags', '+faststart']);
+for (let i = 0; i < 12; i++) for (const site of ['talks', 'soon']) {
+  db.prepare('INSERT INTO episodes (id, site_id, title, published_at, duration, bytes, item, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id(0xa00 + i * 2 + (site === 'soon')), site, `Older episode ${i + 1}`, now - (i + 5) * 24 * HOUR, 1800, 14e6, '{}', now);
+}
+db.exec('COMMIT');
