@@ -310,9 +310,10 @@
   /**
    * Pull new articles for every selected site, cache their images and media,
    * and drop expired or deselected ones. `onProgress({ phase, done, total, site })`
-   * reports progress.
+   * reports progress. `only`: just these sources (newly added ones); the others,
+   * the clean-up and "last synced" wait for a full sync.
    */
-  function run({ onProgress = () => {} } = {}) {
+  function run({ onProgress = () => {}, only = null } = {}) {
     if (running) return running;
     controller = new AbortController();
     const { signal } = controller;
@@ -329,10 +330,13 @@
     running = (async () => {
      try {
       let settings = await OPDB.getSettings();
+      if (only && settings.sites.every((id) => only.includes(id))) only = null; // that's all of them: a full sync
+      /** The settings with only the sources this sync is for. */
+      const scope = () => (only ? { ...settings, sites: settings.sites.filter((id) => only.includes(id)) } : settings);
       const rates = { ...DEFAULT_RATES, ...(await OPDB.getMeta('rates', {})) };
       const preKinds = Object.fromEntries((await OPDB.getMeta('catalog', [])).map((s) => [s.id, s.kind || 'news']));
       let plan = null;
-      try { plan = await planSync(settings, await cursorsFor(settings, (id) => preKinds[id] === 'podcast' || preKinds[id] === 'video'), preKinds, signal); }
+      try { plan = await planSync(scope(), await cursorsFor(scope(), (id) => preKinds[id] === 'podcast' || preKinds[id] === 'video'), preKinds, signal); }
       catch (e) { if (signal.aborted) throw e; /* older server or offline: no estimate */ }
       const etaFrom = (imageBytesLeft, mediaBytesLeft, imageRate = rates.image, mediaRate = rates.media) =>
         Math.round(1 + imageBytesLeft / imageRate + mediaBytesLeft / mediaRate);
@@ -349,6 +353,7 @@
         if (r.ok) {
           const { sites: catalog, moved = {} } = await r.json();
           await OPDB.setMeta('catalog', catalog);
+          if (only) only = only.map((id) => moved[id] || id);
           // A source that became another (one people added, now a default): the new one instead.
           if (settings.sites.some((id) => moved[id])) settings = await OPDB.saveSettings({ sites: [...new Set(settings.sites.map((id) => moved[id] || id))] });
           // Sites the server no longer offers: turn them off (removeDeselected then clears them).
@@ -364,8 +369,8 @@
       // Shows: the server holds only their last few episodes, so take the newest
       // N every time (raising "Keep episodes" brings older ones back). News:
       // from the cursor, but no more history than we'd keep anyway.
-      let ask = await cursorsFor(settings, isShow);
-      const total = settings.sites.length;
+      let ask = await cursorsFor(scope(), isShow);
+      const total = scope().sites.length;
       let finished = 0;
       const refreshed = []; // articles we had, sent again with corrected pictures
       while (Object.keys(ask).length) {
@@ -410,7 +415,7 @@
       // Images: fetch everything the new articles reference into Cache Storage,
       // plus those of articles whose images a stopped sync didn't finish.
       const images = await open(IMAGE_CACHE);
-      const leftover = (await Promise.all((await OPDB.getMeta('imagesPending', [])).map((id) => OPDB.getArticle(id)))).filter(Boolean);
+      const leftover = only ? [] : (await Promise.all((await OPDB.getMeta('imagesPending', [])).map((id) => OPDB.getArticle(id)))).filter(Boolean);
       const wanted = images ? [...new Set([...newArticles, ...refreshed, ...leftover].flatMap((a) => imagesToSync(a, settings)))] : [];
       let n = 0, imageBytes = 0;
       const lowImages = settings.lowImagesOnCellular !== false && connection() === 'cellular';
@@ -435,12 +440,12 @@
       });
       stopped();
       rates.image = learn(rates.image, imageBytes, Date.now() - imagesStart, 500e3);
-      await OPDB.setMeta('imagesPending', []);
+      if (!only) await OPDB.setMeta('imagesPending', []);
 
       // Video/audio: any stored article whose file isn't cached yet (new ones,
       // and ones skipped earlier on mobile data). One at a time, newest first.
       if (hasCache && settings.downloadMedia) {
-        const pending = await pendingMedia(settings);
+        const pending = await pendingMedia(scope());
         if (settings.wifiOnly && connection() === 'cellular') {
           result.mediaSkipped = pending.length;
         } else {
@@ -476,10 +481,11 @@
         }
       }
 
+      await OPDB.setMeta('rates', rates);
+      if (only) { completed = true; return result; }
       onProgress({ phase: 'cleanup', eta: 1 });
       result.removed = (await prune(settings)) + (await removeDeselected(settings));
       await collectGarbage();
-      await OPDB.setMeta('rates', rates);
       await OPDB.setMeta('lastSync', { at: Date.now(), ...result });
       completed = true;
       return result;

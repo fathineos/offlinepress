@@ -321,18 +321,62 @@ async function renderStatus() {
 
 /* ---------- sync ---------- */
 
-async function sync({ manual = false } = {}) {
+/* Adding a source downloads it, and only it. Ones added during a sync wait for it to end. */
+const addQueue = new Set(); // to download next
+const importWait = new Set(); // still being read by the server for the first time (watchImports)
+let syncing = null; // the sync under way: { only: ids or null for all, done: promise, dropped }
+/** Download these newly added sources; a moment later, so that several ticked together go as one. */
+function syncSources(ids) {
+  for (const id of ids) (site(id)?.importing ? importWait : addQueue).add(id);
+  if (importWait.size) watchImports();
+  clearTimeout(syncSources.t);
+  syncSources.t = setTimeout(syncAdded, 800);
+}
+function syncAdded() {
+  if (OPSync.running || !navigator.onLine) return; // sync() calls this again at its end
+  const only = [...addQueue].filter((id) => settings.sites.includes(id));
+  addQueue.clear();
+  if (only.length) sync({ only });
+}
+/** A source was turned off: not downloaded any more. */
+async function unqueue(id) {
+  addQueue.delete(id); importWait.delete(id);
+  document.querySelector('.note-bar[data-kind="synced"]')?.remove(); // it may link to this one
+  const s = syncing;
+  if (!s?.only?.includes(id)) return;
+  s.dropped = true;
+  for (const x of s.only) if (x !== id) addQueue.add(x); // the others go on
+  OPSync.stop();
+  await s.done.catch(() => {});
+}
+/** Added sources are in: say so, with a link to them on the home page (unless they're on screen). */
+function syncedNote(ids) {
+  const on = ids.filter((id) => settings.sites.includes(id));
+  if (!on.length) return;
+  const one = on.length === 1 ? on[0] : null;
+  const here = route().name === 'home' && one && sessionStorage.getItem('filter') === one;
+  document.querySelector('.toast')?.remove(); // "downloading", on a quick one
+  showNote('synced', one ? t('{name} is synced', { name: siteName(one) }) : t('{n} sources are synced', { n: on.length }),
+    here ? null : { label: t('Show'), onclick: () => goToSource(one) });
+}
+const addedText = (name) => (navigator.onLine ? t('Added {name} · downloading its latest', { name }) : t('Added {name} · sync to download its articles', { name }));
+
+async function sync({ manual = false, only = null } = {}) {
   if (OPSync.running) return;
   if (!navigator.onLine) { if (manual) toast(t('You are offline. Saved articles are still readable.')); return; }
   if (!settings.sites.length) { if (manual) location.hash = '#/sites'; return; }
   try {
-    progress = { phase: 'articles', done: 0, total: settings.sites.length };
+    if (!only) addQueue.clear(); // it brings those too
+    progress = { phase: 'articles', done: 0, total: (only || settings.sites).length };
     renderStatus();
     let queued = false;
     // The first sync (nothing on the device yet): once the articles are in, a note
     // that they can be read now, while pictures, podcasts and videos go on downloading.
-    let first = !(await OPDB.listArticles()).length;
-    const r = await OPSync.run({
+    // Added sources: they show as soon as their articles are in.
+    let first = !!only || !(await OPDB.listArticles()).length;
+    const job = syncing = { only };
+    job.done = OPSync.run({
+      only,
       onProgress: (p) => {
         progress = p;
         if (first && p.phase !== 'articles' && p.phase !== 'queued') {
@@ -340,38 +384,45 @@ async function sync({ manual = false } = {}) {
           OPDB.listArticles().then((all) => {
             if (!all.length) return;
             if (route().name === 'home') render();
-            showSyncNote();
+            if (!only) showSyncNote();
           });
         }
         if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (progress) renderStatus(); }); }
       },
     });
+    const r = await job.done;
     catalog = await OPDB.getMeta('catalog', catalog);
     settings = await OPDB.getSettings(); // sync may have turned off sites the server dropped
     if (r.stopped) {
+      if (job.dropped) return; // its source was turned off
+      addQueue.clear();
       toast(r.added ? t.n(r.added, 'Sync stopped · {n} new article kept', 'Sync stopped · {n} new articles kept') : t('Sync stopped'));
       return;
     }
     const bits = [];
     if (r.added) bits.push(t.n(r.added, '{n} new article', '{n} new articles'));
     if (r.media) bits.push(t.n(r.media, '{n} episode', '{n} episodes')); // videos and podcasts
-    if (manual || bits.length) toast(bits.length ? t('{what} saved for offline', { what: bits.join(t(' and ')) }) : t('Already up to date'));
+    if (only) { if (!r.errors.length) syncedNote(only); }
+    else if (manual || bits.length) toast(bits.length ? t('{what} saved for offline', { what: bits.join(t(' and ')) }) : t('Already up to date'));
     if (r.mediaSkipped) setTimeout(() => toast(t.n(r.mediaSkipped, '{n} video will download on Wi-Fi', '{n} videos will download on Wi-Fi')), 3200);
     if (r.errors.length) console.warn('sync errors', r.errors);
+    if (only && r.errors.length) toast(t('Sync failed: {error}', { error: r.errors[0] }));
     if (r.mediaErrors?.length) setTimeout(() => toast(t('Video download failed: {error}', { error: r.mediaErrors[0] }), 6000), 3200);
   } catch (e) {
     toast(t('Sync failed: {error}', { error: e.message }));
   } finally {
-    progress = null;
+    progress = null; syncing = null;
     // Done: nothing left in the background (a note that just came stays a few seconds, to be read).
     const note = document.querySelector('.note-bar[data-kind="sync"]');
     if (note) setTimeout(() => note.remove(), Math.max(0, 6000 - (Date.now() - note.dataset.at)));
     renderStatus();
-    if (route().name !== 'article') render();
+    // After added sources only the list has news: a redraw would cut off typing or ticking elsewhere.
+    if (only ? route().name === 'home' : route().name !== 'article') render();
+    syncAdded();
   }
 }
 
-// Syncing only ever starts from a button: nothing downloads behind your back.
+// Syncing only ever starts from a button, or for a source just added: nothing downloads behind your back.
 // The same button stops a running sync.
 $syncBtn.addEventListener('click', () => {
   if (OPSync.running) { $syncBtn.classList.add('stopping'); OPSync.stop(); }
@@ -788,12 +839,13 @@ async function renderHome(restoreScroll) {
   }
 
   const notYet = !all.length || (source && !all.some((a) => a.siteId === source)); // nothing of it on this device
+  const coming = notYet && source && (addQueue.has(source) || importWait.has(source) || syncing?.only?.includes(source));
   const caughtUp = !notYet && filter !== 'starred' && !withRead;
   const body = shown.length ? list : h('div', { class: 'empty' },
     h('h2', {}, caughtUp ? t('All caught up') : notYet ? t('No articles yet') : t('Nothing here')),
-    h('p', {}, caughtUp ? t('Nothing unread here.') : !notYet ? t('Try another filter.') : navigator.onLine ? t('Tap sync to download articles from your sites.') : t('Connect to the internet once to download articles.')),
+    h('p', {}, caughtUp ? t('Nothing unread here.') : !notYet ? t('Try another filter.') : coming ? t('Its latest are downloading now.') : navigator.onLine ? t('Tap sync to download articles from your sites.') : t('Connect to the internet once to download articles.')),
     caughtUp && switchable && applyFilter(all, filter, true).length ? h('button', { class: 'btn secondary', type: 'button', onclick: () => setWithRead(true) }, t('Show what I have read')) : null,
-    notYet && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')) : null);
+    notYet && !coming && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')) : null);
 
   refresh();
   const hint = await installHint(all.length > 0);
@@ -1149,7 +1201,8 @@ async function openResult(a) {
       { source: h('strong', { lang: siteLang(a.siteId) }, siteName(a.siteId)) })), t('Add and open'));
     if (!ok) return;
     await addSite(a.siteId);
-    toast(t('Added {name} · sync to download its other articles', { name: siteName(a.siteId) }));
+    toast(addedText(siteName(a.siteId)));
+    syncSources([a.siteId]);
   }
   try {
     const r = await fetch('api/article?id=' + encodeURIComponent(a.id));
@@ -1221,7 +1274,8 @@ async function renderSearch() {
         name.replaceWith(open);
         if (document.activeElement === btn) open.focus({ preventScroll: true }); // the button goes off
         btn.textContent = t('✓ Added'); btn.disabled = true; btn.classList.add('secondary');
-        toast(t('Added {name} · sync to download its articles', { name: s.name }));
+        toast(addedText(s.name));
+        syncSources([s.id]);
       });
       return h('div', { class: 'row' }, name, btn);
     };
@@ -1394,9 +1448,10 @@ function matchSources(text) {
     .map((s, i) => [s, rank(s), i]).sort((x, y) => x[1] - y[1] || x[2] - y[2]).map(([s]) => s);
 }
 
-/** Show one source's articles on the home page. */
+/** Show one source's articles on the home page; none: everyone's. */
 function goToSource(id) {
-  sessionStorage.setItem('filter', id);
+  if (id) sessionStorage.setItem('filter', id); else sessionStorage.removeItem('filter');
+  document.querySelector('.note-bar[data-kind="synced"]')?.remove(); // it led here
   sessionStorage.setItem('scroll', '0');
   if (route().name === 'home') { scrollTo(0, 0); render(); } else location.hash = '#/';
 }
@@ -2001,11 +2056,15 @@ const importingNote = (s) => h('small', { class: 'importing' }, h('span', { clas
 let importTimer = null;
 function watchImports() {
   clearTimeout(importTimer);
+  // Imports that ended, of sources added here: download them now.
+  const ready = [...importWait].filter((id) => !site(id)?.importing);
+  for (const id of ready) importWait.delete(id);
+  if (ready.length) syncSources(ready.filter((id) => site(id)));
   const ids = () => catalog.filter((s) => s.importing).map((s) => s.id).join();
   const before = ids();
   if (!before) return;
   importTimer = setTimeout(async () => {
-    if (route().name !== 'sites' || !navigator.onLine) return;
+    if ((route().name !== 'sites' && !importWait.size) || !navigator.onLine) return;
     try {
       const r = await fetch('api/sites', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -2086,7 +2145,8 @@ async function renderSites() {
           h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
             settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...list.map((s) => s.id)])] });
             navigator.storage?.persist?.();
-            toast(t('Press sync to download'));
+            addedToast(list.length, list[0].name);
+            syncSources(list.map((s) => s.id));
             render();
           } }, t('Select all'))),
       h('p', { class: 'hint' }, SECTIONS[k][1]),
@@ -2181,6 +2241,9 @@ async function renderSites() {
       }, t('Delete offline data'))));
 }
 
+/** Said once when several are ticked. */
+const addedToast = (n, name) => toast(n === 1 ? addedText(name) : navigator.onLine ? t('Added {n} sources · downloading their latest', { n }) : t('Press sync to download'));
+const ticked = new Set();
 async function toggleSite(id, on) {
   const sites = on ? [...new Set([...settings.sites, id])] : settings.sites.filter((s) => s !== id);
   settings = await OPDB.saveSettings({ sites });
@@ -2188,8 +2251,12 @@ async function toggleSite(id, on) {
     // Ask the browser not to evict our data under storage pressure.
     navigator.storage?.persist?.();
     clearTimeout(toggleSite.t);
-    toggleSite.t = setTimeout(() => toast(t('Press sync to download')), 800); // once while ticking several sites
+    ticked.add(id);
+    toggleSite.t = setTimeout(() => { if (ticked.size) addedToast(ticked.size, siteName([...ticked][0])); ticked.clear(); }, 800);
+    syncSources([id]);
   } else {
+    ticked.delete(id);
+    await unqueue(id);
     const n = await OPSync.removeSite(id);
     if (n) toast(t.n(n, 'Removed {n} article from {source}', 'Removed {n} articles from {source}', { source: siteName(id) }));
   }
@@ -2424,9 +2491,10 @@ function ownSources() {
     settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, r.source])] });
     navigator.storage?.persist?.();
     toast(r.builtin ? t('{name} is already here: turned it on', { name: r.name })
-      : r.limited ? t('Added {name}, with limited access: the site blocks its full articles, so you get titles and the start of each. Press sync to download', { name: r.name })
-      : t('Added {name}. Press sync to download', { name: r.name }));
+      : r.limited ? t('Added {name}, with limited access: the site blocks its full articles, so you get titles and the start of each', { name: r.name })
+      : addedText(r.name));
     await refreshCatalog(); // with the new source in its section
+    syncSources([r.source]);
     await render();
   };
   const form = h('form', { class: 'signin', onsubmit: (e) => { e.preventDefault(); send(); } }, h('label', { class: 'field' }, h('span', {}, t('Add a website, an RSS feed, a podcast, or a YouTube channel or playlist'), ' ', h('small', { class: 'try-tag' }, t('(works with most sites)'))),
