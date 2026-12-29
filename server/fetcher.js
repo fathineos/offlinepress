@@ -256,23 +256,24 @@ function archiveOld(sites) {
  * goes by what articles use, not by when a picture was first seen (an
  * article refreshed later outlives that date).
  */
-function touchLiveImages() {
+async function touchLiveImages() {
   const now = Date.now(), hashes = new Set();
-  for (const r of q.liveArticles.iterate()) {
-    for (const m of `${r.image || ''} ${r.content}`.matchAll(/img\/([a-f0-9]{24})/g)) hashes.add(m[1]);
+  for (let after = 0, rows; (rows = q.liveArticles.all(after)).length; after = rows.at(-1).n) {
+    for (const r of rows) for (const m of `${r.image || ''} ${r.content}`.matchAll(/img\/([a-f0-9]{24})/g)) hashes.add(m[1]);
+    await new Promise((go) => setImmediate(go)); // it reads every article: let requests through
   }
   db.exec('BEGIN');
   try { for (const h of hashes) q.touchImage.run(now, h); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
 /** Housekeeping both runs share: the archive, removed sites, old images and failures. */
-function pruneShared(sites) {
+async function pruneShared(sites) {
   const arch = archiveOld(sites); // first, so its pictures are kept (in low quality)
   const ids = JSON.stringify(sites.map((s) => s.id));
   const changes = q.pruneRemovedSites.run(ids).changes;
   q.pruneEpisodeList.run(Date.now() - 7 * day, ids);
   q.pruneFeedCache.run(JSON.stringify(sites.map((s) => s.feed)));
-  touchLiveImages();
+  await touchLiveImages();
   // Sites can keep articles longer than RETENTION_DAYS ("keepDays", e.g. a
   // fortnightly podcast); images and failures follow the longest of them.
   const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
@@ -333,7 +334,7 @@ export function fetchNews() {
     await mapLimit([...byHost.values()], config.siteConcurrency, async (group) => {
       for (const site of group) await runSite(site);
     });
-    const changes = pruneShared(all);
+    const changes = await pruneShared(all);
     log(`news: done in ${((Date.now() - t0) / 1000).toFixed(0)}s${changes ? `, removed ${changes} articles of dropped sites` : ''}`);
   })().finally(() => { news = null; });
   return news;
@@ -356,7 +357,7 @@ export function fetchMedia() {
     // Podcasts and video channels keep their newest N episodes instead of days.
     let changes = 0;
     for (const site of sites) changes += q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow, Date.now() - 30 * day).changes;
-    changes += pruneShared(all);
+    changes += await pruneShared(all);
     pruneMedia();
     log(`media: done in ${((Date.now() - t0) / 60e3).toFixed(0)} min, pruned ${changes} old episodes`);
   })().finally(() => { media = null; });

@@ -313,7 +313,8 @@ export const q = {
     AND id NOT IN (SELECT id FROM articles)`),
   pruneRemovedSites: db.prepare('DELETE FROM articles WHERE site_id NOT IN (SELECT value FROM json_each(?))'),
   // Pictures of every article still syncing (news and shows) are in use: pruning goes by this, not by age.
-  liveArticles: db.prepare('SELECT image, content FROM articles WHERE archived = 0'),
+  // A part at a time, after row ?.
+  liveArticles: db.prepare('SELECT rowid AS n, image, content FROM articles WHERE rowid > ? AND archived = 0 ORDER BY rowid LIMIT 200'),
   touchImage: db.prepare('UPDATE images SET seen_at = ? WHERE hash = ?'),
   mediaFiles: db.prepare('SELECT media_url FROM articles WHERE media_url IS NOT NULL'),
   markDead: db.prepare(`INSERT INTO failures (url, attempts, last_at) VALUES (?, 99, ?)
