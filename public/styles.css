@@ -488,7 +488,10 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .install-card .install-close { position: absolute; top: 4px; right: 6px; background: none; border: 0; font-size: 1.25rem; line-height: 1; color: var(--muted); padding: 4px 6px; cursor: pointer; }
 button.row.install-ui { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .inline-icon svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.sync-note { width: min(520px, calc(100% - 32px)); flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 8px 8px 16px; }
-.sync-note .update-head { align-items: flex-start; }
-.sync-note a.toast-action { text-decoration: none; align-self: flex-start; }
+.note-bar { width: min(520px, calc(100% - 32px)); flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 8px 8px 16px; }
+.note-bar .update-head { align-items: flex-start; }
+.note-bar .toast-action { text-decoration: none; align-self: flex-start; }
 .btn[hidden] { display: none; }
+.list-wait { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.list-wait .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .list-wait .spin { animation: none; } }

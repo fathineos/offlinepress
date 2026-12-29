@@ -364,7 +364,7 @@ async function sync({ manual = false } = {}) {
   } finally {
     progress = null;
     // Done: nothing left in the background (a note that just came stays a few seconds, to be read).
-    const note = document.querySelector('.sync-note');
+    const note = document.querySelector('.note-bar[data-kind="sync"]');
     if (note) setTimeout(() => note.remove(), Math.max(0, 6000 - (Date.now() - note.dataset.at)));
     renderStatus();
     if (route().name !== 'article') render();
@@ -1366,7 +1366,27 @@ async function renderShow(siteId) {
       cell);
   }));
   // Nothing listed (yet): a line saying so, no Download all, count or empty panel.
-  if (!list.length) { box.replaceChildren(h('p', { class: 'hint' }, video ? t('No videos listed yet.') : t('No episodes listed yet.'))); return; }
+  const none = () => box.replaceChildren(h('p', { class: 'hint' }, video ? t('No videos listed yet.') : t('No episodes listed yet.')));
+  if (!list.length && list.listing) {
+    // The server is reading the list now: say so, ask again every few seconds, then offer Reload.
+    box.replaceChildren(h('p', { class: 'hint list-wait' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
+      video ? t('Fetching the list of videos…') : t('Fetching the list of episodes…')));
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      if (route().name !== 'show' || route().id !== siteId || !box.isConnected) return;
+      let again;
+      try { again = await OPSync.episodes(siteId); } catch { continue; }
+      if (again.length) {
+        box.replaceChildren();
+        showNote('list', video ? t('The list of videos is ready.') : t('The list of episodes is ready.'),
+          { label: t('Reload'), onclick: () => { if (route().name === 'show' && route().id === siteId) renderShow(siteId); else location.hash = '#/show/' + siteId; } });
+        return;
+      }
+      if (!again.listing) break;
+    }
+    none(); return;
+  }
+  if (!list.length) { none(); return; }
   box.replaceChildren(h('div', { class: 'actions show-actions' }, allBtn), summary, h('div', { class: 'panel' }, ul));
   paintAll();
   // Coming from search: show the episode asked for.
@@ -2358,15 +2378,29 @@ function reloadApp() {
   location.reload();
 }
 
-/** The first sync: its articles are here; the rest goes on in the background (an info bar, as for updates). */
-function showSyncNote() {
-  if (document.querySelector('.sync-note')) return;
-  const bar = h('div', { class: 'update-bar sync-note', role: 'status', 'data-at': Date.now() },
+/**
+ * A notice in an info bar at the bottom, as for updates: text, × and an optional
+ * action ({label, href} or {label, onclick}). `kind` names it: one of each kind at a time.
+ */
+function showNote(kind, text, action) {
+  document.querySelector(`.note-bar[data-kind="${kind}"]`)?.remove();
+  const close = () => bar.remove();
+  const bar = h('div', { class: 'update-bar note-bar', role: 'status', 'data-kind': kind, 'data-at': Date.now() },
     h('div', { class: 'update-head' },
-      h('span', {}, t('Your articles are ready to read. Pictures, podcasts and videos keep downloading in the background.')),
-      h('button', { class: 'update-close', type: 'button', 'aria-label': t('Dismiss'), onclick: () => bar.remove() }, '×')),
-    route().name !== 'home' ? h('a', { class: 'toast-action', href: '#/', onclick: () => bar.remove() }, t('Show articles')) : null);
+      h('span', {}, text),
+      h('button', { class: 'update-close', type: 'button', 'aria-label': t('Dismiss'), onclick: close }, '×')),
+    action ? (action.href
+      ? h('a', { class: 'toast-action', href: action.href, onclick: close }, action.label)
+      : h('button', { class: 'toast-action', type: 'button', onclick: () => { close(); action.onclick(); } }, action.label)) : null);
   document.body.append(bar);
+  return bar;
+}
+
+/** The first sync: its articles are here; the rest goes on in the background. */
+function showSyncNote() {
+  if (document.querySelector('.note-bar[data-kind="sync"]')) return;
+  showNote('sync', t('Your articles are ready to read. Pictures, podcasts and videos keep downloading in the background.'),
+    route().name !== 'home' ? { label: t('Show articles'), href: '#/' } : null);
 }
 
 /** "A new version is available", what's new in it, and Reload: until reloaded or dismissed. */

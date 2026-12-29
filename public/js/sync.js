@@ -541,11 +541,12 @@
   let picking = null, pickController = null;
   const changed = () => self.dispatchEvent(new Event('op-picks'));
 
-  /** Every episode a podcast's feed lists (online only). */
+  /** Every episode a podcast's feed lists (online only); `.listing` while the server is still reading it. */
   async function episodes(siteId) {
     const r = await fetch(`api/episodes?site=${encodeURIComponent(siteId)}`, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    return (await r.json()).episodes;
+    const j = await r.json();
+    return Object.assign(j.episodes, { listing: !!j.listing });
   }
 
   async function setPicks(fn) {

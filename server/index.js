@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { config, online } from './config.js';
+import { config, mayGoOnline, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
 import { fetchAll, fetchFull, fetchMedia, startCrawl, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
 import { browserPermitted, setBrowserPermit } from './browser.js';
@@ -12,8 +12,8 @@ import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare, requestQueue } from './episodes.js';
-import { episodePreview as podcastPreview, storeProgress } from './podcast.js';
-import { videoPreview, videoProgress } from './youtube.js';
+import { episodePreview as podcastPreview, listPodcastSite, storeProgress } from './podcast.js';
+import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, foldIntoDefaults, sourceMoves } from './sources.js';
@@ -207,13 +207,30 @@ function apiArticle(req, res, url) {
 }
 
 /** GET ?site=: every episode a podcast's feed lists (or every video a channel or playlist has), and whether the server has it. */
+// A show nobody has listed yet (added since the last media run): its titles, read in the
+// background (the app asks again until they're in), once in a while.
+const listing = new Map(), listTried = new Map(); // site id -> the listing running / when last tried
+function listShow(site) {
+  if (listing.has(site.id)) return listing.get(site.id);
+  if (Date.now() - (listTried.get(site.id) || 0) < 15 * 60e3) return Promise.resolve();
+  listTried.set(site.id, Date.now());
+  const go = () => (site.type === 'youtube' ? listYouTubeSite(site) : listPodcastSite(site));
+  const p = (site.custom || site.shared ? online.run(true, go) : go())
+    .catch((e) => log(`  [${site.id}] could not list it: ${e.message}`))
+    .finally(() => listing.delete(site.id));
+  listing.set(site.id, p);
+  return p;
+}
+
 function apiEpisodes(req, res, url) {
   const site = loadSites().find((s) => s.id === url.searchParams.get('site'));
   if (!site || (site.type !== 'podcast' && site.type !== 'youtube')) return send(req, res, 400, { error: 'not a show' }, CORS);
-  const episodes = q.listEpisodes.all(site.id).map((e) => ({
+  const rows = q.listEpisodes.all(site.id);
+  if (!rows.length && online.run(!!(site.custom || site.shared), mayGoOnline)) listShow(site);
+  const episodes = rows.map((e) => ({
     id: e.id, title: e.title, publishedAt: e.published_at, duration: e.duration, bytes: e.bytes, stored: !!e.stored,
   }));
-  send(req, res, 200, { episodes }, { ...CORS, 'cache-control': 'no-store' });
+  send(req, res, 200, { episodes, listing: !rows.length && listing.has(site.id) }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 /** POST {ids}: episodes a device wants. Ready ones come back whole; the rest are downloaded here first. */

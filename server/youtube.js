@@ -291,8 +291,8 @@ export async function storeVideo(site, it, why = 'run') {
  * A run for one channel or playlist: list every video it has, and download the
  * newest few (maxItems). Returns {added, listing} (listing: null if yt-dlp couldn't list it).
  */
-export async function fetchYouTubeSite(site, why = 'run') {
-  // The feed (dates, the newest 15) and yt-dlp's list (all of them): either will do.
+/** The feed (dates, the newest 15) and yt-dlp's list (all of them), recorded: either will do. */
+async function readAndRecord(site, why) {
   let feedItems = [], feedError = null, listing = null;
   try {
     const res = await fetchWithTimeout(site.feed);
@@ -308,6 +308,14 @@ export async function fetchYouTubeSite(site, why = 'run') {
   const listed = recordVideos(site, feedItems, listing);
   log(`  [${site.id}] lists ${listed} videos${feedError ? ` (feed: ${feedError.message})` : ''}`);
   if (feedError) sourceLog(site.id, null, 'feed-failed', { detail: `${feedError.message}; ${listed}`, why });
+  return { feedItems, listing };
+}
+
+/** Only the list of videos (no downloads): for a channel's page opened before its first run. */
+export const listYouTubeSite = (site) => readAndRecord(site, 'request');
+
+export async function fetchYouTubeSite(site, why = 'run') {
+  const { feedItems, listing } = await readAndRecord(site, why);
   // Without the feed, the newest from the list (a channel's come newest first, as most playlists' do).
   const items = pickEpisodes(site, feedItems.length ? feedItems : listing.entries.map((e) => ({ link: watchUrl(e.id), title: e.title })),
     (it) => hash(it.link), (it) => it.link);

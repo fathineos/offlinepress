@@ -252,6 +252,12 @@ export async function storeEpisode(site, it, why = 'run') {
   }
 }
 
+/** Only the list of episodes (no downloads): for a show's page opened before its first run. */
+export async function listPodcastSite(site) {
+  const feed = await readFeed(site);
+  recordEpisodes(site, feed.items.filter((it) => it.enclosure?.url), feed, feed.itunes?.image || feed.image?.url);
+}
+
 export async function fetchPodcastSite(site, why = 'run') {
   const feed = await readFeed(site);
   const cover = feed.itunes?.image || feed.image?.url;
