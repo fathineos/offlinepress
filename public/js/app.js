@@ -1282,18 +1282,23 @@ async function renderShow(siteId) {
   const s = site(siteId);
   if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Not found')), h('a', { class: 'btn', href: '#/sites' }, t('Back')))); return; }
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
-  const box = h('div', {}, h('p', { class: 'hint' }, t('Loading episodes…')));
+  const box = h('div', {});
   $view.replaceChildren(...[
     h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title', lang: s.lang }, flag(s), s.name)),
     about(s) ? h('p', { class: 'hint', lang: s.lang }, about(s)) : null,
     box].filter(Boolean));
 
   let list;
+  const wait = waitNote('list');
+  wait.show(s.kind === 'video' ? t('Loading videos…') : t('Loading episodes…'), 300); // most lists come sooner: no flash
   try { list = await OPSync.episodes(siteId); } catch {
+    wait.done();
+    if (!box.isConnected) return;
     box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? t('Could not load the episodes from the server.') : t('The full list of episodes needs a connection.')));
     return;
   }
-  if (route().name !== 'show') return;
+  if (!list.listing || list.length) wait.done();
+  if (route().name !== 'show' || !box.isConnected) { wait.done(); return; }
 
   // Size at the chosen quality: the feed gives the full size; smaller versions
   // are about 64 kbps (medium) and 32 kbps (low). Unknown: the show's average.
@@ -1368,23 +1373,21 @@ async function renderShow(siteId) {
   // Nothing listed (yet): a line saying so, no Download all, count or empty panel.
   const none = () => box.replaceChildren(h('p', { class: 'hint' }, video ? t('No videos listed yet.') : t('No episodes listed yet.')));
   if (!list.length && list.listing) {
-    // The server is reading the list now: say so, ask again every few seconds, then offer Reload.
-    box.replaceChildren(h('p', { class: 'hint list-wait' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
-      video ? t('Fetching the list of videos…') : t('Fetching the list of episodes…')));
+    // The server is reading the list now: still loading; ask again every few seconds, then offer Reload.
     for (let i = 0; i < 40; i++) {
       await new Promise((r) => setTimeout(r, 3000));
-      if (route().name !== 'show' || route().id !== siteId || !box.isConnected) return;
+      if (route().name !== 'show' || route().id !== siteId || !box.isConnected) { wait.done(); return; }
       let again;
       try { again = await OPSync.episodes(siteId); } catch { continue; }
       if (again.length) {
-        box.replaceChildren();
+        wait.done();
         showNote('list', video ? t('The list of videos is ready.') : t('The list of episodes is ready.'),
           { label: t('Reload'), onclick: () => { if (route().name === 'show' && route().id === siteId) renderShow(siteId); else location.hash = '#/show/' + siteId; } });
         return;
       }
       if (!again.listing) break;
     }
-    none(); return;
+    wait.done(); none(); return;
   }
   if (!list.length) { none(); return; }
   box.replaceChildren(h('div', { class: 'actions show-actions' }, allBtn), summary, h('div', { class: 'panel' }, ul));
@@ -2418,6 +2421,19 @@ function showNote(kind, text, action) {
       : h('button', { class: 'toast-action', type: 'button', onclick: () => { close(); action.onclick(); } }, action.label)) : null);
   document.body.append(bar);
   return bar;
+}
+
+/** An info bar for something under way on this page, with a spinner; it goes with done(), or on leaving the page. */
+function waitNote(kind) {
+  let timer = null, bar = null;
+  const done = () => { clearTimeout(timer); bar?.remove(); bar = null; removeEventListener('hashchange', done); };
+  const show = (text, after = 0) => {
+    done();
+    addEventListener('hashchange', done);
+    const open = () => { bar = showNote(kind, [h('span', { class: 'spin', 'aria-hidden': 'true' }), text]); bar.classList.add('waiting'); };
+    if (after) timer = setTimeout(open, after); else open();
+  };
+  return { show, done };
 }
 
 /** The first sync: its articles are here; the rest goes on in the background. */

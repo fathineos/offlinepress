@@ -492,7 +492,7 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .note-bar .update-head { align-items: flex-start; }
 .note-bar .toast-action { text-decoration: none; align-self: flex-start; }
 .btn[hidden] { display: none; }
-.list-wait { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.list-wait .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent); animation: spin 1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .list-wait .spin { animation: none; } }
+.note-bar.waiting .update-head > span:first-child { display: flex; align-items: center; gap: 10px; }
+.note-bar .spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .note-bar .spin { animation: none; } }
 .site-sections { display: contents; } /* redrawn on its own when the server's list comes in */
