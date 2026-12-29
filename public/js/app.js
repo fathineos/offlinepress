@@ -484,8 +484,19 @@ window.addEventListener('hashchange', render);
 
 /** The chip in use. Older names: 'all' is now Unread, 'saved' is now Starred; the Read chip is gone. */
 const getFilter = () => ({ all: 'unread', saved: 'starred', read: 'unread' })[sessionStorage.getItem('filter')] || sessionStorage.getItem('filter') || 'unread';
-/** "Include read": type, site and Recommended chips show read items too (Unread and Starred never change). */
+/** "Include read": type, source and Recommended chips show read items too (Unread and Starred never change). */
 const getWithRead = () => sessionStorage.getItem('withRead') === '1';
+
+const isChip = (f) => ['unread', 'starred', 'recommended'].includes(f) || f.startsWith('kind:');
+/** Home's row of sources, under the chips: how far it is scrolled, kept when the list is drawn again. */
+let sourcesScroll = 0;
+/** A source's circle: its initials ("The Daily News" → DN), in a colour that stays its own. */
+const sourceColor = (id) => 'c' + ([...id].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % 10); // .c0 to .c9 in styles.css
+const initials = (name) => {
+  const words = name.match(/[\p{L}\p{N}]+/gu) || [name];
+  const main = words.length > 1 ? words.filter((w) => !/^(the|a|an|ο|η|το|οι|τα|των|του|της)$/i.test(w)) : words;
+  return (main.length ? main : words).slice(0, 2).map((w) => [...w][0]).join('').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+};
 
 const KINDS = [['news', t('Articles')], ['podcast', t('Podcasts')], ['video', t('Video')]];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
@@ -621,9 +632,10 @@ async function renderHome(restoreScroll) {
     counters.push(() => { const n = count(); small.textContent = n === 0 && id !== 'unread' ? '' : n; });
     return h('button', {
       class: 'chip', type: 'button', 'aria-pressed': String(filter === id),
-      onclick: () => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); },
+      onclick: () => choose(id),
     }, label, small);
   };
+  const choose = (id) => { sessionStorage.setItem('filter', id); scrollTo(0, 0); render(); };
   // The numbers count what the chip would show: unread items, or all of them with "Include read".
   const unreadOf = (pred) => () => all.filter((a) => (withRead || !a.read) && pred(a)).length;
 
@@ -638,8 +650,29 @@ async function renderHome(restoreScroll) {
     chip('unread', t('Unread'), () => all.filter((a) => !a.read).length),
     starredChip,
     recommendedChip,
-    kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null,
-    sitesWithArticles.map((id) => chip(id, h('span', { lang: siteLang(id) }, siteShort(id)), unreadOf((a) => a.siteId === id))));
+    kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null);
+
+  // The sources: a row of circles under the chips. On a type's chip, only that type's,
+  // also once one of them is chosen; "All" (or the chosen one again) goes back to that chip.
+  const source = isChip(filter) ? null : filter;
+  if (!source) sessionStorage.setItem('chip', filter);
+  let base = filter;
+  if (source) {
+    base = sessionStorage.getItem('chip') || 'unread';
+    if (base.startsWith('kind:') && !all.some((a) => a.siteId === source && articleKind(a) === base.slice(5))) base = 'unread';
+  }
+  const ofKind = (a) => !base.startsWith('kind:') || articleKind(a) === base.slice(5);
+  const listed = sitesWithArticles.filter((id) => all.some((a) => a.siteId === id && ofKind(a)));
+  const circle = (id, face, label, count, on, look) => {
+    const badge = h('small', {});
+    counters.push(() => { const n = count(); badge.textContent = n > 999 ? '999+' : n; badge.hidden = !n; });
+    return h('button', { class: 'source', type: 'button', 'aria-pressed': String(on), title: label, onclick: () => choose(on ? base : id) },
+      h('span', { class: `source-face ${look}`, 'aria-hidden': 'true' }, face), h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
+  };
+  const sources = listed.length < 2 && !source ? null : h('div', { class: 'sources', role: 'toolbar', 'aria-label': t('Sources'),
+    onscroll: (e) => { sourcesScroll = e.target.scrollLeft; } },
+    circle(base, svg('M4 6h16M4 12h16M4 18h16'), t('All'), () => applyFilter(all, base, withRead && base !== 'unread').length, !source, 'all'),
+    listed.map((id) => circle(id, initials(siteShort(id)), siteShort(id), unreadOf((a) => a.siteId === id && ofKind(a)), id === source, sourceColor(id))));
 
   const setWithRead = (on) => { sessionStorage.setItem('withRead', on ? '1' : '0'); scrollTo(0, 0); render(); };
   const includeRead = !switchable ? null : h('label', { class: 'include-read' },
@@ -757,7 +790,9 @@ async function renderHome(restoreScroll) {
 
   refresh();
   const hint = await installHint(all.length > 0);
-  $view.replaceChildren(...(hint ? [hint] : []), chips, ...(includeRead ? [includeRead] : []), body);
+  $view.replaceChildren(...(hint ? [hint] : []), chips,
+    ...(sources ? [sources] : []), ...(includeRead ? [includeRead] : []), body);
+  if (sources) sources.scrollLeft = sourcesScroll;
   hideBroken(list);
   if (restoreScroll) scrollTo(0, Number(sessionStorage.getItem('scroll') || 0));
 }
