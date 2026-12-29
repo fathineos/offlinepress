@@ -168,6 +168,9 @@ for (const [col, type] of [['keep_low_until', 'INTEGER'], ['demoted', 'INTEGER']
   if (!haveImg.has(col)) db.exec(`ALTER TABLE images ADD COLUMN ${col} ${type}`);
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_articles_archive ON articles(archived, fetched_at)');
+// Counts by source (the list of sources), and the media files in use.
+db.exec('CREATE INDEX IF NOT EXISTS idx_articles_count ON articles(archived, site_id, fetched_at)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_articles_media ON articles(media_url) WHERE media_url IS NOT NULL');
 // Articles a source ever brought (the admin's Sources tab): old ones are deleted,
 // so it's counted as they come. Started from what's on record: those stored, and
 // the ones phones downloaded since (kept after the article goes).
