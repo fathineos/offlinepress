@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.64.0",
+    "date": "2026-12-29",
+    "changes": [
+      "New app icon, and a startup screen when the app opens from the home screen.",
+      "You can install the app: a card above the list offers it, and Settings has an “Install the app” row.",
+      "On a first sync, a note tells you the articles are ready to read while pictures, podcasts and videos keep downloading.",
+      "Sources: “Select all” in each section while none of its sources is on.",
+      "A card whose picture can't load uses the full width.",
+      "All episodes: each title has a link to open it. A show not listed yet is fetched when you open it, with a note when the list is ready.",
+      "Sites with limited access that allow it: the server gets the whole article.",
+      "The account box reads “Sign up / Sign in”.",
+      "Fixed: on some sites, parts of an article showed twice."
+    ],
+    "el": [
+      "Νέο εικονίδιο, και οθόνη έναρξης όταν η εφαρμογή ανοίγει από την αρχική οθόνη.",
+      "Μπορείτε να εγκαταστήσετε την εφαρμογή: μια κάρτα πάνω από τη λίστα, και η γραμμή «Εγκατάσταση της εφαρμογής» στις Ρυθμίσεις.",
+      "Στον πρώτο συγχρονισμό, ένα μήνυμα λέει ότι τα άρθρα είναι έτοιμα ενώ οι εικόνες, τα podcasts και τα βίντεο συνεχίζουν να κατεβαίνουν.",
+      "Πηγές: «Επιλογή όλων» σε κάθε ενότητα όσο καμία πηγή της δεν είναι ενεργή.",
+      "Μια κάρτα που η εικόνα της δεν φορτώνει πιάνει όλο το πλάτος.",
+      "Όλα τα επεισόδια: κάθε τίτλος έχει σύνδεσμο για να ανοίξει. Μια εκπομπή χωρίς λίστα ακόμα τη φέρνει μόλις την ανοίξετε, με μήνυμα όταν είναι έτοιμη.",
+      "Ιστότοποι με περιορισμένη πρόσβαση που το επιτρέπουν: ο διακομιστής φέρνει ολόκληρο το άρθρο.",
+      "Το πλαίσιο λογαριασμού γράφει «Εγγραφή / Σύνδεση».",
+      "Διορθώθηκε: σε κάποιους ιστότοπους, μέρη ενός άρθρου εμφανίζονταν δύο φορές."
+    ]
+  },
+  {
     "version": "0.63.0",
     "date": "2026-12-29",
     "changes": [
