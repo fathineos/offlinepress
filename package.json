@@ -13,7 +13,8 @@
     "dev": "node --watch server/index.js",
     "check-version": "node scripts/check-version.mjs",
     "check-i18n": "node scripts/check-i18n.mjs",
-    "staging": "sh scripts/staging.sh"
+    "staging": "sh scripts/staging.sh",
+    "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

@@ -554,7 +554,9 @@ async function serveImage(req, res, h, quality) {
 const staticCache = new Map(); // file + prefix -> { stamp, etag, type, raw, br, gzip }
 
 function serveStatic(req, res, pathname, prefix) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  let rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  // The beta app (under a path ending in "beta") has icons of its own, at the same paths.
+  if (/beta$/.test(prefix) && /^icons\/[\w.-]+$/.test(rel)) rel = rel.replace(/^icons\//, 'icons/beta/');
   const file = path.resolve(config.publicDir, rel);
   if (!file.startsWith(config.publicDir + path.sep)) return send(req, res, 403, 'forbidden', { 'content-type': 'text/plain' });
   fs.stat(file, (err, st) => {
