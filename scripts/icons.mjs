@@ -1,6 +1,7 @@
 // The app's icons, drawn here and written to public/icons (and public/icons/beta,
 // the same mark on a darker red tile), with iPhone and iPad startup screens.
 // Run after changing the drawing: npm run icons
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import sharp from 'sharp';
 
@@ -62,3 +63,15 @@ const tags = SCREENS.flatMap(([w, h, r]) => (r === 2 && w >= 744 ? ['portrait', 
 }));
 const index = fs.readFileSync('public/index.html', 'utf8');
 fs.writeFileSync('public/index.html', index.replace(/(  <!-- startup screens: npm run icons -->\n)[\s\S]*?(  <!-- \/startup screens -->)/, `$1${tags.join('\n')}\n$2`));
+
+// Each icon's address carries a stamp of its contents (?v=…), so a changed icon has a new
+// address: browsers and installed apps may keep the old picture as long as it stays the same.
+const stamp = (file) => {
+  const hash = crypto.createHash('sha256');
+  for (const f of [file, file.replace('icons/', 'icons/beta/')]) hash.update(fs.readFileSync(`public/${f}`)); // beta serves its own at the same address
+  return `${file}?v=${hash.digest('hex').slice(0, 8)}`;
+};
+for (const file of ['public/manifest.webmanifest', 'public/index.html']) {
+  const text = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, text.replace(/(icons\/(?:icon|apple-touch)[\w-]*\.(?:png|svg))(?:\?v=\w+)?/g, (_, f) => stamp(f)));
+}
