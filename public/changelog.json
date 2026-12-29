@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.64.1",
+    "date": "2026-12-29",
+    "changes": [
+      "Fixed: Settings was slow to open on a slow connection. It now opens right away.",
+      "Fixed: the new app icon could take long to appear, or not appear, where the app was already installed. On iPhone, the icon changes only if you remove the app and add it again, which deletes what is saved in it."
+    ],
+    "el": [
+      "Διορθώθηκε: οι Ρυθμίσεις αργούσαν να ανοίξουν με αργή σύνδεση. Τώρα ανοίγουν αμέσως.",
+      "Διορθώθηκε: το νέο εικονίδιο μπορεί να αργούσε ή να μην εμφανιζόταν όπου η εφαρμογή ήταν ήδη εγκατεστημένη. Στο iPhone αλλάζει μόνο αν αφαιρέσετε την εφαρμογή και την προσθέσετε ξανά, κάτι που διαγράφει όσα έχει αποθηκευμένα."
+    ]
+  },
+  {
     "version": "0.64.0",
     "date": "2026-12-29",
     "changes": [
