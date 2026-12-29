@@ -122,6 +122,19 @@ db.exec(`
   -- whole article, made when someone opens it. ok 1: it's in articles now.
   -- What the server did for each source, for the admin area: runs, downloads
   -- (size, time), failures. ok: 1 done, 0 failed, NULL just noted. why: run,
+  -- import (its first fetch) or request (a device asked for an older one). LOG_DAYS.
+  CREATE TABLE IF NOT EXISTS source_log (
+    site_id TEXT NOT NULL,
+    at      INTEGER NOT NULL,
+    ok      INTEGER,
+    why     TEXT,
+    event   TEXT NOT NULL,  -- run, run-failed, downloaded, download-failed, skipped, … (the app words them)
+    title   TEXT,           -- the article, episode or video
+    detail  TEXT,           -- why it failed, or a number (articles a run brought)
+    bytes   INTEGER,
+    seconds INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_source_log ON source_log(site_id, at);
   CREATE TABLE IF NOT EXISTS full_tries (
     id     TEXT PRIMARY KEY,
     at     INTEGER NOT NULL,
@@ -231,6 +244,10 @@ export const q = {
   siteArticles: db.prepare('SELECT id, image, content, content_z, archived, media_url FROM articles WHERE site_id = ?'),
   siteEpisodeIds: db.prepare('SELECT id FROM episodes WHERE site_id = ?'),
   otherLiveArticles: db.prepare('SELECT image, content FROM articles WHERE archived = 0 AND site_id <> ?'),
+  putLog: db.prepare('INSERT INTO source_log (site_id, at, ok, why, event, title, detail, bytes, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+  siteLog: db.prepare('SELECT at, ok, why, event, title, detail, bytes, seconds FROM source_log WHERE site_id = ? ORDER BY at DESC, rowid DESC LIMIT ?'),
+  pruneLog: db.prepare('DELETE FROM source_log WHERE at < ?'),
+  dropSiteLog: db.prepare('DELETE FROM source_log WHERE site_id = ?'),
   dropSiteFullTries: db.prepare('DELETE FROM full_tries WHERE id IN (SELECT id FROM articles WHERE site_id = ?)'),
   dropSiteArticles: db.prepare('DELETE FROM articles WHERE site_id = ?'),
   dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
@@ -243,9 +260,11 @@ export const q = {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title,
     published_at = excluded.published_at, duration = excluded.duration, bytes = excluded.bytes,
     item = excluded.item, seen_at = excluded.seen_at`),
-  listEpisodes: db.prepare(`SELECT e.id, e.title, e.published_at, COALESCE(e.duration, a.duration) AS duration,
-    COALESCE(e.bytes, a.media_bytes) AS bytes, a.id IS NOT NULL AS stored
-    FROM episodes e LEFT JOIN articles a ON a.id = e.id WHERE e.site_id = ? ORDER BY e.published_at DESC`),
+  // Undated ones (a playlist's older videos) last, in the order the playlist gives them.
+  listEpisodes: db.prepare(`SELECT e.id, e.title, COALESCE(e.published_at, a.published_at) AS published_at,
+    COALESCE(e.duration, a.duration) AS duration, COALESCE(e.bytes, a.media_bytes) AS bytes, a.id IS NOT NULL AS stored
+    FROM episodes e LEFT JOIN articles a ON a.id = e.id WHERE e.site_id = ?
+    ORDER BY COALESCE(e.published_at, a.published_at) IS NULL, COALESCE(e.published_at, a.published_at) DESC, e.rowid`),
   getEpisode: db.prepare('SELECT * FROM episodes WHERE id = ?'),
   requestEpisode: db.prepare('UPDATE episodes SET requested_at = ? WHERE id = ?'),
   // Episodes gone from their feed (or from the catalog), unless stored.
@@ -393,3 +412,17 @@ export function searchEpisodes(text, limit = 30) {
   return q ? searchEpisodeTitles.all(q, limit) : [];
 }
 
+const LOG_DAYS = 60;
+let logPruned = 0;
+/**
+ * One line in a source's log (the admin area's Sources › Log): ok true/false/null, an event code,
+ * why 'run' | 'import' | 'request', and for a download its size and seconds.
+ */
+export function sourceLog(siteId, ok, event, { title = null, detail = null, why = null, bytes = null, seconds = null } = {}) {
+  try {
+    const now = Date.now();
+    q.putLog.run(siteId, now, ok == null ? null : ok ? 1 : 0, why, event, title == null ? null : String(title).slice(0, 300),
+      detail == null ? null : String(detail).slice(0, 500), bytes, seconds);
+    if (now - logPruned > 3600e3) { logPruned = now; q.pruneLog.run(now - LOG_DAYS * 86400e3); }
+  } catch { /* a log line is never worth failing over */ }
+}

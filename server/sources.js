@@ -16,7 +16,8 @@ import Parser from 'rss-parser';
 import { config, online, mayGoOnline } from './config.js';
 import { db } from './db.js';
 import { extract } from './extract-pool.js';
-import { builtinSites, fetchOne, purgeSite } from './fetcher.js';
+import { builtinSites, fetchOne, purgeSite, shortDescription } from './fetcher.js';
+import { listVideos, youtubePage } from './youtube.js';
 import { fetchWithTimeout, log } from './util.js';
 
 const MAX_PER_USER = 10; // sources one person can have, of which…
@@ -227,13 +228,25 @@ function alternates(html, base) {
 
 const COMMON = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed/rss', '/feeds/posts/default'];
 
+/** A channel or playlist as yt-dlp lists it, shaped like its feed (no dates), or null. */
+async function listedFeed(url) {
+  let listing = null;
+  try { listing = await listVideos(url, 15); } catch { return null; }
+  if (!listing?.entries.length) return null;
+  return { url, feed: {
+    title: (listing.title || '').replace(/ - (Videos|Βίντεο)$/, ''), description: shortDescription(listing.description), link: youtubePage(url),
+    items: listing.entries.map((e) => ({ title: e.title, link: `https://www.youtube.com/watch?v=${e.id}` })),
+  } };
+}
+
 /** The feed behind what someone pasted: {url, feed, kind: 'youtube'|'feed'}. */
 async function findFeed(u) {
   const host = u.hostname.replace(/^(www|m)\./, '');
   if (host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com') {
     const url = await youtubeFeed(u);
-    const f = await tryFeed(url);
-    if (!f) throw new ImportError('nofeed', `${url}: YouTube gave no feed`);
+    // YouTube's feeds often fail for a while (503, 404): its list from yt-dlp will do.
+    const f = await tryFeed(url) || await listedFeed(url);
+    if (!f) throw new ImportError('nofeed', `${url}: YouTube gave no feed, and yt-dlp listed no videos`);
     return { ...f, kind: 'youtube' };
   }
   if (host === 'open.spotify.com' || host === 'spotify.com') throw new ImportError('spotify', `${u}: Spotify has no feeds`);
@@ -336,7 +349,13 @@ async function makeSite({ url, feed, kind }) {
     description: clean(feed.description || feed.itunes?.summary, 160) || null,
     url: home, feed: url, lang: langOf(feed),
   };
-  if (kind === 'youtube') return { ...base, type: 'youtube', media: 'video', maxItems: SHOW_EPISODES };
+  if (kind === 'youtube') {
+    // The feed has no description: the playlist's or channel's own, from yt-dlp (if it answers).
+    let about = null;
+    try { about = (await listVideos(url, 1))?.description; } catch { /* the first fetch tries again */ }
+    return { ...base, description: base.description || shortDescription(about), url: youtubePage(url) || base.url,
+      type: 'youtube', media: 'video', maxItems: SHOW_EPISODES };
+  }
   const audio = feed.items.slice(0, 10).filter(isAudio).length;
   if (audio && audio >= Math.min(10, feed.items.length) / 2) return { ...base, type: 'podcast', maxItems: SHOW_EPISODES };
   const limited = await checkReadable(feed);
@@ -390,13 +409,18 @@ function add(userId, body, request = null) {
 
 async function adding(userId, body, request) {
   const input = String(body?.url || '').slice(0, 2000);
-  const done = (source, error, detail) => q.log.run(Date.now(), userId, input, source, error,
-    (request ? `request ${request.id}: ` : '') + (detail ? String(detail).slice(0, 1000) : '') || null);
+  const done = (source, error, detail) => {
+    q.log.run(Date.now(), userId, input, source, error,
+      (request ? `request ${request.id}: ` : '') + (detail ? String(detail).slice(0, 1000) : '') || null);
+    // Added now, by trying again: the request for it waits no longer.
+    const had = source && !request && q.pendingFor.get(userId, input);
+    if (had) { q.resolve.run('added', source, null, Date.now(), had.id); log(`sources: request ${had.id} added as ${source} (tried again)`); }
+  };
   if (!request && q.tries.get(userId, Date.now() - 3600e3).n >= TRIES_PER_HOUR) return [429, { error: 'wait' }];
   const u = toUrl(input);
   if (!u) { done(null, 'url'); return [400, { error: 'url' }]; }
   // Waiting requests count: each may become a source.
-  if (q.count.get(userId).n + q.pendingCount.get(userId).n - (request ? 1 : 0) >= MAX_PER_USER) {
+  if (q.count.get(userId).n + q.pendingCount.get(userId).n - (request || q.pendingFor.get(userId, input) ? 1 : 0) >= MAX_PER_USER) {
     done(null, 'limit'); return [400, { error: 'limit', max: MAX_PER_USER }];
   }
   robotsCache.clear();
@@ -499,6 +523,8 @@ export async function answerRequest(id, body) {
 const fetching = new Map(); // source id -> its first fetch, still running
 /** Every first fetch under way, done (for the admin command line, before it exits). */
 export const firstFetches = () => Promise.allSettled([...fetching.values()]);
+/** The sources whose first fetch is still running (a video can take minutes), for the app. */
+export const importingIds = () => new Set(fetching.keys());
 
 function purge(site) {
   try {

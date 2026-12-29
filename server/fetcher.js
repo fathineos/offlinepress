@@ -3,11 +3,11 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import Parser from 'rss-parser';
 import { config } from './config.js';
-import { db, q, fillSlugs } from './db.js';
+import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
-import { prepareImages, pruneImageCache } from './images.js';
-import { fetchYouTubeSite, makeMissingVariants, pruneMedia } from './youtube.js';
+import { dropImages, prepareImages, pruneImageCache } from './images.js';
+import { fetchYouTubeSite, makeMissingVariants, pruneMedia, mediaDir, youtubePage } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
 
 const parser = new Parser({
@@ -56,7 +56,7 @@ const cleanTitle = (t) => (t || '').split('|||')[0].replace(/\s+/g, ' ').trim();
 
 const isMedia = (site) => site.type === 'youtube' || site.type === 'podcast';
 
-async function fetchSite(site) {
+async function fetchSite(site, why = 'run') {
   // Ask only for changes: most feeds answer 304 "not modified" in a few ms.
   const cached = q.getFeedCache.get(site.feed);
   const res = await fetchWithTimeout(site.feed, { headers: {
@@ -108,6 +108,7 @@ async function fetchSite(site) {
     } catch (e) {
       q.putFailure.run(it.link, Date.now());
       log(`  [${site.id}] skip ${it.link}: ${e.message}`);
+      sourceLog(site.id, false, 'skipped', { title: cleanTitle(it.title) || it.link, detail: e.message, why });
     }
   });
 
@@ -155,11 +156,14 @@ export function fetchFull(id) {
           q.setFull.run(art.content, art.excerpt, art.byline, art.image, art.wordCount, id);
           q.putFullTry.run(id, Date.now(), 1, null);
           log(`  [${site.id}] whole article: ${r.url}`);
+          sourceLog(site.id, true, 'whole', { title: r.title, why: 'request' });
           return { state: 'full' };
         }
       }
     } catch (e) { why = e.message; }
+    q.putFullTry.run(id, Date.now(), 0, why);
     log(`  [${site.id}] whole article blocked: ${r.url}: ${why}`);
+    sourceLog(site.id, false, 'whole-blocked', { title: r.title, detail: why, why: 'request' });
     return { state: 'blocked' };
   })().finally(() => fullRunning.delete(id));
   fullRunning.set(id, run);
@@ -168,19 +172,42 @@ export function fetchFull(id) {
 
 const day = 86400e3;
 
-async function runSite(site) {
+const setCustomSite = db.prepare('UPDATE custom_sources SET site = ? WHERE id = ?');
+const customSite = db.prepare('SELECT site FROM custom_sources WHERE id = ?');
+/** A source's description from a YouTube one: the first paragraph (the rest is links and "Subscribe"), short. */
+export function shortDescription(text) {
+  const t = String(text || '').trim().split(/\n\s*\n/)[0].replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  return (t.length > 160 ? t.slice(0, 159).replace(/\s+\S*$/, '') + '…' : t) || null;
+}
 
+/** A YouTube source someone added: its description, and its page (not its feed) as its address. */
+function fillYouTubeSite(site, listing) {
+  const row = customSite.get(site.id);
+  if (!row) return;
+  const was = JSON.parse(row.site), now = { ...was };
+  if (!now.description && listing?.description) now.description = shortDescription(listing.description);
+  if (/\/feeds\/videos\.xml/.test(now.url || '')) now.url = youtubePage(now.feed) || now.url;
+  if (JSON.stringify(now) !== JSON.stringify(was)) setCustomSite.run(JSON.stringify(now), site.id);
+}
 
+async function runSite(site, why = 'run') {
   const started = Date.now();
   try {
-    const n = site.type === 'youtube' ? await fetchYouTubeSite(site)
-      : site.type === 'podcast' ? await fetchPodcastSite(site) : await fetchSite(site);
+    let n;
+    if (site.type === 'youtube') {
+      const { added, listing } = await fetchYouTubeSite(site, why);
+      n = added;
+      if (site.custom) fillYouTubeSite(site, listing);
+    } else n = site.type === 'podcast' ? await fetchPodcastSite(site, why) : await fetchSite(site, why);
     q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
     if (n) q.countAdded.run(n, site.id);
     log(`  [${site.id}] +${n}`);
+    // News runs every half hour: only those that brought something, so the log stays readable.
+    if (n || why === 'import') sourceLog(site.id, true, 'run', { detail: String(n), why, seconds: Math.round((Date.now() - started) / 1000) });
   } catch (e) {
     q.setStatus.run(site.id, Date.now(), null, e.message, 0);
     log(`  [${site.id}] FAILED: ${e.message}`);
+    sourceLog(site.id, false, 'run-failed', { detail: e.message, why });
   }
 }
 
@@ -269,6 +296,8 @@ export function fixStoredPictures() {
 }
 
 let news = null, media = null;
+/** Whether a news or media run is going on now (for the admin area). */
+export const runsNow = () => ({ news: !!news, media: !!media });
 
 /**
  * News sites, several at once. Sites on the same website go one after another,
@@ -358,6 +387,7 @@ export function purgeSite(site) {
   db.exec('BEGIN');
   try {
     q.dropSiteFullTries.run(site.id);
+    q.dropSiteLog.run(site.id);
     q.dropSiteArticles.run(site.id);
     q.dropSiteEpisodes.run(site.id);
     q.dropSiteStatus.run(site.id);

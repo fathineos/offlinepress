@@ -5,14 +5,17 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { config, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
-import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
+import { fetchAll, fetchFull, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
 import { convertOriginals, getImage, imageSize, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
 import { fold, log } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
-import { prepare } from './episodes.js';
-import { episodePreview } from './podcast.js';
-import { startLogin, verifyLogin, emailLink, me, logout } from './auth.js';
+import { prepare, requestQueue } from './episodes.js';
+import { episodePreview as podcastPreview, storeProgress } from './podcast.js';
+import { videoPreview, videoProgress } from './youtube.js';
+const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
+import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds } from './sources.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -61,8 +64,9 @@ function apiSites(req, res) {
   const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
   const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
   const listed = Object.fromEntries(q.listedBySite.all().map((r) => [r.site_id, r.n]));
-  const sites = loadSites().map((s) => ({
-    id: s.id, name: s.name, short: s.short || null, description: s.description || null,
+  const importing = importingIds();
+  const sites = visibleSites(req).map((s) => ({
+    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, description: s.description || null,
     // Where it's from (ISO 3166 code, for its flag): set in sites.json, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
     url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
@@ -200,10 +204,10 @@ function apiArticle(req, res, url) {
   send(req, res, 200, { article: toArticle(r) }, { ...CORS, 'cache-control': 'no-store' });
 }
 
-/** GET ?site=: every episode the podcast's feed lists, and whether the server has it. */
+/** GET ?site=: every episode a podcast's feed lists (or every video a channel or playlist has), and whether the server has it. */
 function apiEpisodes(req, res, url) {
   const site = loadSites().find((s) => s.id === url.searchParams.get('site'));
-  if (!site || site.type !== 'podcast') return send(req, res, 400, { error: 'not a podcast' }, CORS);
+  if (!site || (site.type !== 'podcast' && site.type !== 'youtube')) return send(req, res, 400, { error: 'not a show' }, CORS);
   const episodes = q.listEpisodes.all(site.id).map((e) => ({
     id: e.id, title: e.title, publishedAt: e.published_at, duration: e.duration, bytes: e.bytes, stored: !!e.stored,
   }));
@@ -422,6 +426,37 @@ function apiStats(req, res, url) {
 }
 
 const accountsBySite = db.prepare('SELECT source_id, count(*) n FROM user_sources GROUP BY source_id');
+/**
+ * The admin's Sources tab: every source the server fetches, with its last run
+ * (and failure, if the last one failed), what it holds, and who uses it: devices
+ * that downloaded from it (the server doesn't know which sources a phone has
+ * on, only what it took), and for sources people added, the accounts that have it.
+ */
+/**
+ * What the server is downloading or converting now, and why (a run, a source's
+ * first import, or a device asking for an older episode); what waits; the runs going on.
+ */
+function adminActivity() {
+  const sites = new Map(loadSites().map((s) => [s.id, s]));
+  const importing = importingIds();
+  const { working, waiting } = requestQueue();
+  // yt-dlp says nothing as it goes: the bytes so far are the files it is writing.
+  const files = fs.readdirSync(mediaDir);
+  const partBytes = (id) => files.filter((f) => f.startsWith(id) && /\.(part|ytdl)$|\.f\d+\./.test(f))
+    .reduce((t, f) => { try { return t + fs.statSync(path.join(mediaDir, f)).size; } catch { return t; } }, 0);
+  const now = [...storeProgress, ...videoProgress].map(([id, p]) => ({
+    id, siteId: p.siteId, site: sites.get(p.siteId)?.name || p.siteId, title: p.title || '',
+    why: working === id ? 'request' : importing.has(p.siteId) ? 'import' : 'run',
+    phase: p.phase, step: p.step ?? null, steps: p.steps ?? null,
+    bytes: p.phase === 'downloading' ? (p.bytes || partBytes(id)) : null, total: p.total || null, startedAt: p.startedAt || null,
+  }));
+  return {
+    now,
+    waiting: waiting.map((id) => { const e = q.getEpisode.get(id); return { id, site: sites.get(e?.site_id)?.name || '', title: e?.title || id }; }),
+    importing: [...importing].map((id) => ({ id, site: sites.get(id)?.name || id })),
+    runs: runsNow(),
+  };
+}
 
 function adminSources() {
   const now = Date.now(), day = 86400e3;
@@ -437,6 +472,7 @@ function adminSources() {
       const st = status.get(s.id), d = devices.get(s.id);
       return {
         id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, limited: !!s.limited, feed: s.feed, url: s.url,
+        lastRun: st?.last_run || null, lastOk: st?.last_ok || null, lastError: st?.last_error || null, lastAdded: st?.added ?? null, addedTotal: st?.added_total || 0,
         stored: stored.get(s.id) || 0, listed: listed.get(s.id) || 0,
         devices: { week: d?.week || 0, month: d?.month || 0, total: d?.total || 0 },
         accounts: s.custom ? accounts.get(s.id) || 0 : null,
@@ -602,14 +638,24 @@ const server = http.createServer(async (req, res) => {
       const [status, body] = cancelRequest(user, dr[1]);
       return send(req, res, status, body, { 'cache-control': 'no-store' });
     }
+    // What the server is working on: the admin, or a script with ADMIN_TOKEN (as for stats).
+    if (url.pathname === '/api/admin/activity' && req.method === 'GET') {
+      if (!mayReadStats(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
+      return send(req, res, 200, adminActivity(), { 'cache-control': 'no-store' });
+    }
     // The admin area: ADMIN_EMAILS, signed in.
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(userOf(req))) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
       if (url.pathname === '/api/admin/requests' && req.method === 'GET') {
         return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures() }, { 'cache-control': 'no-store' });
       }
+      const sl = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/log$/);
+      if (sl && req.method === 'GET') {
+        const lines = q.siteLog.all(sl[1], 200).map((r) => ({ at: r.at, ok: r.ok == null ? null : !!r.ok, why: r.why, event: r.event, title: r.title, detail: r.detail, bytes: r.bytes, seconds: r.seconds }));
+        return send(req, res, 200, { lines }, { 'cache-control': 'no-store' });
+      }
       if (url.pathname === '/api/admin/sources' && req.method === 'GET') {
-        return send(req, res, 200, adminSources(), { 'cache-control': 'no-store' });
+        return send(req, res, 200, { ...adminSources(), activity: adminActivity() }, { 'cache-control': 'no-store' });
       }
       const ar = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})$/);
       if (ar && req.method === 'POST') {

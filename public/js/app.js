@@ -41,7 +41,7 @@ const siteLang = (id) => site(id)?.lang || null;
  * podcast. Empty ones are hidden from the lists, unless turned on here (so they can
  * be turned off). An older catalog without counts shows everything.
  */
-const available = (s) => s.articles == null || s.articles > 0 || s.listed > 0 || settings.sites.includes(s.id);
+const available = (s) => s.articles == null || s.articles > 0 || s.listed > 0 || s.importing || settings.sites.includes(s.id);
 /** A source's short description, written in its own language (as its articles are). */
 const about = (s) => s?.description || null;
 const regionNames = (() => { try { return new Intl.DisplayNames(OPI18N.locale ? [OPI18N.locale] : undefined, { type: 'region' }); } catch { return null; } })();
@@ -471,6 +471,9 @@ const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 const KINDS = [['news', t('News')], ['podcast', t('Podcasts')], ['video', t('Video')]];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
 const siteKind = (id) => catalog.find((s) => s.id === id)?.kind || 'news';
+/** "All episodes of …" (or videos), under a podcast episode or a video. */
+const allEpisodesLink = (siteId) => siteKind(siteId) === 'news' ? null : h('p', { class: 'hint' }, h('a', { href: `#/show/${siteId}` },
+  siteKind(siteId) === 'video' ? t('All videos of {show} ›', { show: siteName(siteId) }) : t('All episodes of {show} ›', { show: siteName(siteId) })));
 const articleKind = (a) => a.media ? (a.media.type.startsWith('video') ? 'video' : 'podcast') : siteKind(a.siteId);
 
 /** Recommended (👍 in the last week, from the server): article id -> { up, down }. */
@@ -784,7 +787,7 @@ async function renderArticle(id, opened = false) {
     showLead ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
     player,
     a.media ? offlineStatus(a) : null,
-    siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
+    allEpisodesLink(a.siteId),
     content,
     limitedNote,
     // The end of the article: the top row's Back, Share and Star again, and the vote.
@@ -1154,11 +1157,11 @@ async function renderEpisode(id) {
     h('h1', { lang: a.lang || null }, a.title),
     h('div', { class: 'byline' }, [a.publishedAt ? new Date(a.publishedAt).toLocaleDateString(OPI18N.locale, { dateStyle: 'medium' }) : null,
       a.media?.duration ? `${isVideo ? '▶' : '♪'} ${clock(a.media.duration)}` : null].filter(Boolean).join(' · ')),
-    a.image && !isVideo ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
+    a.image && (!isVideo || !player) ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
     player,
     player ? null : h('p', { class: 'hint' }, t('This one plays once it is downloaded.')),
     box,
-    siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
+    allEpisodesLink(a.siteId),
     content,
     h('div', { class: 'reader-foot' }, h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Open original ↗')))));
   hideBroken($view);
@@ -1187,7 +1190,7 @@ let showListener = null;
 /** Every episode a podcast has: pick which to download, or all. */
 async function renderShow(siteId) {
   const s = site(siteId);
-  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Podcast not found')), h('a', { class: 'btn', href: '#/sites' }, t('Back')))); return; }
+  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Not found')), h('a', { class: 'btn', href: '#/sites' }, t('Back')))); return; }
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
   const box = h('div', {}, h('p', { class: 'hint' }, t('Loading episodes…')));
   $view.replaceChildren(...[
@@ -1208,7 +1211,10 @@ async function renderShow(siteId) {
   const known = list.filter((e) => e.bytes || e.duration);
   const avgSecs = known.length ? known.reduce((t, e) => t + (e.duration || e.bytes / 16000), 0) / known.length : 3600;
   const secs = (e) => e.duration || (e.bytes ? e.bytes / 16000 : avgSecs); // ~128 kbps when only the size is known
-  const size = (e) => q === 'high' ? (e.bytes || secs(e) * 16000) : secs(e) * (q === 'medium' ? 8000 : 4000);
+  // Videos (360p): about 48 KB a second, 32 medium, 17 low.
+  const video = s.kind === 'video';
+  const size = (e) => video ? (e.bytes || secs(e) * ({ high: 48000, medium: 32000, low: 17000 }[q] || 32000))
+    : q === 'high' ? (e.bytes || secs(e) * 16000) : secs(e) * (q === 'medium' ? 8000 : 4000);
 
   const onDevice = new Map(); // id -> article
   const refreshDevice = async () => {
@@ -1247,7 +1253,7 @@ async function renderShow(siteId) {
     const total = m.reduce((t, e) => t + size(e), 0);
     allBtn.disabled = !m.length;
     allBtn.textContent = m.length ? t('Download all {n} (about {size})', { n: m.length, size: total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total) }) : t('All episodes are on this device');
-    summary.textContent = [t.n(list.length, '{n} episode', '{n} episodes'), t('{n} on this device', { n: onDevice.size }), t(QUALITY_LABEL[q] || q)].join(' · ');
+    summary.textContent = [video ? t.n(list.length, '{n} video', '{n} videos') : t.n(list.length, '{n} episode', '{n} episodes'), t('{n} on this device', { n: onDevice.size }), t(QUALITY_LABEL[q] || q)].join(' · ');
   };
   allBtn.onclick = () => {
     const m = missing();
@@ -1385,6 +1391,12 @@ async function adminRequestsTab(box, list, failures) {
 /** Every source: last sync and failure, what the server holds, who uses it. */
 async function adminSourcesTab(box, data) {
   const num = (n) => (n ? n.toLocaleString(OPI18N.locale) : '–');
+  const work = data.activity || { now: [], importing: [], waiting: [] };
+  const busy = (s) => {
+    const w = work.now.find((x) => x.siteId === s.id);
+    if (w) return h('small', { class: 'importing' }, h('span', { class: 'pending-icon' }, svg(CLOCK)), `${w.title} · ${workStep(w)}`);
+    return work.importing.some((i) => i.id === s.id) ? h('small', { class: 'importing' }, h('span', { class: 'pending-icon' }, svg(CLOCK)), t('First import: reading its feed…')) : null;
+  };
   const KIND_LABEL = { news: t('News'), podcast: t('Podcasts'), video: t('Video') };
   const order = (x, y) => (y.lastError ? 1 : 0) - (x.lastError ? 1 : 0) || y.devices.month - x.devices.month || x.name.localeCompare(y.name);
   const failing = data.sources.filter((s) => s.lastError).length;
@@ -1392,11 +1404,13 @@ async function adminSourcesTab(box, data) {
     h('span', { class: 'label' },
       h('span', {}, s.name, s.custom ? h('small', { class: 'tag' }, t.n(s.accounts, '{n} account', '{n} accounts')) : null,
         s.limited ? h('small', { class: 'tag limited' }, t('Limited access')) : null),
+      busy(s),
       s.lastError ? h('small', { class: 'err' }, `${t('Failed')} ${ago(s.lastRun)}: ${s.lastError}${s.lastOk ? ` · ${t('last worked {when}', { when: ago(s.lastOk) })}` : ''}`) : null,
       h('small', {}, [`${t('Last sync')}: ${s.lastOk ? ago(s.lastOk) : '–'}`,
         `${t('Stored')}: ${num(s.stored)}${s.kind === 'podcast' && s.listed ? ` / ${num(s.listed)}` : ''}`,
         `${t('Ever added')}: ${num(s.addedTotal)}`].join(' · ')),
-      h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`)));
+      h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
+      sourceLogBox(s)));
   box.replaceChildren(
     h('p', { class: 'hint' }, [
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
@@ -1408,6 +1422,19 @@ async function adminSourcesTab(box, data) {
       return list.length ? [h('h3', { class: 'stats-kind' }, KIND_LABEL[k]),
         h('div', { class: 'panel' }, list.map(row))] : [];
     }));
+  // While the server works on something, follow it (every 10 seconds, as Overview does).
+  if (work.now.length || work.importing.length) {
+    clearInterval(statsTimer);
+    statsTimer = setInterval(async () => {
+      const r = route();
+      if (r.name !== 'admin' || r.tab !== 'sources') { clearInterval(statsTimer); return; }
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch('api/admin/sources', { cache: 'no-store' });
+        if (res.ok && box.isConnected) { clearInterval(statsTimer); await adminSourcesTab(box, await res.json()); }
+      } catch { /* next time */ }
+    }, 10e3);
+  }
 }
 
 /** The admin's Overview: usage, live (every 10 seconds). */
@@ -1419,9 +1446,11 @@ async function statsTab(box) {
     let s;
     try {
       const midnight = new Date().setHours(0, 0, 0, 0);
-      const r = await fetch(`api/stats?today=${midnight}`, { cache: 'no-store' });
+      const [r, w] = await Promise.all([fetch(`api/stats?today=${midnight}`, { cache: 'no-store' }),
+        fetch('api/admin/activity', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       s = await r.json();
+      s.activity = w?.ok ? await w.json() : null;
     } catch {
       box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? t('Could not load stats from the server.') : t('Stats need a connection to the server.')));
       return;
@@ -1451,6 +1480,7 @@ async function statsTab(box) {
         h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)),
           h('span', {}, s.syncingNow === 1 ? t('device syncing now') : t('devices syncing now')), syncEnd(s)),
         h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, [t('waiting in line'), s.typicalSyncSeconds ? t('a sync takes about {n} min', { n: Math.max(1, Math.round(s.typicalSyncSeconds / 60)) }) : null].filter(Boolean).join(' · ')))),
+      ...activitySection(s.activity),
       h('p', { class: 'hint' }, t('Devices that synced')),
       h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever'))),
       h('p', { class: 'hint' }, t('Devices that downloaded from each source. “All” counts each device once.')),
@@ -1462,9 +1492,76 @@ async function statsTab(box) {
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
 }
 
+/** A log line in words: "Downloaded: <title>", "Run: 3 new articles", "Download failed: <title>". */
+function logText(s, l) {
+  const n = Number(l.detail) || 0;
+  const [feedWhy, listed] = l.event === 'feed-failed' ? String(l.detail || '').split('; ') : [];
+  const label = {
+    run: (s.kind || 'news') === 'news' ? t.n(n, 'Run: {n} new article', 'Run: {n} new articles') : t.n(n, 'Run: {n} new episode', 'Run: {n} new episodes'),
+    'run-failed': t('Run failed'), downloaded: t('Downloaded'), 'download-failed': t('Download failed'),
+    skipped: t('Article left out'), 'smaller-failed': t('Smaller versions failed'), short: t('Too short (Shorts), left out'),
+    later: t('Live or upcoming: later'), 'not-audio': t('Not mp3 or m4a, left out'), 'list-failed': t('Could not list its videos'),
+    'feed-failed': t('Feed failed: used the list of {n} videos', { n: listed || '?' }), whole: t('Whole article got'), 'whole-blocked': t('Whole article blocked'),
+  }[l.event] || l.event;
+  const why = l.event === 'feed-failed' ? feedWhy : l.event === 'run' ? null : l.detail;
+  return [label, l.title ? `: ${l.title}` : '', why ? ` (${why})` : ''].join('');
+}
 
+/** A source's log in the admin area: its runs, downloads and failures, newest first (opened on demand). */
+function sourceLogBox(s) {
+  const list = h('div', { class: 'source-log', hidden: true });
+  const btn = h('button', { class: 'linkbtn', type: 'button' }, t('Log'));
+  btn.onclick = async () => {
+    if (!list.hidden) { list.hidden = true; btn.textContent = t('Log'); return; }
+    list.hidden = false; btn.textContent = t('Hide log');
+    list.replaceChildren(h('small', {}, t('Loading…')));
+    let lines;
+    try {
+      const r = await fetch(`api/admin/sources/${encodeURIComponent(s.id)}/log`, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      lines = (await r.json()).lines;
+    } catch { list.replaceChildren(h('small', { class: 'err' }, t('Could not load it from the server.'))); return; }
+    if (!lines.length) { list.replaceChildren(h('small', {}, t('Nothing logged yet.'))); return; }
+    list.replaceChildren(h('ul', {}, lines.map((l) => h('li', { class: l.ok === false ? 'bad' : l.ok ? 'good' : '' },
+      h('span', { class: 'log-when' }, when(l.at)),
+      h('span', { class: 'log-text' }, logText(s, l)),
+      h('span', { class: 'log-meta' }, [l.why ? t(WHY_LABEL[l.why] || l.why) : null, l.bytes ? mb(l.bytes) : null,
+        l.seconds ? t('{n} s', { n: l.seconds }) : null].filter(Boolean).join(' · '))))));
+  };
+  return h('div', { class: 'log-wrap' }, btn, list);
+}
 
+const WHY_LABEL = { run: 'Scheduled run', import: 'First import', request: 'Asked for by a device' };
+/** One download's step: "Downloading 40 of 139 MB", "Making smaller versions (1 of 2)". */
+function workStep(w) {
+  if (w.phase === 'converting') return t('Making smaller versions ({n} of {total})', { n: (w.step ?? 0) + 1, total: w.steps || 2 });
+  if (w.phase === 'downloading') return w.total ? t('Downloading {got} of {size}', { got: mb(w.bytes), size: mb(w.total) })
+    : w.bytes ? t('Downloading {got}', { got: mb(w.bytes) }) : t('Downloading…');
+  return t('Starting…');
+}
 
+/** Admin Overview: what the server is downloading or converting now, and what waits. */
+function activitySection(a) {
+  if (!a) return [];
+  const runs = [a.runs?.news ? t('News run') : null, a.runs?.media ? t('Media run (podcasts and videos)') : null].filter(Boolean);
+  const imports = a.importing.filter((i) => !a.now.some((w) => w.siteId === i.id));
+  const items = [
+    ...a.now.map((w) => h('div', { class: 'row work' },
+      h('span', { class: 'label' },
+        h('span', {}, h('span', { class: 'pending-icon' }, svg(CLOCK)), w.title || w.id),
+        h('small', {}, [w.site, t(WHY_LABEL[w.why] || w.why), w.startedAt ? t('started {when}', { when: ago(w.startedAt) }) : null].filter(Boolean).join(' · ')),
+        h('small', { class: 'work-step' }, workStep(w))))),
+    ...imports.map((i) => h('div', { class: 'row work' }, h('span', { class: 'label' }, h('span', {}, i.site), h('small', {}, t('First import: reading its feed…'))))),
+    ...a.waiting.map((e, n) => h('div', { class: 'row work waiting' }, h('span', { class: 'label' }, h('span', {}, e.title),
+      h('small', {}, [e.site, t('{pos} in line', { pos: OPI18N.ordinal(n + 1) })].join(' · '))))),
+  ];
+  return [
+    h('h3', { class: 'stats-kind' }, t('Server is working on')),
+    items.length || runs.length ? h('div', { class: 'panel' }, ...items,
+      runs.length ? h('div', { class: 'row' }, h('span', { class: 'label' }, h('small', {}, runs.join(' · ')))) : null)
+      : h('p', { class: 'hint' }, t('Nothing: no downloads or runs right now.')),
+  ].filter(Boolean);
+}
 
 /** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */
 function votesSection(v) {
@@ -1479,7 +1576,32 @@ function votesSection(v) {
 
 /* ---------- sites & settings ---------- */
 
+/** A source the server is still importing: its first articles or episodes are on their way. */
+const importingNote = (s) => h('small', { class: 'importing' }, h('span', { class: 'pending-icon' }, svg(CLOCK)),
+  (s.kind || 'news') === 'news' ? t('Importing: its first articles are on their way…')
+    : t('Importing: its first episodes are on their way. Videos can take a few minutes.'));
 
+/**
+ * While a source is importing, ask the server now and then; when an import ends,
+ * draw the settings page again (only then, so typing there isn't cut off).
+ */
+let importTimer = null;
+function watchImports() {
+  clearTimeout(importTimer);
+  const ids = () => catalog.filter((s) => s.importing).map((s) => s.id).join();
+  const before = ids();
+  if (!before) return;
+  importTimer = setTimeout(async () => {
+    if (route().name !== 'sites' || !navigator.onLine) return;
+    try {
+      const r = await fetch('api/sites', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      catalog = (await r.json()).sites;
+      await OPDB.setMeta('catalog', catalog);
+    } catch { /* try again in a while */ }
+    if (route().name === 'sites' && ids() !== before) render(); else watchImports();
+  }, 15000);
+}
 
 async function renderSites() {
   if (navigator.onLine) {
@@ -1488,6 +1610,7 @@ async function renderSites() {
       if (r.ok) { catalog = (await r.json()).sites; await OPDB.setMeta('catalog', catalog); }
     } catch { /* use cached catalog */ }
   }
+  watchImports();
   const all = await OPDB.listArticles();
   const localCount = (id) => all.filter((a) => a.siteId === id).length;
 
@@ -1501,8 +1624,9 @@ async function renderSites() {
   const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
     const desc = about(s) ? h('small', { class: 'about', lang: s.lang }, about(s)) : null;
-    const all = s.kind === 'podcast' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, t('All episodes ›')) : null;
-    const sub = s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
+    const all = s.kind === 'podcast' || s.kind === 'video' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, s.kind === 'video' ? t('All videos ›') : t('All episodes ›')) : null;
+    const sub = s.importing ? importingNote(s)
+      : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
       : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s));
     return h('label', { class: 'row' },
       h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
@@ -1875,7 +1999,7 @@ function ownSources() {
     } }, t('Remove'));
     return h('div', { class: 'row' },
       h('span', { class: 'label' }, h('span', {}, h('span', { lang: s.lang }, s.name), s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null),
-        h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''),
+        s.importing ? importingNote(s) : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''),
         (account?.requests || []).some((r) => r.status === 'added' && r.source_id === s.id) ? ` · ${t('approved')}` : '')),
       remove);
   })) : null;

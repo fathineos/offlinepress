@@ -7,7 +7,7 @@ import Parser from 'rss-parser';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config, mayGoOnline } from './config.js';
-import { q, fillSlugs } from './db.js';
+import { q, fillSlugs, indexEpisodeTitle, sourceLog } from './db.js';
 import { proxyImage } from './images.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
 
@@ -153,63 +153,170 @@ export function pickEpisodes(site, items, idOf, failKey) {
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** Plain-text YouTube description → safe HTML paragraphs with links. */
-function descriptionHtml(text) {
+export function descriptionHtml(text) {
   const html = text.trim().split(/\n{2,}/).map((para) =>
     '<p>' + esc(para).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`).replace(/\n/g, '<br>') + '</p>',
   ).join('');
   return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
 }
 
-export async function fetchYouTubeSite(site) {
-  const res = await fetchWithTimeout(site.feed);
-  if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
-  const feed = await parser.parseString(await res.text());
+/** The page YouTube shows for a source's feed: the playlist, or the channel's videos. */
+export function youtubePage(feed) {
+  const pl = /[?&]playlist_id=([\w-]+)/.exec(feed)?.[1];
+  if (pl) return `https://www.youtube.com/playlist?list=${pl}`;
+  const ch = /[?&]channel_id=(UC[\w-]+)/.exec(feed)?.[1];
+  return ch ? `https://www.youtube.com/channel/${ch}/videos` : null;
+}
+
+const LIST_MAX = 200; // a channel's newest; a playlist this long is rare
+/**
+ * Everything a playlist or channel has (its newest LIST_MAX), as yt-dlp lists it
+ * without opening each video: {title, description, entries: [{id, title, duration}]}.
+ * The feed gives only the newest 15, and no description.
+ */
+export async function listVideos(feed, n = LIST_MAX) {
+  const page = youtubePage(feed);
+  if (!page) return null;
+  const out = await run(config.ytdlp, ['--js-runtimes', 'node', '--flat-playlist', '-J', '--playlist-end', String(n), page], 120e3);
+  const j = JSON.parse(out);
+  return {
+    title: j.title || null,
+    description: j.description || null,
+    entries: (j.entries || []).filter((e) => e.id && e.title && !/^\[(private|deleted) video\]$/i.test(e.title))
+      .map((e) => ({ id: e.id, title: e.title, duration: e.duration || null })),
+  };
+}
+
+const watchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
+
+/**
+ * Remember every video the source has (stored or not), as podcasts do, so the
+ * app can list them all and ask for older ones. In the playlist's order: the
+ * feed's newest have dates, older ones only their place.
+ */
+function recordVideos(site, feedItems, listing) {
+  const now = Date.now();
+  const byLink = new Map(feedItems.map((it) => [it.link, it]));
+  const rows = listing?.entries.map((e) => ({ link: watchUrl(e.id), title: e.title, duration: e.duration })) || [];
+  for (const it of feedItems) if (!rows.some((r) => r.link === it.link)) rows.push({ link: it.link, title: it.title });
+  for (const r of rows) {
+    const it = byLink.get(r.link);
+    const item = {
+      link: r.link, title: it?.title || r.title, isoDate: it?.isoDate || null,
+      description: it?.mediaGroup?.['media:description']?.[0] || null,
+      thumb: it?.mediaGroup?.['media:thumbnail']?.[0]?.$?.url || `https://i.ytimg.com/vi/${new URL(r.link).searchParams.get('v')}/hqdefault.jpg`,
+    };
+    const id = hash(r.link);
+    q.upsertEpisode.run(id, site.id, item.title || '', (it && itemDate(it)) || null, r.duration || null, null, JSON.stringify(item), now);
+    indexEpisodeTitle(id, item.title || '');
+  }
+  return rows.length;
+}
+
+/** A video listed but not downloaded, shaped like an article: what the app shows before asking for it. */
+export function videoPreview(site, e) {
+  const it = JSON.parse(e.item);
+  const text = it.description || '';
+  return {
+    id: e.id, siteId: site.id, url: it.link, title: e.title || it.title, byline: site.name,
+    excerpt: text.replace(/\s+/g, ' ').trim().slice(0, 300) || null, content: text ? descriptionHtml(text) : '',
+    image: proxyImage(it.thumb), lang: site.lang || null, publishedAt: e.published_at, fetchedAt: e.seen_at,
+    media: { url: null, streamUrl: null, type: site.media === 'audio' ? 'audio/mp4' : 'video/mp4', bytes: null, duration: e.duration },
+    preview: true,
+  };
+}
+
+export const videoProgress = new Map(); // id -> {phase, …}, while one asked for is being got
+
+/** Download one video (or its audio) and store it as an article. Returns true when stored. */
+export async function storeVideo(site, it, why = 'run') {
   const kind = site.media === 'audio' ? 'audio' : 'video';
-  const items = pickEpisodes(site, feed.items.filter((it) => it.link), (it) => hash(it.link), (it) => it.link);
-  if (items.length) await maybeUpdate();
+  const id = hash(it.link);
+  if (q.hasArticle.get(id)) return false;
+  try {
+    const who = { siteId: site.id, title: it.title || '', startedAt: Date.now() };
+    videoProgress.set(id, { ...who, phase: 'starting' });
+    // With our format, so its sizes are those of what we download.
+    const info = JSON.parse(await ytdlp(['-J', '-f', FORMATS[kind], it.link], 120e3));
+    // yt-dlp says how big it will be (about); the bytes so far are its part files (activity()).
+    const fmts = info.requested_formats || [info];
+    videoProgress.set(id, { ...who, title: info.title || who.title, phase: 'downloading',
+      total: fmts.reduce((t, f) => t + (f.filesize || f.filesize_approx || 0), 0) || info.filesize_approx || 0 });
+    if (info.live_status === 'is_upcoming' || info.live_status === 'is_live') {
+      log(`  [${site.id}] ${it.link}: live/upcoming, later`);
+      sourceLog(site.id, null, 'later', { title: info.title || it.title, why });
+      return false; // not a failure: try again next run
+    }
+    if ((info.duration || 0) < MIN_SECONDS) { q.markDead.run(it.link, Date.now()); sourceLog(site.id, null, 'short', { title: info.title || it.title, why }); return false; }
+
+    const ext = kind === 'video' ? 'mp4' : 'm4a';
+    const file = path.join(mediaDir, `${id}.${ext}`);
+    const t0 = Date.now();
+    await ytdlp(['-f', FORMATS[kind], ...(kind === 'video' ? ['--merge-output-format', 'mp4'] : []),
+      '-o', path.join(mediaDir, `${id}.%(ext)s`), it.link], 45 * 60e3);
+    if (!fs.existsSync(file)) throw new Error('download produced no ' + ext);
+    const bytes = fs.statSync(file).size;
+    // Before the article is published, so phones on low/medium quality find them ready.
+    // If it fails the full version still goes out; makeMissingVariants retries later.
+    try {
+      await makeVariants(file, (step, steps) => videoProgress.set(id, { ...who, title: info.title || who.title, phase: 'converting', step, steps }));
+    } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); sourceLog(site.id, false, 'smaller-failed', { title: info.title || it.title, detail: e.message, why }); }
+
+    const thumb = info.thumbnails?.filter((t) => t.url && /\.(jpg|webp)/.test(t.url) && (t.width || 0) <= 1280).sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url
+      || it.mediaGroup?.['media:thumbnail']?.[0]?.$?.url || it.thumb;
+    const description = info.description || '';
+    q.insertMediaArticle.run(id, site.id, it.link, info.title || it.title, info.channel || site.name,
+      description.replace(/\s+/g, ' ').trim().slice(0, 300) || null, descriptionHtml(description),
+      proxyImage(thumb), site.lang || null, description.split(/\s+/).filter(Boolean).length,
+      (info.timestamp ? info.timestamp * 1000 : itemDate(it)) || Date.now(), Date.now(),
+      `media/${id}.${ext}`, kind === 'video' ? 'video/mp4' : 'audio/mp4', bytes, Math.round(info.duration || 0));
+    fillSlugs();
+    log(`  [${site.id}] ${kind} ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${info.title}`);
+    sourceLog(site.id, true, 'downloaded', { title: info.title || it.title, why, bytes, seconds: Math.round((Date.now() - t0) / 1000) });
+    return true;
+  } catch (e) {
+    // Age-restricted or members-only videos need a signed-in account: never retry.
+    if (/confirm your age|members-only|Join this channel|Private video/i.test(e.message)) q.markDead.run(it.link, Date.now());
+    else q.putFailure.run(it.link, Date.now());
+    for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
+    log(`  [${site.id}] skip ${it.link}: ${e.message}`);
+    sourceLog(site.id, false, 'download-failed', { title: videoProgress.get(id)?.title || it.title || it.link, detail: e.message, why });
+    throw e;
+  } finally {
+    videoProgress.delete(id);
+  }
+}
+
+/**
+ * A run for one channel or playlist: list every video it has, and download the
+ * newest few (maxItems). Returns {added, listing} (listing: null if yt-dlp couldn't list it).
+ */
+export async function fetchYouTubeSite(site, why = 'run') {
+  // The feed (dates, the newest 15) and yt-dlp's list (all of them): either will do.
+  let feedItems = [], feedError = null, listing = null;
+  try {
+    const res = await fetchWithTimeout(site.feed);
+    if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
+    feedItems = (await parser.parseString(await res.text())).items.filter((it) => it.link);
+  } catch (e) { feedError = e; }
+  await maybeUpdate();
+  try { listing = await listVideos(site.feed); } catch (e) {
+    log(`  [${site.id}] could not list its videos: ${e.message}`);
+    sourceLog(site.id, false, 'list-failed', { detail: e.message, why });
+  }
+  if (feedError && !listing) throw feedError;
+  const listed = recordVideos(site, feedItems, listing);
+  log(`  [${site.id}] lists ${listed} videos${feedError ? ` (feed: ${feedError.message})` : ''}`);
+  if (feedError) sourceLog(site.id, null, 'feed-failed', { detail: `${feedError.message}; ${listed}`, why });
+  // Without the feed, the newest from the list (a channel's come newest first, as most playlists' do).
+  const items = pickEpisodes(site, feedItems.length ? feedItems : listing.entries.map((e) => ({ link: watchUrl(e.id), title: e.title })),
+    (it) => hash(it.link), (it) => it.link);
 
   let added = 0;
   for (const it of items) { // one at a time: these are big downloads
-    const id = hash(it.link);
-    try {
-      const info = JSON.parse(await ytdlp(['-J', it.link], 120e3));
-      if (info.live_status === 'is_upcoming' || info.live_status === 'is_live') {
-        log(`  [${site.id}] ${it.link}: live/upcoming, later`);
-        continue; // not a failure: try again next run
-      }
-      if ((info.duration || 0) < MIN_SECONDS) { q.markDead.run(it.link, Date.now()); continue; }
-
-      const ext = kind === 'video' ? 'mp4' : 'm4a';
-      const file = path.join(mediaDir, `${id}.${ext}`);
-      const t0 = Date.now();
-      await ytdlp(['-f', FORMATS[kind], ...(kind === 'video' ? ['--merge-output-format', 'mp4'] : []),
-        '-o', path.join(mediaDir, `${id}.%(ext)s`), it.link], 45 * 60e3);
-      if (!fs.existsSync(file)) throw new Error('download produced no ' + ext);
-      const bytes = fs.statSync(file).size;
-      // Before the article is published, so phones on low/medium quality find them ready.
-      // If it fails the full version still goes out; makeMissingVariants retries later.
-      try { await makeVariants(file); } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
-
-      const thumb = info.thumbnails?.filter((t) => t.url && /\.(jpg|webp)/.test(t.url) && (t.width || 0) <= 1280).sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url
-        || it.mediaGroup?.['media:thumbnail']?.[0]?.$?.url;
-      const description = info.description || '';
-      q.insertMediaArticle.run(id, site.id, it.link, info.title || it.title, info.channel || site.name,
-        description.replace(/\s+/g, ' ').trim().slice(0, 300) || null, descriptionHtml(description),
-        proxyImage(thumb), site.lang || null, description.split(/\s+/).filter(Boolean).length,
-        (info.timestamp ? info.timestamp * 1000 : itemDate(it)) || Date.now(), Date.now(),
-        `media/${id}.${ext}`, kind === 'video' ? 'video/mp4' : 'audio/mp4', bytes, Math.round(info.duration || 0));
-      fillSlugs();
-      added++;
-      log(`  [${site.id}] ${kind} ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${info.title}`);
-    } catch (e) {
-      // Age-restricted or members-only videos need a signed-in account: never retry.
-      if (/confirm your age|members-only|Join this channel|Private video/i.test(e.message)) q.markDead.run(it.link, Date.now());
-      else q.putFailure.run(it.link, Date.now());
-      for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
-      log(`  [${site.id}] skip ${it.link}: ${e.message}`);
-    }
+    try { if (await storeVideo(site, it, why)) added++; } catch { /* logged; tried again next run */ }
   }
-  return added;
+  return { added, listing };
 }
 
 /** Delete media files no stored article points to (pruned rows, partial downloads). */

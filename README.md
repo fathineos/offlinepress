@@ -52,7 +52,7 @@ news sites directly (CORS blocks it).
 
 **PWA** (`public/`)
 - *All episodes ›* (on a podcast in settings, or under an episode) lists every episode the feed
-  has. Pick some or *Download all*: the server fetches older ones on request, one at a time
+  has; *All videos ›* does the same for a YouTube channel or playlist. Pick some or *Download all*: the server fetches older ones on request, one at a time
   (`POST /api/episodes/prepare`), and keeps them 30 days. Picked episodes stay on the phone
   until removed, whatever the retention settings.
 - One device syncs at a time. Others wait in line (`POST /api/sync` join/beat/done/leave) and
@@ -206,11 +206,25 @@ signed in, it shows the address and its first letter (also offline).
 For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/admin`). Anyone
 else gets 403 from `/api/admin/*`. Three tabs:
 
+- *Overview*: usage (devices syncing now and waiting, devices that synced today / 7 / 30 days,
+  devices per source, 👍👎 reactions); what *Usage stats* in Settings was. On top, *Server is
+  working on*: each download or conversion now (title, source, why: scheduled run, first
+  import or asked for by a device, and its step: MB so far of the size yt-dlp expects, or
+  smaller version 1 of 2), what waits in line, and whether a news or media run is going
+  (`GET /api/admin/activity`, also with `ADMIN_TOKEN`).
 - *Requested sources*: links people pasted that the server couldn't add by itself (see below):
   why, the server's detail, their last tries. *Add* takes the pasted link or another one (the
   feed you found) and adds it for them through the same checks; *Decline* with a note they see.
   Below, *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
   limits, typos), with the reason (`source_imports`).
+- *Sources*: every source the server fetches: its last good sync, the last failure (if the
+  last run failed) and when it last worked, articles or episodes stored now, articles ever
+  added (`site_status.added_total`, counted per run, started from what's on record), and
+  devices that downloaded from it in 7 and 30 days (the server doesn't know which sources a
+  phone has on); for sources people added, the accounts that have it. A source being worked on
+  says what and at which step. *Log* opens its last 200 lines (`source_log`, 60 days): runs
+  that brought something, every download with its size and time, and every failure, each with
+  why (`GET /api/admin/sources/<id>/log`).
 
 The same for requests from the server's command line, for you or your Claude:
 `docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link>] | decline <id> [<note>]`
@@ -285,6 +299,11 @@ downloads the newest episodes with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (i
 Docker image, along with ffmpeg; it updates itself daily), and serves them with Range support.
 The app caches each file offline, plays it in the reader, and remembers where you stopped.
 
+The feed gives only the newest 15 videos and no description, so each run also lists the whole
+channel or playlist (its newest 200) with `yt-dlp --flat-playlist`, into the same episode list
+podcasts use: the app's *All videos ›* shows them all, and an older one is downloaded on request.
+When the feed fails (YouTube's feeds often answer 503), the list alone will do, for adding one too. A channel or
+playlist someone added gets its description from there, and its page as its address.
 
 Right after each download the server also makes two smaller versions with ffmpeg, for the
 app's *Download quality* setting (`/media/<file>?q=medium` or `?q=low`). Per hour of a talk

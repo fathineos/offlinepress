@@ -10,7 +10,7 @@ import Parser from 'rss-parser';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { config } from './config.js';
-import { q, fillSlugs, indexEpisodeTitle } from './db.js';
+import { q, fillSlugs, indexEpisodeTitle, sourceLog } from './db.js';
 import { proxyImage } from './images.js';
 import { makeVariants, mediaDir, pickEpisodes, ytdlp } from './youtube.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
@@ -209,21 +209,23 @@ export function episodePreview(site, e) {
 }
 
 /** Download one episode and store it. Returns true when stored. */
-export async function storeEpisode(site, it) {
+export async function storeEpisode(site, it, why = 'run') {
   const id = episodeId(it);
   if (storing.has(id) || q.hasArticle.get(id)) return false;
   storing.add(id);
   try {
     const ext = extOf(it.enclosure);
-    if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); return false; }
+    if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); sourceLog(site.id, null, 'not-audio', { title: it.title, detail: it.enclosure.type, why }); return false; }
     const file = path.join(mediaDir, `${id}.${ext}`);
     const t0 = Date.now();
-    storeProgress.set(id, { phase: 'downloading', bytes: 0, total: Number(it.enclosure.length) || 0 });
+    // Who and what, for the admin area's "Server is working on".
+    const who = { siteId: site.id, title: it.title || '', startedAt: Date.now() };
+    storeProgress.set(id, { ...who, phase: 'downloading', bytes: 0, total: Number(it.enclosure.length) || 0 });
     const bytes = it.enclosure.type === 'ytdlp' ? await downloadYtdlp(it.enclosure.url, file)
-      : await download(it.enclosure.url, file, (got, total) => storeProgress.set(id, { phase: 'downloading', bytes: got, total: total || Number(it.enclosure.length) || 0 }));
+      : await download(it.enclosure.url, file, (got, total) => storeProgress.set(id, { ...who, phase: 'downloading', bytes: got, total: total || Number(it.enclosure.length) || 0 }));
     try {
-      await makeVariants(file, (step, steps) => storeProgress.set(id, { phase: 'converting', step, steps }));
-    } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); }
+      await makeVariants(file, (step, steps) => storeProgress.set(id, { ...who, phase: 'converting', step, steps }));
+    } catch (e) { log(`  [${site.id}] smaller versions failed: ${e.message}`); sourceLog(site.id, false, 'smaller-failed', { title: it.title, detail: e.message, why }); }
 
     const html = tidy(DOMPurify.sanitize((it['content:encoded'] || it.content || '') + await tracklistHtml(it), {
       FORBID_TAGS: ['style', 'form', 'iframe', 'video', 'audio', 'svg', 'img'], ALLOW_DATA_ATTR: false,
@@ -235,12 +237,14 @@ export async function storeEpisode(site, it) {
       `media/${id}.${ext}`, TYPE[ext], bytes, seconds(it.itunesDuration || it.itunes?.duration) || await probeSeconds(file));
     fillSlugs();
     log(`  [${site.id}] podcast ${(bytes / 1048576).toFixed(0)} MB in ${((Date.now() - t0) / 1000).toFixed(0)}s: ${it.title}`);
+    sourceLog(site.id, true, 'downloaded', { title: it.title, why, bytes, seconds: Math.round((Date.now() - t0) / 1000) });
 
     return true;
   } catch (e) {
     q.putFailure.run(it.enclosure.url, Date.now());
     for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
     log(`  [${site.id}] skip ${it.title}: ${e.message}`);
+    sourceLog(site.id, false, 'download-failed', { title: it.title, detail: e.message, why });
     throw e;
   } finally {
     storing.delete(id);
@@ -248,7 +252,7 @@ export async function storeEpisode(site, it) {
   }
 }
 
-export async function fetchPodcastSite(site) {
+export async function fetchPodcastSite(site, why = 'run') {
   const feed = await readFeed(site);
   const cover = feed.itunes?.image || feed.image?.url;
   const all = feed.items.filter((it) => it.enclosure?.url);
@@ -257,7 +261,7 @@ export async function fetchPodcastSite(site) {
   const items = pickEpisodes(site, all, episodeId, (it) => it.enclosure.url);
   let added = 0;
   for (const it of items) { // one at a time: big downloads
-    try { if (await storeEpisode(site, { ...it, feedTitle: feed.title, cover })) added++; } catch { /* logged */ }
+    try { if (await storeEpisode(site, { ...it, feedTitle: feed.title, cover }, why)) added++; } catch { /* logged */ }
   }
   return added;
 }
