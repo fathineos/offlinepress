@@ -353,6 +353,8 @@
     'Install': 'Εγκατάσταση',
     'Your articles are ready to read. Pictures, podcasts and videos keep downloading in the background.': 'Τα άρθρα σας είναι έτοιμα για διάβασμα. Οι εικόνες, τα podcasts και τα βίντεο συνεχίζουν να κατεβαίνουν στο παρασκήνιο.',
     'Show articles': 'Προβολή άρθρων',
+    'No episodes listed yet.': 'Δεν υπάρχουν ακόμα επεισόδια.',
+    'No videos listed yet.': 'Δεν υπάρχουν ακόμα βίντεο.',
     'Make default': 'Προεπιλογή για όλους',
     'Make {name} a default source, offered to everyone? It leaves the own lists of those who added it, and stops counting towards their limit; they keep what they have.': 'Να γίνει το {name} προεπιλεγμένη πηγή, διαθέσιμη σε όλους; Θα φύγει από τις δικές τους λίστες όσων το πρόσθεσαν και δεν θα μετρά πια στο όριό τους· ό,τι έχουν το κρατούν.',
     '{name} is a default source now': 'Το {name} είναι πλέον προεπιλεγμένη πηγή',

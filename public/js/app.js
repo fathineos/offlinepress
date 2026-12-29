@@ -1342,6 +1342,7 @@ async function renderShow(siteId) {
     const m = missing();
     const total = m.reduce((t, e) => t + size(e), 0);
     allBtn.disabled = !m.length;
+    allBtn.hidden = !list.length; // nothing listed: nothing to say about it
     allBtn.textContent = m.length ? t('Download all {n} (about {size})', { n: m.length, size: total > 2 ** 30 ? (total / 2 ** 30).toFixed(1) + ' GB' : mb(total) }) : t('All episodes are on this device');
     summary.textContent = [video ? t.n(list.length, '{n} video', '{n} videos') : t.n(list.length, '{n} episode', '{n} episodes'), t('{n} on this device', { n: onDevice.size }), t(QUALITY_LABEL[q] || q)].join(' · ');
   };
@@ -1364,6 +1365,8 @@ async function renderShow(siteId) {
         h('small', {}, [e.publishedAt ? new Date(e.publishedAt).toLocaleDateString(OPI18N.locale) : null, e.duration ? clock(e.duration) : null, `~${mb(size(e))}`].filter(Boolean).join(' · '))),
       cell);
   }));
+  // Nothing listed (yet): a line saying so, no Download all, count or empty panel.
+  if (!list.length) { box.replaceChildren(h('p', { class: 'hint' }, video ? t('No videos listed yet.') : t('No episodes listed yet.'))); return; }
   box.replaceChildren(h('div', { class: 'actions show-actions' }, allBtn), summary, h('div', { class: 'panel' }, ul));
   paintAll();
   // Coming from search: show the episode asked for.

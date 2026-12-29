@@ -491,3 +491,4 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .sync-note { width: min(520px, calc(100% - 32px)); flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 8px 8px 16px; }
 .sync-note .update-head { align-items: flex-start; }
 .sync-note a.toast-action { text-decoration: none; align-self: flex-start; }
+.btn[hidden] { display: none; }
