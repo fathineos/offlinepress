@@ -18,6 +18,7 @@ import { mediaBreaker, mediaHeld } from './throttle.js';
 import { mediaDue, parseHours } from './night.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
+import { logoOf, readLogo } from './logos.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves } from './sources.js';
 
 const TYPES = {
@@ -69,7 +70,7 @@ function apiSites(req, res) {
   const listed = Object.fromEntries(q.listedBySite.all().map((r) => [r.site_id, r.n]));
   const importing = importingIds();
   const sites = visibleSites(req).map((s) => ({
-    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, description: s.description || null,
+    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, logo: logoOf(s.id) || undefined, description: s.description || null,
     // Where it's from (ISO 3166 code, for its flag): set in its entry, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
     url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
@@ -760,6 +761,11 @@ const server = http.createServer(async (req, res) => {
     if (old) return sharedPage(req, res, { old: old[1] }, prefix);
     const m = url.pathname.match(/^\/img\/([a-f0-9]+)$/);
     if (m) return await serveImage(req, res, m[1], url.searchParams.get('q'));
+    const lg = url.pathname.match(/^\/logo\/([\w-]+)\.webp$/);
+    if (lg) {
+      const buf = readLogo(lg[1]);
+      return buf ? send(req, res, 200, buf, { ...CORS, 'content-type': 'image/webp', 'cache-control': 'public, max-age=31536000, immutable' }) : send(req, res, 404, { error: 'not found' }, CORS);
+    }
     return serveStatic(req, res, url.pathname, prefix);
   } catch (e) {
     log('request error', req.url, e);

@@ -436,6 +436,10 @@ npm run staging -- --full-data   # also rebuild its data: every source, no media
 npm run staging -- --stop        # stop it (its data volume stays)
 ```
 
+Sources' round icons on the home page are the server's data (`logos/<source id>.webp` in the data
+folder), not part of this repo; a source without one shows its initials. `npm run logos -- <folder>
+[container]` copies a folder of them to a server (the staging one, unless named).
+
 It listens on `127.0.0.1:8081` under `/newsbeta`, with its own volume (`offlinepress-staging-data`) and the same
 `.env`, and never contacts another server (`NO_EXTERNAL=1`): no news or media fetches, no
 picture or episode downloads, no yt-dlp. It serves what the copy gave it; rebuild its data to

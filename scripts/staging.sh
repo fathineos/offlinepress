@@ -77,6 +77,8 @@ if [ "$mode" = "--fresh-data" ] || [ "$mode" = "--full-data" ]; then
   else
     in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes; DROP TABLE IF EXISTS logins; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS user_sources; DELETE FROM custom_sources WHERE shared = 0; DROP TABLE IF EXISTS source_imports; DROP TABLE IF EXISTS source_requests\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
   fi
+  # The sources' icons.
+  if docker exec "$LIVE" test -d /data/logos; then docker exec "$LIVE" tar -cf - -C /data logos | in_volume 'tar -xf - -C /data'; fi
   in_volume 'chown -R node:node /data'
 fi
 

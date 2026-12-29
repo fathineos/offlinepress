@@ -14,7 +14,8 @@
     "check-version": "node scripts/check-version.mjs",
     "check-i18n": "node scripts/check-i18n.mjs",
     "staging": "sh scripts/staging.sh",
-    "icons": "node scripts/icons.mjs"
+    "icons": "node scripts/icons.mjs",
+    "logos": "sh scripts/logos.sh"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

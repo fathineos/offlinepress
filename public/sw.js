@@ -45,6 +45,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(imageFirst(e.request));
     return;
   }
+  if (url.pathname.startsWith(BASE + 'logo/')) { e.respondWith(logoFirst(e.request, url)); return; }
   // A shared article (a/<id>/<slug>, or an older s/<slug>) is its own page, from the
   // server. Offline, open it in the app instead, which may have it.
   const shared = url.pathname.slice(BASE.length).match(/^(?:a\/([a-f0-9]{24})(?:\/[a-z0-9-]*)?\/?|s\/([a-z0-9-]+))$/);
@@ -72,6 +73,24 @@ async function imageFirst(req) {
     return res;
   } catch {
     return new Response('', { status: 504 });
+  }
+}
+
+/** A source's icon: kept on the device; its address changes with it, and the old one goes. */
+async function logoFirst(req, url) {
+  const cache = await caches.open('op-logos' + self.OP_NS);
+  const hit = await cache.match(req.url);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req);
+    if (res.ok) {
+      const copy = res.clone();
+      await cache.delete(url.origin + url.pathname, { ignoreSearch: true });
+      await cache.put(req.url, copy);
+    }
+    return res;
+  } catch { // offline: an older one, if any
+    return (await cache.match(req.url, { ignoreSearch: true })) || new Response('', { status: 504 });
   }
 }
 

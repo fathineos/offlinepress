@@ -9,6 +9,7 @@ import { config, mayGoOnline, online } from './config.js';
 import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
+import { dropLogo } from './logos.js';
 import { dropImages, prepareImages, pruneImageCache } from './images.js';
 import { browserMay, browserPage, browserPermitted } from './browser.js';
 import { fetchYouTubeSite, makeMissingVariants, pruneMedia, mediaDir, youtubePage } from './youtube.js';
@@ -383,7 +384,7 @@ export async function fetchOne(site) {
  * Everything the server keeps for a source nobody has any more (one people
  * added): its articles (archived too) and their search entries, its pictures
  * unless another source's article shows them, its audio and video files, the
- * episodes its feed lists, its stats and votes. Returns what went.
+ * episodes its feed lists, its icon, its stats and votes. Returns what went.
  */
 export function purgeSite(site) {
   const rows = q.siteArticles.all(site.id);
@@ -394,6 +395,7 @@ export function purgeSite(site) {
       for (const m of `${r.image || ''} ${r.content}`.matchAll(/img\/([a-f0-9]{24})/g)) pics.delete(m[1]);
     }
   }
+  dropLogo(site.id);
   // Media files are named <article id>.<ext> and <id>.<quality>.<ext>; an
   // episode a phone asked for may be half downloaded under its id too.
   const ids = new Set([...rows.map((r) => r.id), ...q.siteEpisodeIds.all(site.id).map((r) => r.id)]);

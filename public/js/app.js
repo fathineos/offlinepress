@@ -663,11 +663,14 @@ async function renderHome(restoreScroll) {
   }
   const ofKind = (a) => !base.startsWith('kind:') || articleKind(a) === base.slice(5);
   const listed = sitesWithArticles.filter((id) => all.some((a) => a.siteId === id && ofKind(a)));
+  // Its icon, over its initials: they stay if it has none, or it can't be loaded.
+  const logo = (id) => site(id)?.logo ? h('img', { src: site(id).logo, alt: '', draggable: 'false',
+    onload: (e) => e.target.parentNode?.classList.add('logo'), onerror: (e) => e.target.remove() }) : null;
   const circle = (id, face, label, count, on, look) => {
     const badge = h('small', {});
     counters.push(() => { const n = count(); badge.textContent = n > 999 ? '999+' : n; badge.hidden = !n; });
     return h('button', { class: 'source', type: 'button', 'aria-pressed': String(on), title: label, onclick: () => choose(on ? base : id) },
-      h('span', { class: `source-face ${look}`, 'aria-hidden': 'true' }, face), h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
+      h('span', { class: `source-face ${look}`, 'aria-hidden': 'true' }, face, logo(id)), h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
   };
   const sources = listed.length < 2 && !source ? null : h('div', { class: 'sources', role: 'toolbar', 'aria-label': t('Sources'),
     onscroll: (e) => { sourcesScroll = e.target.scrollLeft; } },
@@ -2521,6 +2524,13 @@ applyAppearance();
 // First open: the source list comes in after the first screen, which is then drawn again (Settings asks for it itself).
 if (!catalog.length && route().name !== 'sites') {
   refreshCatalog().then((changed) => { if (changed && ['home', 'article', 'show', 'episode'].includes(route().name)) render(); });
+} else if (route().name === 'home') {
+  // Sources' icons may be new or changed; the list on screen is drawn again only then.
+  const logos = () => catalog.map((s) => `${s.id} ${s.logo || ''}`).join(), before = logos();
+  refreshCatalog().then(async () => {
+    if (logos() === before || route().name !== 'home') return;
+    const y = scrollY; await renderHome(); scrollTo(0, y);
+  });
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
 await render();
