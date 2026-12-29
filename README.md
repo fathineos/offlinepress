@@ -262,7 +262,10 @@ home page is behind a challenge may still have an open feed. Then:
   *Permit crawling* in the Sources tab (`browser_permits`, by domain; or `BROWSER_HOSTS`), is then loaded
   with Chromium after a blocked plain try (`server/browser.js`: the same user agent, no
   disguise, one page at a time, `BROWSER_PER_HOUR` a site, `BROWSER_GAP_SECONDS` apart;
-  no pictures, media or other sites' requests). Otherwise: a feed whose items are
+  no pictures, media or other sites' requests). A slow background crawl does the same for
+  those sites' newest articles nobody opened yet (`CRAWL_PER_HOUR` a site, default 6, on its
+  own budget; of the last `CRAWL_DAYS`; a site that blocks it rests `CRAWL_PAUSE_HOURS`);
+  its tries show in the source's *Log* as *Background crawl*. Otherwise: a feed whose items are
   mostly audio is a podcast (the server keeps its newest 3 episodes, as for channels).
 - A feed `sites.json` already has is that source (the app turns it on). A feed someone added
   before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and

@@ -55,6 +55,12 @@ export const config = {
   browserPerHour: num(process.env.BROWSER_PER_HOUR, 30),
   browserGapMs: num(process.env.BROWSER_GAP_SECONDS, 20) * 1000,
   chromium: process.env.CHROMIUM || '/usr/bin/chromium',
+  // The slow background crawl of those sites: their newest articles nobody opened yet,
+  // CRAWL_PER_HOUR pages a site (its own budget; 0: off), of the last CRAWL_DAYS days.
+  // Blocked: the site rests CRAWL_PAUSE_HOURS.
+  crawlPerHour: num(process.env.CRAWL_PER_HOUR, 6),
+  crawlDays: num(process.env.CRAWL_DAYS, 3),
+  crawlPauseHours: num(process.env.CRAWL_PAUSE_HOURS, 6),
   // NO_EXTERNAL=1 (staging): never contact another server. No scheduled runs, no
   // yt-dlp, and fetch() refuses any address but this machine; it serves what it has.
   noExternal: process.env.NO_EXTERNAL === '1',

@@ -1434,7 +1434,7 @@ async function adminSourcesTab(box, data) {
   const permit = (s) => {
     const btn = h('button', { class: 'linkbtn', type: 'button' }, s.browser ? t('Withdraw permit') : t('Permit crawling'));
     btn.onclick = async () => {
-      if (!s.browser && !confirm(t('Has {name} agreed to be read with a real browser? Its articles are then loaded that way when someone opens one (at most 30 an hour, one at a time), with no disguise: if the site still blocks it, it stays a teaser.', { name: s.name }))) return;
+      if (!s.browser && !confirm(t('Has {name} agreed to be read with a real browser? Its articles are then loaded that way when someone opens one (at most 30 an hour), and slowly in the background, those nobody opened yet (6 an hour). One page at a time, with no disguise: if the site still blocks it, it stays a teaser.', { name: s.name }))) return;
       btn.disabled = true;
       try {
         const r = await fetch(`api/admin/sources/${encodeURIComponent(s.id)}/browser`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: !s.browser }) });
@@ -1618,7 +1618,7 @@ function sourceLogBox(s) {
   return { btn, list }; // the link goes with the row's other links, the lines under them
 }
 
-const WHY_LABEL = { run: 'Scheduled run', import: 'First import', request: 'Asked for by a device' };
+const WHY_LABEL = { run: 'Scheduled run', import: 'First import', request: 'Asked for by a device', crawl: 'Background crawl' };
 /** One download's step: "Downloading 40 of 139 MB", "Making smaller versions (1 of 2)". */
 function workStep(w) {
   if (w.phase === 'converting') return t('Making smaller versions ({n} of {total})', { n: (w.step ?? 0) + 1, total: w.steps || 2 });

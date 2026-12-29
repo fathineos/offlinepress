@@ -2,13 +2,17 @@
 // limited-access article someone opened, when the plain request was blocked.
 // No disguise: the server's own user agent, no fingerprint tricks; if the site
 // still refuses, the article stays a teaser. Rate limited per site, one at a time.
+// Two budgets a site: 'open' (articles people open, BROWSER_PER_HOUR) and 'crawl'
+// (the background crawl, CRAWL_PER_HOUR); the gap between two pages holds for both.
 import { config, mayGoOnline } from './config.js';
 import { db } from './db.js';
 import { log } from './util.js';
 
 const TIMEOUT_MS = 45000; // the page, its checks included
 const CHALLENGE = /^(Just a moment|Attention Required|Access denied)/i;
-const recent = new Map(); // host -> times of the last hour
+const recent = new Map(); // 'pool host' -> times of the last hour
+const lastAt = new Map(); // host -> when its last page was asked for (both pools)
+const LIMIT = { open: () => config.browserPerHour, crawl: () => config.crawlPerHour };
 let chain = Promise.resolve(); // one page at a time
 let lib;
 
@@ -35,25 +39,26 @@ export function setBrowserPermit(url, on) {
 const siteOf = (host) => host.split('.').slice(-2).join('.');
 
 /** May this url be read with the browser now? Else why not. */
-export function browserMay(url) {
-  const host = hostOf(url);
+export function browserMay(url, pool = 'open') {
+  const host = hostOf(url), key = `${pool} ${host}`, max = LIMIT[pool]();
   if (!allowed(host)) return 'not a site that agreed';
   if (!mayGoOnline()) return 'offline (NO_EXTERNAL)';
-  const hour = (recent.get(host) || []).filter((t) => t > Date.now() - 3600e3);
-  recent.set(host, hour);
-  if (hour.length >= config.browserPerHour) return `rate limit (${config.browserPerHour} an hour)`;
+  const hour = (recent.get(key) || []).filter((t) => t > Date.now() - 3600e3);
+  recent.set(key, hour);
+  if (hour.length >= max) return `rate limit (${max} an hour${pool === 'crawl' ? ', crawl' : ''})`;
   return null;
 }
 
 /** The page's HTML after the browser loaded it, or throws (why). */
-export function browserPage(url) {
+export function browserPage(url, pool = 'open') {
   const host = hostOf(url);
-  const no = browserMay(url);
+  const no = browserMay(url, pool);
   if (no) return Promise.reject(new Error(no));
-  (recent.get(host) || recent.set(host, []).get(host)).push(Date.now());
+  recent.get(`${pool} ${host}`).push(Date.now());
   const run = chain.then(async () => {
-    const last = recent.get(host).at(-2);
-    if (last && Date.now() - last < config.browserGapMs) await new Promise((ok) => setTimeout(ok, config.browserGapMs - (Date.now() - last)));
+    const wait = (lastAt.get(host) || 0) + config.browserGapMs - Date.now();
+    if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+    lastAt.set(host, Date.now());
     return load(url, host);
   });
   chain = run.catch(() => {});

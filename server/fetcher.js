@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import Parser from 'rss-parser';
-import { config } from './config.js';
+import { config, online } from './config.js';
 import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
 import { dropImages, prepareImages, pruneImageCache } from './images.js';
-import { browserMay, browserPage } from './browser.js';
+import { browserMay, browserPage, browserPermitted } from './browser.js';
 import { fetchYouTubeSite, makeMissingVariants, pruneMedia, mediaDir, youtubePage } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
 
@@ -134,7 +134,7 @@ const fullRunning = new Map(); // article id -> its try
  * (the browser's hourly limit: not tried, ask again another time), 'no'
  * (not a limited source's article, or archived).
  */
-export function fetchFull(id) {
+export function fetchFull(id, pool = 'open') {
   const r = q.articleById.get(id);
   const site = r && loadSites().find((s) => s.id === r.site_id);
   if (!r || !site?.limited || r.archived) return Promise.resolve({ state: 'no' });
@@ -154,10 +154,10 @@ export function fetchFull(id) {
       else if (/<title>\s*(Just a moment|Attention Required|Access denied)/i.test(html.slice(0, 5000))) { why = 'a "checking your browser" page'; html = null; }
       let via = '';
       // Blocked, from a site that agreed to a real browser (BROWSER_HOSTS): that, once.
-      const busy = !html ? browserMay(r.url) : null;
+      const busy = !html ? browserMay(r.url, pool) : null;
       if (busy?.startsWith('rate limit')) { log(`  [${site.id}] whole article later: ${r.url}: browser ${busy}`); return { state: 'later' }; }
       if (!html && !busy) {
-        try { html = await browserPage(r.url); via = ' (browser)'; why = null; } catch (e) { why += `; browser: ${e.message}`; }
+        try { html = await browserPage(r.url, pool); via = pool === 'crawl' ? ' (crawl)' : ' (browser)'; why = null; } catch (e) { why += `; browser: ${e.message}`; }
       }
       if (html) {
         const art = await extract(html, res.url || r.url, { title: r.title, creator: r.byline, contentSnippet: r.excerpt }, { contentSelector: site.contentSelector });
@@ -168,15 +168,15 @@ export function fetchFull(id) {
           q.setFull.run(art.content, art.excerpt, art.byline, art.image, art.wordCount, id);
           q.putFullTry.run(id, Date.now(), 1, null);
           log(`  [${site.id}] whole article${via}: ${r.url}`);
-          sourceLog(site.id, true, 'whole', { title: r.title, why: 'request', detail: via ? 'browser' : null });
+          sourceLog(site.id, true, 'whole', { title: r.title, why: pool === 'crawl' ? 'crawl' : 'request', detail: via ? 'browser' : null });
           return { state: 'full' };
         }
       }
     } catch (e) { why = e.message; }
     q.putFullTry.run(id, Date.now(), 0, why);
     log(`  [${site.id}] whole article blocked: ${r.url}: ${why}`);
-    sourceLog(site.id, false, 'whole-blocked', { title: r.title, detail: why, why: 'request' });
-    return { state: 'blocked' };
+    sourceLog(site.id, false, 'whole-blocked', { title: r.title, detail: why, why: pool === 'crawl' ? 'crawl' : 'request' });
+    return { state: 'blocked', why };
   })().finally(() => fullRunning.delete(id));
   fullRunning.set(id, run);
   return run;
@@ -414,3 +414,38 @@ export function purgeSite(site) {
 
 /** News and media, both (the CLI, and POST /api/fetch). */
 export const fetchAll = () => Promise.all([fetchNews(), fetchMedia()]);
+
+/*
+ * The slow background crawl: sites that agreed to a real browser (Permit crawling),
+ * one of their newest articles nobody opened yet a site, every 60/CRAWL_PER_HOUR
+ * minutes, on its own budget (server/browser.js). A site that blocks it rests
+ * CRAWL_PAUSE_HOURS; an article that isn't one (no readable text) is simply skipped.
+ */
+const nextToCrawl = db.prepare(`SELECT id FROM articles a WHERE site_id = ? AND archived = 0 AND published_at > ?
+  AND NOT EXISTS (SELECT 1 FROM full_tries f WHERE f.id = a.id) ORDER BY published_at DESC LIMIT 1`);
+const crawlRest = new Map(); // site id -> resting until
+let crawling = false;
+
+export async function crawlTick() {
+  if (crawling) return;
+  crawling = true;
+  try {
+    for (const site of loadSites().filter((s) => s.limited && browserPermitted(s.url || s.feed))) {
+      if ((crawlRest.get(site.id) || 0) > Date.now()) continue;
+      const r = nextToCrawl.get(site.id, Date.now() - config.crawlDays * 86400e3);
+      if (!r) continue;
+      const go = () => fetchFull(r.id, 'crawl');
+      // Staging (NO_EXTERNAL): online only for sources people added, as for the rest of them.
+      const out = await (site.custom || site.shared ? online.run(true, go) : go());
+      if (out.state === 'blocked' && /HTTP|challenge|checking|browser/i.test(out.why || '')) {
+        crawlRest.set(site.id, Date.now() + config.crawlPauseHours * 3600e3);
+        log(`  [${site.id}] crawl: blocked, resting ${config.crawlPauseHours} h`);
+      }
+    }
+  } finally { crawling = false; }
+}
+
+export function startCrawl() {
+  if (config.crawlPerHour <= 0) return;
+  setInterval(() => crawlTick().catch((e) => log('crawl error', e)), 3600e3 / config.crawlPerHour);
+}

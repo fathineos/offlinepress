@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { config, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
-import { fetchAll, fetchFull, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
+import { fetchAll, fetchFull, fetchMedia, startCrawl, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
 import { browserPermitted, setBrowserPermit } from './browser.js';
 import { convertOriginals, getImage, imageSize, prepareOwnSourceImages, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
@@ -756,6 +756,7 @@ server.listen(config.port, config.host, () => {
     fetchNews().catch((e) => log('fetch error', e));
     setInterval(() => fetchNews().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);
   }
+  startCrawl(); // sites that agreed to a real browser: slowly, their articles nobody opened yet
   if (config.mediaIntervalHours > 0) {
     const due = () => Date.now() - lastMediaRun() >= config.mediaIntervalHours * 3600e3;
     const check = () => { if (due()) fetchMedia().catch((e) => log('fetch error', e)); };
