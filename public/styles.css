@@ -53,6 +53,7 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
   color: #fff; background: #c2410c;
 }
 .bar-actions { display: flex; gap: 4px; }
+@media (max-width: 340px) { .bar-actions { gap: 0; } } /* four buttons beside the name */
 .icon-btn {
   display: inline-grid; place-items: center; width: 44px; height: 44px;
   border: 0; border-radius: 12px; background: transparent; cursor: pointer;
