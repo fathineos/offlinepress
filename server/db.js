@@ -64,7 +64,9 @@ db.exec(`
     PRIMARY KEY (device, article_id)
   );
   CREATE INDEX IF NOT EXISTS idx_downloads_site_at ON downloads(site_id, at);
-  -- "Should more people read this?": one vote per device and article, 1 or -1.
+  -- "Should more people read this?": one vote per voter and article, 1 or -1. The voter
+  -- (in device) is 'user:<account>', shared by all its devices, or a device not signed in.
+  -- 0: an account's vote taken back, kept so its other devices hear of it.
   CREATE TABLE IF NOT EXISTS votes (
     device     TEXT NOT NULL,
     article_id TEXT NOT NULL,
@@ -196,6 +198,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS source_moves (
 if (!new Set(db.prepare('PRAGMA table_info(devices)').all().map((c) => c.name)).has('user_id')) {
   db.exec('ALTER TABLE devices ADD COLUMN user_id TEXT');
 }
+// Once: votes of signed-in devices from before accounts had their own: the latest per account.
+if (db.prepare('PRAGMA user_version').get().user_version < 1) db.exec(`BEGIN;
+  INSERT INTO votes (device, article_id, site_id, vote, at)
+    SELECT 'user:' || v.user_id, d.article_id, d.site_id, d.vote, d.at FROM votes d JOIN devices v ON v.id = d.device
+    WHERE v.user_id IS NOT NULL ORDER BY d.at
+    ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at WHERE excluded.at > votes.at;
+  DELETE FROM votes WHERE device IN (SELECT id FROM devices WHERE user_id IS NOT NULL);
+  PRAGMA user_version = 1;
+COMMIT`);
 // Title search: the folded title plus its Latin slug, so "λιμνες", "Λίμνες"
 // and "limnes" all find "Λίμνες". Rows share the article's rowid.
 const ftsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'articles_fts'").get();
@@ -324,8 +335,15 @@ export const q = {
     SELECT ?1, id, site_id, ?2 FROM articles WHERE id = ?3`),
   setVote: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)
     SELECT ?1, id, site_id, ?3, ?4 FROM articles WHERE id = ?2
-    ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at`),
+    ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at
+    WHERE excluded.at >= votes.at AND excluded.vote <> votes.vote`), // an older one, sent late, doesn't win
   clearVote: db.prepare('DELETE FROM votes WHERE device = ? AND article_id = ?'),
+  // Signed in: what the device voted before is the account's now (?1 device, ?2 account's voter).
+  claimVotes: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)
+    SELECT ?2, article_id, site_id, vote, at FROM votes WHERE device = ?1
+    ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at WHERE excluded.at > votes.at`),
+  dropVoter: db.prepare('DELETE FROM votes WHERE device = ?'),
+  votesOf: db.prepare('SELECT article_id AS id, vote FROM votes WHERE device = ? ORDER BY at DESC LIMIT 5000'),
   // Recommended: articles whose latest 👍 is since ?1 and whose first 👍 is since ?2
   // (so none stays longer than that), most 👍 first.
   recommended: db.prepare(`SELECT article_id AS id, SUM(vote > 0) AS up, SUM(vote < 0) AS down,

@@ -113,35 +113,55 @@
   }
 
   /**
-   * "Should more people read this?": this device's votes, kept in meta 'votes' as
-   * { [articleId]: { vote: 1 | -1 | 0, sent } } and sent to the server when online
-   * (now, at every sync, and when the connection comes back).
+   * "Should more people read this?": the votes, kept in meta 'votes' as
+   * { [articleId]: { vote: 1 | -1 | 0, at, sent } } and sent to the server when online
+   * (now, at every sync, on opening the app, and when the connection comes back).
+   * Signed in, they are the account's: the server answers with those of all its
+   * devices, and pages hear 'op-votes' when that changes any here.
    */
   const votes = () => OPDB.getMeta('votes', {});
   async function vote(id, v) {
     const all = await votes();
-    all[id] = { vote: v, sent: false };
+    all[id] = { vote: v, at: Date.now(), sent: false };
     await OPDB.setMeta('votes', all);
     sendVotes();
   }
-  let sendingVotes = null;
+  let sendingVotes = null, votesAgain = false;
   function sendVotes() {
-    return sendingVotes ||= (async () => {
+    if (sendingVotes) { votesAgain = true; return sendingVotes; } // one made meanwhile goes next
+    return sendingVotes = (async () => {
       try {
-        const all = await votes();
-        const list = Object.entries(all).filter(([, x]) => !x.sent).map(([id, x]) => ({ id, vote: x.vote }));
-        if (!list.length || !navigator.onLine) return;
+        const all = await votes(), t = Date.now();
+        const list = Object.entries(all).filter(([, x]) => !x.sent).map(([id, x]) => ({ id, vote: x.vote, ago: x.at ? Math.max(0, t - x.at) : 0 }));
+        if (!navigator.onLine || (!list.length && !(await OPDB.getMeta('account', null))?.user)) return;
         const r = await fetch('api/votes', {
           method: 'POST', keepalive: true,
           headers: { 'content-type': 'application/json', 'x-op-device': await device() },
           body: JSON.stringify({ votes: list }),
         });
         if (!r.ok) return;
-        const now = await votes(); // a vote may have changed meanwhile: mark only what was sent
+        const mine = r.status === 200 ? await r.json() : null; // the account's; none when not signed in
+        let now = await votes(); // a vote may have changed meanwhile: mark only what was sent
+        const before = JSON.stringify(Object.entries(now).map(([id, x]) => [id, x.vote]).filter(([, v]) => v).sort());
         for (const { id, vote: v } of list) if (now[id]?.vote === v) { if (v) now[id].sent = true; else delete now[id]; }
+        if (mine) {
+          // Another account signed in here before: its votes are its own.
+          const was = await OPDB.getMeta('votesUser', null);
+          if (was && was !== mine.user) now = Object.fromEntries(Object.entries(now).filter(([id, x]) => !x.sent || id in mine.votes));
+          if (was !== mine.user) await OPDB.setMeta('votesUser', mine.user);
+          for (const [id, v] of Object.entries(mine.votes)) {
+            if (now[id] && !now[id].sent) continue; // changed here since: goes next
+            if (v) now[id] = { ...now[id], vote: v, sent: true }; else delete now[id];
+          }
+        }
         await OPDB.setMeta('votes', now);
-        refreshRecommended();
-      } catch { /* offline: next time */ } finally { sendingVotes = null; }
+        const after = JSON.stringify(Object.entries(now).map(([id, x]) => [id, x.vote]).filter(([, v]) => v).sort());
+        if (before !== after && self.window) self.dispatchEvent(new Event('op-votes'));
+        if (list.length || before !== after) refreshRecommended();
+      } catch { /* offline: next time */ } finally {
+        sendingVotes = null;
+        if (votesAgain) { votesAgain = false; sendVotes(); }
+      }
     })();
   }
   if (self.addEventListener && self.window) self.addEventListener('online', () => sendVotes());

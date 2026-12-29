@@ -993,7 +993,11 @@ function voteButtons(a) {
   }, icon);
   const yes = btn(1, svg(THUMB_UP), t('Yes')), no = btn(-1, svg(THUMB_DOWN), t('No'));
   const show = () => { for (const b of [yes, no]) b.setAttribute('aria-pressed', String(Number(b.dataset.vote) === current)); };
-  OPSync.votes().then((all) => { current = all[a.id]?.vote || 0; show(); });
+  const load = () => OPSync.votes().then((all) => { current = all[a.id]?.vote || 0; show(); });
+  load();
+  // Voted on another device of the account.
+  const changed = () => { if (yes.isConnected) load(); else removeEventListener('op-votes', changed); };
+  addEventListener('op-votes', changed);
   return { question, yes, no };
 }
 
@@ -2354,7 +2358,7 @@ function drawAccount() {
       if (r.ok) { // beta: signed in without a code
         account = { ...account, user: { id: r.id, email: address, since: null } };
         await OPDB.setMeta('account', account);
-        await refreshAccount(); drawAccount(); toast(t('Signed in')); return;
+        await refreshAccount(); drawAccount(); OPSync.sendVotes(); toast(t('Signed in')); return;
       }
       if (r.id) { setPendingLogin({ id: r.id, email: address, at: Date.now() }); drawAccount(); return; }
       say(r);
@@ -2388,7 +2392,7 @@ function drawAccount() {
       setPendingLogin(null);
       account = { ...account, user: { id: r.id, email: p.email, since: null } }; // the address stays on this device
       await OPDB.setMeta('account', account);
-      await refreshAccount(); drawAccount(); toast(t('Signed in')); return;
+      await refreshAccount(); drawAccount(); OPSync.sendVotes(); toast(t('Signed in')); return;
     }
     say(r);
     code.select();
@@ -2481,7 +2485,11 @@ if (!catalog.length && route().name !== 'sites') {
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
 await render();
-refreshAccount(); // who is signed in
+refreshAccount().then(() => OPSync.sendVotes()); // who is signed in, and the votes of its other devices
+{
+  let last = Date.now(); // back in the app after a while: the votes again
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendVotes(); } });
+}
 addEventListener('online', refreshAccount);
 renderStatus();
 

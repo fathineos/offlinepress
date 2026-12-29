@@ -102,7 +102,10 @@ news sites directly (CORS blocks it).
   on the phone and sent when online (`POST /api/votes`); tapping it again takes it back. The
   **👍 Recommended** chip lists the articles on the device that anyone gave a 👍 in the last
   week (`GET /api/recommended`), most 👍 first, then newest; at most two weeks after an
-  article's first 👍, it leaves the list. They stay on the device while listed. Stats counts the reactions per day, week, month and ever.
+  article's first 👍, it leaves the list. They stay on the device while listed. Stats counts the reactions per day, week,
+  month and ever.
+  Signed in, votes are the account's: one per article, kept on the server and shared by its devices
+  (sent and fetched on opening the app, on voting and at each sync; the latest wins).
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
   are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
@@ -197,7 +200,8 @@ signed in, it shows the address and its first letter (also offline).
   The device that signed in shows the address. Sessions are one per browser (`sessions`:
   only a hash of the cookie's token); the cookie is `HttpOnly`, `SameSite=Lax`, `Secure` over
   https, limited to the app's path, and lasts a year from its last use. Codes are hashed and
-  kept a day. Reading, stars and votes stay on the device as before.
+  kept a day. Reading and stars stay on the device as before; votes are shared
+  between the account's devices.
 - To turn it on, set `SMTP_URL` and `MAIL_FROM` in `.env` (and `PUBLIC_URL` if the link's
   address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the
   server log instead, for trying it locally. Staging sends real emails too (`NO_EXTERNAL`

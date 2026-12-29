@@ -381,8 +381,9 @@ async function apiSync(req, res) {
 /** POST {ids: [...]}: items this device has just saved. */
 /**
  * "Should more people read this?" votes: { votes: [{ id, vote }] }, vote 1 (yes),
- * -1 (no) or 0 (taken back). Sent whenever the phone is online; not a sync, so the
- * device isn't marked as syncing.
+ * -1 (no) or 0 (taken back), ago: how long ago it was made (ms). Sent whenever the phone
+ * is online; not a sync, so the device isn't marked as syncing. Signed in, they are the
+ * account's, and it answers with all of them: { user, votes: { id: 1 | -1 | 0 } }.
  */
 // An article is recommended for a week after its latest 👍, and never more than two
 // weeks after its first.
@@ -393,15 +394,18 @@ async function apiVotes(req, res) {
   if (typeof d !== 'string' || !DEVICE.test(d)) return send(req, res, 400, { error: 'device id missing' });
   const votes = (await readJson(req))?.votes;
   if (!Array.isArray(votes)) return send(req, res, 400, { error: 'votes missing' });
-  const now = Date.now();
+  const now = Date.now(), user = userOf(req), voter = user ? 'user:' + user : d;
   db.exec('BEGIN');
   try {
+    if (user) { q.claimVotes.run(d, voter); q.dropVoter.run(d); }
     for (const v of votes.slice(0, 500)) {
       if (typeof v?.id !== 'string' || ![1, -1, 0].includes(v.vote)) continue;
-      if (v.vote) q.setVote.run(d, v.id, v.vote, now); else q.clearVote.run(d, v.id);
+      const at = now - (v.ago > 0 ? Math.min(v.ago, 30 * 86400e3) : 0);
+      if (v.vote || user) q.setVote.run(voter, v.id, v.vote, at); else q.clearVote.run(d, v.id);
     }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
+  if (user) return send(req, res, 200, { user, votes: Object.fromEntries(q.votesOf.all(voter).map((r) => [r.id, r.vote])) }, { 'cache-control': 'no-store' });
   send(req, res, 204, '');
 }
 
