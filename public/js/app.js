@@ -1447,6 +1447,9 @@ function syncEnd(s) {
 
 const ADMIN_TAB_LABEL = { overview: 'Overview', requests: 'Requested sources', sources: 'Sources' };
 
+/** A section's title in the admin area, the same in every tab. */
+const adminTitle = (label) => h('h2', { class: 'section-title stats-title' }, label);
+
 async function renderAdmin(tab) {
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back to settings'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
   const tabs = h('div', { class: 'chips admin-tabs', role: 'tablist' }, Object.entries(ADMIN_TAB_LABEL).map(([id, label]) =>
@@ -1503,13 +1506,14 @@ async function adminRequestsTab(box, list, failures) {
       h('div', { class: 'actions' }, add, decline), msg);
   };
   box.replaceChildren(...[
+    adminTitle(t('Waiting for you')),
     h('p', { class: 'hint' }, pending.length ? t.n(pending.length, '{n} link waits for you.', '{n} links wait for you.') : t('No links wait for you.')),
     ...pending.map(card),
-    done.length ? h('h3', { class: 'stats-kind' }, t('Answered')) : null,
+    done.length ? adminTitle(t('Answered')) : null,
     done.length ? h('div', { class: 'panel' }, done.map((r) => h('div', { class: 'row' },
       h('span', { class: 'label' }, h('span', { class: 'wrap' }, r.input),
         h('small', {}, [STATUS[r.status] || r.status, when(r.resolved_at || r.created_at), r.note].filter(Boolean).join(' · ')))))) : null,
-    failures.length ? h('h3', { class: 'stats-kind' }, t('Other failed tries')) : null,
+    failures.length ? adminTitle(t('Other failed tries')) : null,
     failures.length ? h('p', { class: 'hint small' }, t('Links the server refused (robots.txt, limits, typos) and that didn’t become requests, in the last 30 days.')) : null,
     failures.length ? h('div', { class: 'panel' }, failures.map((f) => h('div', { class: 'row' },
       h('span', { class: 'label' }, h('span', { class: 'wrap' }, f.input),
@@ -1574,7 +1578,10 @@ async function adminSourcesTab(box, data) {
       h('small', {}, `${t('People')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
       ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null, s.limited ? permit(s) : null), log.list])(sourceLogBox(s))));
   box.replaceChildren(
+    adminTitle(t('Add a default source')),
+    h('p', { class: 'hint' }, t('Offered to everyone.')),
     addDefaultSource(),
+    adminTitle(t('Sync status')),
     h('p', { class: 'hint' }, [
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
       data.fetching ? null : t('This server does not sync on its own (staging).'),
@@ -1582,7 +1589,7 @@ async function adminSourcesTab(box, data) {
     h('p', { class: 'hint small' }, t('People: those who downloaded from it. The server doesn’t know which sources a phone has on. Stored: articles or episodes on the server now (podcasts: of those listed). Ever added: all it brought, old ones deleted since included.')),
     ...['news', 'podcast', 'video'].flatMap((k) => {
       const list = data.sources.filter((s) => s.kind === k).sort(order);
-      return list.length ? [h('h3', { class: 'stats-kind' }, KIND_LABEL[k]),
+      return list.length ? [adminTitle(KIND_LABEL[k]),
         h('div', { class: 'panel' }, list.map(row))] : [];
     }));
   // While the server works on something, follow it (every 10 seconds, as Overview does).
@@ -1636,8 +1643,7 @@ function addDefaultSource() {
     await render();
   };
   return h('form', { class: 'signin admin-add', onsubmit: (e) => { e.preventDefault(); send(); } },
-    h('label', { class: 'field' }, h('span', {}, t('Add a default source'), ' ', h('small', { class: 'try-tag' }, t('(offered to everyone)'))),
-      h('span', { class: 'inline-send' }, link, go)),
+    h('span', { class: 'inline-send' }, link, go),
     msg);
 }
 
@@ -1687,7 +1693,7 @@ async function statsTab(box) {
       ...activitySection(s.activity),
       ...peopleSection(s, d, tile),
       ...votesSection(s.votes),
-      h('h2', { class: 'section-title stats-title' }, t('Downloads')),
+      adminTitle(t('Downloads')),
       h('p', { class: 'hint' }, t('People who downloaded from each source. “All” counts each person once.')),
       ...sections.flat().filter(Boolean),
       h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
@@ -1760,7 +1766,7 @@ function activitySection(a) {
       h('small', {}, [e.site, t('{pos} in line', { pos: OPI18N.ordinal(n + 1) })].join(' · '))))),
   ];
   return [
-    h('h3', { class: 'stats-kind' }, t('Server is working on')),
+    adminTitle(t('Server is working on')),
     items.length || runs.length ? h('div', { class: 'panel' }, ...items,
       runs.length ? h('div', { class: 'row' }, h('span', { class: 'label' }, h('small', {}, runs.join(' · ')))) : null)
       : h('p', { class: 'hint' }, t('Nothing: no downloads or runs right now.')),
@@ -1772,13 +1778,13 @@ function activitySection(a) {
  * signed in and not; devices as before when the server doesn't count people yet.
  */
 function peopleSection(s, d, tile) {
-  if (!s.people) return [h('h2', { class: 'section-title stats-title' }, t('Devices that synced')),
+  if (!s.people) return [adminTitle(t('Devices that synced')),
     h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever')))];
   const cell = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.users + p.anon)), h('span', {}, label),
     h('span', { class: 'tile-note' }, t('{users} signed in · {anon} not', { users: p.users, anon: p.anon })));
   const P = s.people;
   return [
-    h('h2', { class: 'section-title stats-title' }, t('People who synced')),
+    adminTitle(t('People who synced')),
     h('div', { class: 'tiles people' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
   ];
 }
@@ -1789,7 +1795,7 @@ function votesSection(v) {
   const tile = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.up + p.down)), h('span', {}, label),
     h('span', { class: 'tile-note' }, `👍 ${p.up} · 👎 ${p.down}`));
   return [
-    h('h2', { class: 'section-title stats-title' }, t('Reactions')),
+    adminTitle(t('Reactions')),
     h('div', { class: 'tiles' }, tile(v.today, t('today')), tile(v.week, t('7 days')), tile(v.month, t('30 days')), tile(v.total, t('ever'))),
   ];
 }
