@@ -2282,7 +2282,7 @@ function drawAccount() {
       update();
       if (r.id) { setPendingLogin({ id: r.id, email: address, at: Date.now() }); drawAccount(); return; }
       say(r);
-    } }, h('label', { class: 'field' }, h('span', {}, t('Register account')), h('span', { class: 'inline-send' }, email, go)), msg);
+    } }, h('label', { class: 'field' }, h('span', {}, t('Sign up / Sign in')), h('span', { class: 'inline-send' }, email, go)), msg);
     accountBox.replaceChildren(head, form, privacy);
     return;
   }

@@ -437,7 +437,7 @@
     'You can add up to {n} video sources. Remove one to add another.': 'Μπορείτε να προσθέσετε έως {n} πηγές βίντεο. Αφαιρέστε μία για να προσθέσετε άλλη.',
     'You can add {n} podcast. Remove it to add another.': 'Μπορείτε να προσθέσετε {n} podcast. Αφαιρέστε το για να προσθέσετε άλλο.',
     'You can add up to {n} podcasts. Remove one to add another.': 'Μπορείτε να προσθέσετε έως {n} podcast. Αφαιρέστε ένα για να προσθέσετε άλλο.',
-    'Register account': 'Εγγραφή λογαριασμού',
+    'Sign up / Sign in': 'Εγγραφή / Σύνδεση',
     'Email address': 'Διεύθυνση email',
     'Sign in': 'Σύνδεση',
     'Signed in': 'Συνδεθήκατε',
