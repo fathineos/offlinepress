@@ -836,25 +836,26 @@ async function renderArticle(id, opened = false) {
     sayLimited();
     // Blocked before: again after a few hours (the site may have been permitted a browser since).
     if (Date.now() - (a.wholeTriedAt || 0) > 6 * 3600e3 && navigator.onLine) {
-      limitedNote.replaceChildren(t('Trying to get the whole article…'));
+      const wait = waitNote('article');
+      wait.show(t('Loading the whole article…'), 300);
       (async () => {
         let out;
         try {
           const res = await fetch(`api/article/full?id=${encodeURIComponent(id)}`, { method: 'POST' });
           out = res.ok ? await res.json() : null; // an error isn't a try: next time it asks again
         } catch { out = null; }
+        wait.done();
         if (out?.state === 'full' && out.article) {
           const w = out.article;
           await OPDB.updateArticle(id, { content: w.content, excerpt: w.excerpt, byline: w.byline, image: w.image, wordCount: w.wordCount, full: true, wholeTriedAt: Date.now() });
           if (!limitedNote.isConnected) return;
           if (w.content === a.content) { limitedNote.remove(); return; } // this copy is the whole one already
-          limitedNote.replaceChildren(t('The whole article is here.'), ' ',
-            h('button', { class: 'linkbtn', type: 'button', onclick: () => renderArticle(id) }, t('Reload article')));
+          const ready = showNote('article', t('The whole article is here.'), { label: t('Reload article'), onclick: () => renderArticle(id) });
+          addEventListener('hashchange', () => ready.remove(), { once: true }); // about this page only
           return;
         }
         // Tried: blocked (or not one): the teaser stays.
         if (out?.state === 'blocked' || out?.state === 'no') await OPDB.updateArticle(id, { wholeTriedAt: Date.now() });
-        if (limitedNote.isConnected) sayLimited();
       })();
     }
   }
@@ -1192,13 +1193,20 @@ async function renderEpisode(id) {
     return false;
   };
   if (await toReader()) return;
-  $view.replaceChildren(h('div', { class: 'empty' }, h('p', {}, t('Loading…'))));
+  $view.replaceChildren();
+  const wait = waitNote('article');
+  wait.show(t('Loading…'), 300);
+  const here = () => route().name === 'episode' && route().id === id;
   let a;
   try {
     const r = await fetch('api/episode?id=' + encodeURIComponent(id));
     if (!r.ok) throw new Error(r.status === 404 ? t('It is no longer on the server.') : 'HTTP ' + r.status);
     a = (await r.json()).article;
+    wait.done();
+    if (!here()) return;
   } catch (e) {
+    wait.done();
+    if (!here()) return;
     $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Can’t open this episode')),
       h('p', {}, navigator.onLine ? e.message : t('Connect to the internet to open it.')), h('a', { class: 'btn', href: '#/search' }, t('Back to search'))));
     return;

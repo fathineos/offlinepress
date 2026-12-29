@@ -287,7 +287,7 @@
     'Limited access': 'Περιορισμένη πρόσβαση',
     'Limited access: this site shares only the start of its articles.': 'Περιορισμένη πρόσβαση: ο ιστότοπος δίνει μόνο την αρχή των άρθρων του.',
     'Read the rest on the site ↗': 'Συνέχεια στον ιστότοπο ↗',
-    'Trying to get the whole article…': 'Προσπάθεια λήψης ολόκληρου του άρθρου…',
+    'Loading the whole article…': 'Φόρτωση ολόκληρου του άρθρου…',
     'The whole article is here.': 'Το πλήρες άρθρο είναι εδώ.',
     'All videos of {show} ›': 'Όλα τα βίντεο του {show} ›',
     'All videos ›': 'Όλα τα βίντεο ›',
