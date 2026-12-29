@@ -90,8 +90,10 @@ news sites directly (CORS blocks it).
   sync it shows the time left from what remains and the speed so far. In the queue, a waiting
   device sends its estimate and the syncing one how long it still needs, so the wait shown
   comes from the real work, not from an average sync.
-- **Search** (magnifier in the top bar): article titles on the server and source names, as
-  you type. Greek matches with or without accents and capitals, and in Latin letters too
+- **Search** (magnifier in the top bar, or Ctrl+K / ⌘K): article titles on the server and source
+  names, as you type. Before that it lists every source: one of yours opens its articles, another
+  can be added; ↓ ↑ and Enter work too. The text is kept while you read a result, and cleared on
+  going to another page. Greek matches with or without accents and capitals, and in Latin letters too
   (`limnes` finds "Λίμνες"); each word also matches longer words it starts. Podcast episodes
   count too: every episode a show's feed lists, downloaded on the server or not. A result from
   a source you haven't added asks to add it first; opening one brings that article to the

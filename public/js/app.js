@@ -467,7 +467,7 @@ async function render() {
   searchBtn.classList.toggle('on', r.name === 'search');
   searchBtn.setAttribute('href', r.name === 'search' ? '#/' : '#/search');
   searchBtn.setAttribute('aria-label', r.name === 'search' ? t('Close search') : t('Search'));
-  searchBtn.title = r.name === 'search' ? t('Close search') : t('Search articles and sources');
+  searchBtn.title = r.name === 'search' ? t('Close search') : t('Search articles and sources') + (matchMedia('(hover: hover) and (pointer: fine)').matches ? ` · ${SEARCH_KEY}` : '');
   clearInterval(statsTimer);
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id, opened);
@@ -499,6 +499,10 @@ const initials = (name) => {
   const main = words.length > 1 ? words.filter((w) => !/^(the|a|an|ο|η|το|οι|τα|των|του|της)$/i.test(w)) : words;
   return (main.length ? main : words).slice(0, 2).map((w) => [...w][0]).join('').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 };
+/** Its icon, over its initials: they stay if it has none, or it can't be loaded. */
+const sourceFace = (id) => h('span', { class: `source-face ${sourceColor(id)}`, 'aria-hidden': 'true' }, initials(siteShort(id)),
+  site(id)?.logo ? h('img', { src: site(id).logo, alt: '', draggable: 'false',
+    onload: (e) => e.target.parentNode?.classList.add('logo'), onerror: (e) => e.target.remove() }) : null);
 
 const KINDS = [['news', t('Articles')], ['podcast', t('Podcasts')], ['video', t('Video')]];
 /** 'news', 'podcast' or 'video' (older catalogs don't say: guess from the article). */
@@ -665,19 +669,16 @@ async function renderHome(restoreScroll) {
   }
   const ofKind = (a) => !base.startsWith('kind:') || articleKind(a) === base.slice(5);
   const listed = sitesWithArticles.filter((id) => all.some((a) => a.siteId === id && ofKind(a)));
-  // Its icon, over its initials: they stay if it has none, or it can't be loaded.
-  const logo = (id) => site(id)?.logo ? h('img', { src: site(id).logo, alt: '', draggable: 'false',
-    onload: (e) => e.target.parentNode?.classList.add('logo'), onerror: (e) => e.target.remove() }) : null;
-  const circle = (id, face, label, count, on, look) => {
+  const circle = (id, face, label, count, on) => {
     const badge = h('small', {});
     counters.push(() => { const n = count(); badge.textContent = n > 999 ? '999+' : n; badge.hidden = !n; });
     return h('button', { class: 'source', type: 'button', 'aria-pressed': String(on), title: label, onclick: () => choose(on ? base : id) },
-      h('span', { class: `source-face ${look}`, 'aria-hidden': 'true' }, face, logo(id)), h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
+      face, h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
   };
   const sources = listed.length < 2 && !source ? null : h('div', { class: 'sources', role: 'toolbar', 'aria-label': t('Sources'),
     onscroll: (e) => { sourcesScroll = e.target.scrollLeft; } },
-    circle(base, svg('M4 6h16M4 12h16M4 18h16'), t('All'), () => applyFilter(all, base, withRead && base !== 'unread').length, !source, 'all'),
-    listed.map((id) => circle(id, initials(siteShort(id)), siteShort(id), unreadOf((a) => a.siteId === id && ofKind(a)), id === source, sourceColor(id))));
+    circle(base, h('span', { class: 'source-face all', 'aria-hidden': 'true' }, svg('M4 6h16M4 12h16M4 18h16')), t('All'), () => applyFilter(all, base, withRead && base !== 'unread').length, !source),
+    listed.map((id) => circle(id, sourceFace(id), siteShort(id), unreadOf((a) => a.siteId === id && ofKind(a)), id === source)));
 
   const setWithRead = (on) => { sessionStorage.setItem('withRead', on ? '1' : '0'); scrollTo(0, 0); render(); };
   const includeRead = !switchable ? null : h('label', { class: 'include-read' },
@@ -786,12 +787,13 @@ async function renderHome(restoreScroll) {
     list.append(li);
   }
 
-  const caughtUp = all.length && filter !== 'starred' && !withRead;
+  const notYet = !all.length || (source && !all.some((a) => a.siteId === source)); // nothing of it on this device
+  const caughtUp = !notYet && filter !== 'starred' && !withRead;
   const body = shown.length ? list : h('div', { class: 'empty' },
-    h('h2', {}, caughtUp ? t('All caught up') : all.length ? t('Nothing here') : t('No articles yet')),
-    h('p', {}, caughtUp ? t('Nothing unread here.') : all.length ? t('Try another filter.') : navigator.onLine ? t('Tap sync to download articles from your sites.') : t('Connect to the internet once to download articles.')),
+    h('h2', {}, caughtUp ? t('All caught up') : notYet ? t('No articles yet') : t('Nothing here')),
+    h('p', {}, caughtUp ? t('Nothing unread here.') : !notYet ? t('Try another filter.') : navigator.onLine ? t('Tap sync to download articles from your sites.') : t('Connect to the internet once to download articles.')),
     caughtUp && switchable && applyFilter(all, filter, true).length ? h('button', { class: 'btn secondary', type: 'button', onclick: () => setWithRead(true) }, t('Show what I have read')) : null,
-    !all.length && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')) : null);
+    notYet && navigator.onLine ? h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')) : null);
 
   refresh();
   const hint = await installHint(all.length > 0);
@@ -1110,20 +1112,68 @@ function svg(d) {
 /** Text for matching: lower case, no accents, ς as σ (as the server folds it). */
 const fold = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
 
-/**
- * Search the server's articles by title, and its sources by name. Results
- * from a source this device hasn't added ask to add it first. Offline, only
- * this device's articles are searched.
- */
 /** Search waits for this many letters, and for a pause in typing (Enter searches at once). */
 const SEARCH_MIN = 3, SEARCH_PAUSE_MS = 600;
+const added = (id) => settings.sites.includes(id);
+const addSite = async (id) => {
+  if (!added(id)) settings = await OPDB.saveSettings({ sites: [...settings.sites, id] });
+};
+
+/** The articles and episodes a search finds: { found: { articles, episodes }, offline }. Offline, only what this device has. */
+async function searchAll(text) {
+  let found, offline = !navigator.onLine;
+  if (!offline) {
+    try {
+      const r = await fetch('api/search?q=' + encodeURIComponent(text));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      found = await r.json();
+    } catch { offline = true; }
+  }
+  if (offline) { // this device's articles
+    const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
+    const has = (hay) => words.every((w) => hay.includes(w));
+    found = {
+      articles: (await OPDB.listArticles()).filter((a) => has(fold(a.title) + ' ' + (a.slug || '').replaceAll('-', ' '))).slice(0, 50),
+    };
+  }
+  return { found, offline };
+}
+
+/** Open a result: this device's copy, or the server's (asking to add its source first). */
+async function openResult(a) {
+  if (await OPDB.getArticle(a.id)) { location.hash = `#/${articlePath(a)}`; return; }
+  // Podcasts and videos open on their own page, with a button to keep them offline.
+  if (a.episode || a.media) { location.hash = `#/e/${a.id}`; return; }
+  if (!added(a.siteId)) {
+    const ok = await ask(h('div', {}, t.parts('{source} isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?',
+      { source: h('strong', { lang: siteLang(a.siteId) }, siteName(a.siteId)) })), t('Add and open'));
+    if (!ok) return;
+    await addSite(a.siteId);
+    toast(t('Added {name} · sync to download its other articles', { name: siteName(a.siteId) }));
+  }
+  try {
+    const r = await fetch('api/article?id=' + encodeURIComponent(a.id));
+    if (!r.ok) throw new Error(r.status === 404 ? t('it is no longer on the server') : 'HTTP ' + r.status);
+    await OPDB.addArticles([(await r.json()).article]);
+    location.hash = `#/${articlePath(a)}`;
+  } catch (e) {
+    toast(t('Could not open it: {error}', { error: navigator.onLine ? e.message : t('you are offline') }));
+  }
+}
+
+/**
+ * The search page (the magnifier, or Ctrl+K): the sources, narrowed by name as you
+ * type, then the server's articles by title. One of your sources opens its articles;
+ * another can be added. Results from a source this device hasn't added ask to add it
+ * first. Offline, only this device's articles are searched.
+ */
 async function renderSearch() {
   const input = h('input', {
     type: 'search', class: 'search-input', placeholder: t('Search titles and sources'), 'aria-label': t('Search'),
     autocomplete: 'off', enterkeyhint: 'search', value: sessionStorage.getItem('search') || '',
   });
-  const results = h('div', { class: 'search-results' });
-  $view.replaceChildren(h('div', { class: 'search' }, input, results));
+  const sources = h('div', { class: 'search-sources' }), results = h('div', { class: 'search-results' });
+  $view.replaceChildren(h('div', { class: 'search' }, input, sources, results));
 
   let timer = null, seq = 0;
   const run = async () => {
@@ -1132,51 +1182,57 @@ async function renderSearch() {
     sessionStorage.setItem('search', input.value);
     const mine = ++seq;
     if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < SEARCH_MIN) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least three letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.'))); return; }
-    let found, offline = !navigator.onLine;
-    if (!offline) {
-      try {
-        const r = await fetch('api/search?q=' + encodeURIComponent(text));
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        found = await r.json();
-      } catch { offline = true; }
-    }
-    if (offline) { // this device's articles and the source list it has
-      const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
-      const has = (hay) => words.every((w) => hay.includes(w));
-      found = {
-        sites: catalog.filter((s) => has(fold([s.id, s.name, s.short, s.url].join(' ')))).map((s) => s.id),
-        articles: (await OPDB.listArticles()).filter((a) => has(fold(a.title) + ' ' + (a.slug || '').replaceAll('-', ' '))).slice(0, 50),
-      };
-    }
+    const { found, offline } = await searchAll(text);
     if (mine !== seq) return; // a newer search is on its way
     showResults(found, offline);
   };
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, SEARCH_PAUSE_MS); });
+  const HINT = () => h('p', { class: 'hint' }, t('Search article titles on the server, and the sources you can add.'));
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    showSources(); // at once: this device has the list
+    if (input.value.trim()) timer = setTimeout(run, SEARCH_PAUSE_MS);
+    else { seq++; sessionStorage.removeItem('search'); results.replaceChildren(); }
+  });
+  // ↓ and ↑ go through the sources and articles, Enter opens or adds.
+  $view.firstChild.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
+    const stops = [input, ...$view.querySelectorAll('.search-sources button:not(:disabled), .search-results .item a')];
+    const at = stops.indexOf(document.activeElement);
+    if (at < 0) return;
+    e.preventDefault();
+    stops[Math.min(stops.length - 1, Math.max(0, at + step))].focus();
+  });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(); input.blur(); } });
 
-  const added = (id) => settings.sites.includes(id);
-  const addSite = async (id) => {
-    if (!added(id)) settings = await OPDB.saveSettings({ sites: [...settings.sites, id] });
-  };
+  /** The sources that match, or all of them: yours open on the home page, the others can be added. */
+  function showSources() {
+    const text = input.value.trim(), found = matchSources(text);
+    const opener = (s) => h('button', { class: 'source-open', type: 'button', onclick: () => goToSource(s.id) }, ...face(s));
+    const face = (s) => [sourceFace(s.id), h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name)), about(s) ? h('small', { lang: s.lang }, about(s)) : null)];
+    const row = (s) => {
+      if (added(s.id)) return h('div', { class: 'row' }, opener(s));
+      const name = h('span', { class: 'source-open' }, ...face(s));
+      const btn = h('button', { class: 'btn', type: 'button', 'aria-label': `${t('Add')}: ${s.name}` }, t('Add'));
+      btn.addEventListener('click', async () => {
+        await addSite(s.id);
+        navigator.storage?.persist?.();
+        const open = opener(s);
+        name.replaceWith(open);
+        if (document.activeElement === btn) open.focus({ preventScroll: true }); // the button goes off
+        btn.textContent = t('✓ Added'); btn.disabled = true; btn.classList.add('secondary');
+        toast(t('Added {name} · sync to download its articles', { name: s.name }));
+      });
+      return h('div', { class: 'row' }, name, btn);
+    };
+    const group = (label, l) => (l.length ? [h('h2', { class: 'section-title' }, label), h('div', { class: 'panel' }, l.map(row))] : []);
+    sources.replaceChildren(...(text ? [] : [HINT()]),
+      ...group(t('Your sources'), found.filter((s) => added(s.id))), ...group(t('More sources'), found.filter((s) => !added(s.id))));
+  }
 
-  function showResults({ sites, articles, episodes = [] }, offline) {
+  function showResults({ articles, episodes = [] }, offline) {
     // Podcast episodes not downloaded yet go in with the rest, newest first.
     articles = [...articles, ...episodes].sort((x, y) => (y.publishedAt || 0) - (x.publishedAt || 0));
-    const known = sites.filter((id) => site(id) && available(site(id)));
-    const sources = known.length ? [
-      h('h2', { class: 'section-title' }, t('Sources')),
-      h('div', { class: 'panel' }, known.map((id) => {
-        const s = site(id);
-        const btn = h('button', { class: 'btn' + (added(id) ? ' secondary' : ''), type: 'button', disabled: added(id) }, added(id) ? t('✓ Added') : t('Add'));
-        btn.addEventListener('click', async () => {
-          await addSite(id);
-          btn.textContent = t('✓ Added'); btn.disabled = true; btn.classList.add('secondary');
-          toast(t('Added {name} · sync to download its articles', { name: s.name }));
-        });
-        return h('div', { class: 'row' },
-          h('span', { class: 'label' }, flag(s), h('span', { lang: s.lang }, s.name), about(s) ? h('small', { lang: s.lang }, about(s)) : null), btn);
-      })),
-    ] : [];
     const list = h('ul', { class: 'list' }, articles.map((a) => {
       const link = h('a', { href: `#/${articlePath(a)}` },
         h('div', {},
@@ -1191,36 +1247,17 @@ async function renderSearch() {
     }));
     results.replaceChildren(
       offline ? h('p', { class: 'hint' }, t('Offline: searching only the articles on this device.')) : '',
-      ...sources,
       articles.length ? h('h2', { class: 'section-title' }, articles.some((a) => a.media) ? t('Articles and episodes') : t('Articles')) : '',
-      articles.length ? list : (known.length ? '' : h('div', { class: 'empty' }, h('h2', {}, t('Nothing found')), h('p', {}, t('Search looks at article titles and source names.')))));
+      articles.length ? list : (sources.childElementCount ? '' : h('div', { class: 'empty' }, h('h2', {}, t('Nothing found')), h('p', {}, t('Search looks at article titles and source names.')))));
     hideBroken(results);
   }
 
-  /** Open a result: this device's copy, or the server's (asking to add its source first). */
-  async function openResult(a) {
-    if (await OPDB.getArticle(a.id)) { location.hash = `#/${articlePath(a)}`; return; }
-    // Podcasts and videos open on their own page, with a button to keep them offline.
-    if (a.episode || a.media) { location.hash = `#/e/${a.id}`; return; }
-    if (!added(a.siteId)) {
-      const ok = await ask(h('div', {}, t.parts('{source} isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?',
-        { source: h('strong', { lang: siteLang(a.siteId) }, siteName(a.siteId)) })), t('Add and open'));
-      if (!ok) return;
-      await addSite(a.siteId);
-      toast(t('Added {name} · sync to download its other articles', { name: siteName(a.siteId) }));
-    }
-    try {
-      const r = await fetch('api/article?id=' + encodeURIComponent(a.id));
-      if (!r.ok) throw new Error(r.status === 404 ? t('it is no longer on the server') : 'HTTP ' + r.status);
-      await OPDB.addArticles([(await r.json()).article]);
-      location.hash = `#/${articlePath(a)}`;
-    } catch (e) {
-      toast(t('Could not open it: {error}', { error: navigator.onLine ? e.message : t('you are offline') }));
-    }
-  }
-
-  if (input.value.trim()) run(); else results.replaceChildren(h('p', { class: 'hint' }, t('Search article titles on the server, and the sources you can add.')));
+  showSources();
+  if (input.value.trim()) run();
   input.focus();
+  if (selectSearch) input.select();
+  selectSearch = false;
+  if (!catalog.length && await refreshCatalog() && input.isConnected) showSources();
 }
 
 /**
@@ -1315,7 +1352,7 @@ async function renderEpisode(id) {
 function ask(message, yes) {
   return new Promise((resolve) => {
     const close = (v) => { box.remove(); resolve(v); };
-    const box = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === box) close(false); } },
+    const box = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === box) close(false); }, onkeydown: (e) => { if (e.key === 'Escape') close(false); } },
       h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
         message,
         h('div', { class: 'sheet-actions' },
@@ -1324,6 +1361,44 @@ function ask(message, yes) {
     document.body.append(box);
     box.querySelector('.sheet-actions .btn:last-child').focus();
   });
+}
+
+/* ---------- Ctrl+K: search ---------- */
+
+const SEARCH_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
+let selectSearch = false; // the page opens with its text selected, to type over
+// By the key's place, not its letter: it types κ with a Greek keyboard.
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyK' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  e.preventDefault(); // some browsers go to their address bar
+  if (document.querySelector('.sheet-backdrop')) return;
+  const input = $view.querySelector('.search-input');
+  if (route().name === 'search' && input) { scrollTo(0, 0); input.focus(); input.select(); }
+  else { selectSearch = true; location.hash = '#/search'; }
+});
+
+/** Greek letters as Latin ones, so a name is found typed in either alphabet (nea, νεα). */
+const LATIN = { α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', π: 'p', ρ: 'r', σ: 's', τ: 't', υ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o' };
+const latin = (text) => fold(text).replace(/[α-ω]/g, (c) => LATIN[c] || c);
+
+/** The sources whose name, id or site has all the words typed, best first: yours, then those starting with them. */
+function matchSources(text) {
+  const words = latin(text).match(/[\p{L}\p{N}]+/gu) || [];
+  const on = (s) => settings.sites.includes(s.id);
+  const rank = (s) => {
+    const names = [s.name, s.short, s.custom ? '' : s.id].map(latin), first = words[0] || '';
+    return (on(s) ? 0 : 4) + (names.some((n) => n.startsWith(first)) ? 0 : names.some((n) => n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(first))) ? 1 : 2);
+  };
+  const host = (s) => { try { const x = new URL(s.url).hostname.replace(/^www\./, ''); return /youtube/.test(x) ? '' : x; } catch { return ''; } };
+  return catalog.filter((s) => available(s) && words.every((w) => latin([s.name, s.short, s.custom ? '' : s.id, host(s)].join(' ')).includes(w)))
+    .map((s, i) => [s, rank(s), i]).sort((x, y) => x[1] - y[1] || x[2] - y[2]).map(([s]) => s);
+}
+
+/** Show one source's articles on the home page. */
+function goToSource(id) {
+  sessionStorage.setItem('filter', id);
+  sessionStorage.setItem('scroll', '0');
+  if (route().name === 'home') { scrollTo(0, 0); render(); } else location.hash = '#/';
 }
 
 /* ---------- a podcast's episodes ---------- */

@@ -337,6 +337,7 @@
     '{name} has a new icon': 'Νέο εικονίδιο για: {name}',
     '{name} was added, but its icon could not be saved. Add its link again with the icon.': 'Η πηγή {name} προστέθηκε, αλλά το εικονίδιό της δεν αποθηκεύτηκε. Προσθέστε ξανά τον σύνδεσμο μαζί με το εικονίδιο.',
     'That file can’t be read as a picture. Try a PNG or JPG.': 'Το αρχείο δεν διαβάζεται ως εικόνα. Δοκιμάστε PNG ή JPG.',
+    'More sources': 'Περισσότερες πηγές',
     'Add a default source': 'Προσθήκη προεπιλεγμένης πηγής',
     '{name} is a default source already': 'Το {name} είναι ήδη προεπιλεγμένη πηγή',
     'Added {name} as a default source: its first articles are on their way': 'Το {name} προστέθηκε ως προεπιλεγμένη πηγή· τα πρώτα του άρθρα έρχονται',
