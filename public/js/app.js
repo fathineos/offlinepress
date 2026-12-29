@@ -1809,18 +1809,38 @@ function watchImports() {
   }, 15000);
 }
 
+/** The source list from the server. True when it changed; a slow answer that a later one, or a removal, overtook is dropped. */
+let catalogAsk = 0;
+async function refreshCatalog() {
+  if (!navigator.onLine) return false;
+  const ask = ++catalogAsk;
+  try {
+    const r = await fetch('api/sites', { cache: 'no-store', signal: AbortSignal.timeout?.(20000) });
+    if (!r.ok) return false;
+    const { sites, moved = {} } = await r.json();
+    if (ask !== catalogAsk) return false;
+    const changed = JSON.stringify(sites) !== JSON.stringify(catalog);
+    catalog = sites; await OPDB.setMeta('catalog', catalog);
+    // A source that became another (one people added, now a default): the new one is on instead.
+    const move = settings.sites.some((id) => moved[id]);
+    if (move) settings = await OPDB.saveSettings({ sites: [...new Set(settings.sites.map((id) => moved[id] || id))] });
+    return changed || move;
+  } catch { return false; /* offline or slow: the list we have */ }
+}
+
 async function renderSites() {
-  if (navigator.onLine) {
-    try {
-      const r = await fetch('api/sites', { cache: 'no-store' });
-      if (r.ok) {
-        const { sites, moved = {} } = await r.json();
-        catalog = sites; await OPDB.setMeta('catalog', catalog);
-        // A source that became another (one people added, now a default): the new one is on instead.
-        if (settings.sites.some((id) => moved[id])) settings = await OPDB.saveSettings({ sites: [...new Set(settings.sites.map((id) => moved[id] || id))] });
-      }
-    } catch { /* use cached catalog */ }
+  // Drawn at once from the list this device has; the server's comes in when it answers.
+  if (!catalog.length) await refreshCatalog();
+  else {
+    const own = () => JSON.stringify(catalog.filter((s) => s.custom)), before = own();
+    refreshCatalog().then((changed) => {
+      if (!changed || !sections.isConnected) return;
+      sections.replaceChildren(...siteSections());
+      if (own() !== before && !document.activeElement?.closest?.('.account form')) drawAccount();
+      watchImports();
+    });
   }
+  const sections = h('div', { class: 'site-sections' });
   watchImports();
   const all = await OPDB.listArticles();
   const localCount = (id) => all.filter((a) => a.siteId === id).length;
@@ -1850,7 +1870,7 @@ async function renderSites() {
     podcast: [t('Podcasts'), t('The latest episodes are downloaded so you can listen offline.')],
     video: [t('Video'), t('The latest videos from these YouTube channels are downloaded so you can watch offline.')],
   };
-  const siteSections = catalog.length
+  const siteSections = () => (catalog.length
     ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k && available(s))]).filter(([, list]) => list.length).flatMap(([k, list]) => [
       // None of this kind on yet: one tap turns them all on.
       list.some((s) => settings.sites.includes(s.id))
@@ -1866,7 +1886,7 @@ async function renderSites() {
       h('div', { class: 'panel' }, list.map(siteRow)),
     ])
     : [h('h2', { class: 'section-title' }, t('Sites')),
-      h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.'))))];
+      h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.'))))]);
 
   const toggle = (key, label, hint) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
@@ -1894,13 +1914,14 @@ async function renderSites() {
   }
 
   const conn = OPSync.connection();
+  sections.replaceChildren(...siteSections());
   $view.replaceChildren(
     isSecureContext ? '' : h('div', { class: 'notice' },
       h('strong', {}, t('Limited offline mode.') + ' '),
       t('This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline.') + ' ',
       t('Article text is still saved. Open it over HTTPS for full offline reading.')),
     accountSection(),
-    ...siteSections,
+    sections,
 
     h('h2', { class: 'section-title' }, t('Syncing')),
     h('div', { class: 'panel' },
@@ -2197,7 +2218,8 @@ function ownSources() {
     toast(r.builtin ? t('{name} is already here: turned it on', { name: r.name })
       : r.limited ? t('Added {name}, with limited access: the site blocks its full articles, so you get titles and the start of each. Press sync to download', { name: r.name })
       : t('Added {name}. Press sync to download', { name: r.name }));
-    await render(); // the list from the server, with the new source in its section
+    await refreshCatalog(); // with the new source in its section
+    await render();
   };
   const form = h('form', { class: 'signin', onsubmit: (e) => { e.preventDefault(); send(); } }, h('label', { class: 'field' }, h('span', {}, t('Add a website, an RSS feed, a podcast, or a YouTube channel or playlist'), ' ', h('small', { class: 'try-tag' }, t('(works with most sites)'))),
       h('span', { class: 'inline-send' }, link, go)),
@@ -2212,6 +2234,7 @@ function ownSources() {
         const res = await fetch(`api/sources/${s.id}`, { method: 'DELETE' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         if (settings.sites.includes(s.id)) await toggleSite(s.id, false);
+        catalogAsk++; // an answer under way still has it
         catalog = catalog.filter((c) => c.id !== s.id);
         await OPDB.setMeta('catalog', catalog);
         toast(t('Removed {name}', { name: s.name }));
