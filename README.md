@@ -264,8 +264,17 @@ home page is behind a challenge may still have an open feed. Then:
   disguise, one page at a time, `BROWSER_PER_HOUR` a site, `BROWSER_GAP_SECONDS` apart;
   no pictures, media or other sites' requests). A slow background crawl does the same for
   those sites' newest articles nobody opened yet (`CRAWL_PER_HOUR` a site, default 6, on its
-  own budget; of the last `CRAWL_DAYS`; a site that blocks it rests `CRAWL_PAUSE_HOURS`);
-  its tries show in the source's *Log* as *Background crawl*. Otherwise: a feed whose items are
+  own budget; of the last `CRAWL_DAYS`; a site that keeps blocking it rests, see below);
+  its tries show in the source's *Log* as *Background crawl*. Video and podcast downloads
+  have the same kind of limits, per site (youtube.com, or the host of a show's audio;
+  `server/throttle.js`): `MEDIA_PER_HOUR` for the scheduled runs (default 6; the rest wait
+  for the next run, logged as *later*), `MEDIA_REQUEST_PER_HOUR` apart for what devices ask
+  for (default 30; they wait their turn), and `MEDIA_GAP_SECONDS` after each one (20).
+  Both have a circuit breaker per site (`server/breaker.js`): `BREAKER_TRIPS` refusals in a
+  row (default 2; 403, 429, "not a bot", a challenge; not a private video) rest the site
+  `MEDIA_PAUSE_HOURS` / `CRAWL_PAUSE_HOURS` (6); then one try goes through, and if it's
+  refused too the next rest is twice as long, up to `BREAKER_MAX_HOURS` (48). A resting
+  site shows on its sources' rows in the admin area. Otherwise: a feed whose items are
   mostly audio is a podcast (the server keeps its newest 3 episodes, as for channels).
 - A feed `sites.json` already has is that source (the app turns it on). A feed someone added
   before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and

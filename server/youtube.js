@@ -1,6 +1,7 @@
 // YouTube channels as sources: the channel's RSS feed lists new videos and
 // yt-dlp downloads them (video or audio only) so they can be watched offline.
 import fs from 'node:fs';
+import { mediaTurn, poolOf } from './throttle.js';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import Parser from 'rss-parser';
@@ -233,6 +234,13 @@ export async function storeVideo(site, it, why = 'run') {
   const kind = site.media === 'audio' ? 'audio' : 'video';
   const id = hash(it.link);
   if (q.hasArticle.get(id)) return false;
+  // YouTube's limits (throttle.js): a run that may not now leaves it for the next one.
+  let done, failure = null;
+  try { done = await mediaTurn(it.link, poolOf(why), site.id); } catch (e) {
+    log(`  [${site.id}] later ${it.link}: ${e.message}`);
+    sourceLog(site.id, null, 'later', { title: it.title || it.link, detail: e.message, why });
+    throw e;
+  }
   try {
     const who = { siteId: site.id, title: it.title || '', startedAt: Date.now() };
     videoProgress.set(id, { ...who, phase: 'starting' });
@@ -275,6 +283,7 @@ export async function storeVideo(site, it, why = 'run') {
     sourceLog(site.id, true, 'downloaded', { title: info.title || it.title, why, bytes, seconds: Math.round((Date.now() - t0) / 1000) });
     return true;
   } catch (e) {
+    failure = e;
     // Age-restricted or members-only videos need a signed-in account: never retry.
     if (/confirm your age|members-only|Join this channel|Private video/i.test(e.message)) q.markDead.run(it.link, Date.now());
     else q.putFailure.run(it.link, Date.now());
@@ -284,6 +293,7 @@ export async function storeVideo(site, it, why = 'run') {
     throw e;
   } finally {
     videoProgress.delete(id);
+    done(failure);
   }
 }
 
@@ -322,7 +332,7 @@ export async function fetchYouTubeSite(site, why = 'run') {
 
   let added = 0;
   for (const it of items) { // one at a time: these are big downloads
-    try { if (await storeVideo(site, it, why)) added++; } catch { /* logged; tried again next run */ }
+    try { if (await storeVideo(site, it, why)) added++; } catch (e) { if (e.later) break; /* logged; tried again next run */ }
   }
   return { added, listing };
 }

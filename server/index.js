@@ -5,7 +5,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { config, mayGoOnline, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
-import { fetchAll, fetchFull, fetchMedia, startCrawl, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
+import { crawlBreaker, fetchAll, fetchFull, fetchMedia, startCrawl, fetchNews, fixStoredPictures, lastMediaRun, loadSites, runsNow } from './fetcher.js';
 import { browserPermitted, setBrowserPermit } from './browser.js';
 import { convertOriginals, getImage, imageSize, prepareOwnSourceImages, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
@@ -14,6 +14,7 @@ import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare, requestQueue } from './episodes.js';
 import { episodePreview as podcastPreview, listPodcastSite, storeProgress } from './podcast.js';
 import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
+import { mediaBreaker } from './throttle.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, foldIntoDefaults, sourceMoves } from './sources.js';
@@ -496,6 +497,8 @@ function adminSources() {
       return {
         id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
         browser: s.limited ? browserPermitted(s.url || s.feed) : undefined,
+        // Sites resting after refusing us (the circuit breakers): downloads, the crawl.
+        resting: [...mediaBreaker.restingFor(s.id), ...crawlBreaker.restingFor(s.id)],
         lastRun: st?.last_run || null, lastOk: st?.last_ok || null, lastError: st?.last_error || null, lastAdded: st?.added ?? null, addedTotal: st?.added_total || 0,
         stored: stored.get(s.id) || 0, listed: listed.get(s.id) || 0,
         devices: { week: d?.week || 0, month: d?.month || 0, total: d?.total || 0 },

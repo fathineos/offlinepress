@@ -1,6 +1,7 @@
 // Podcasts as sources: the feed's <enclosure> is the audio file, downloaded
 // as is (no yt-dlp needed) so episodes can be played offline.
 import fs from 'node:fs';
+import { mediaTurn, poolOf } from './throttle.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -213,6 +214,14 @@ export async function storeEpisode(site, it, why = 'run') {
   const id = episodeId(it);
   if (storing.has(id) || q.hasArticle.get(id)) return false;
   storing.add(id);
+  // The audio host's limits (throttle.js): a run that may not now leaves it for the next one.
+  let done, failure = null;
+  try { done = await mediaTurn(it.enclosure.url, poolOf(why), site.id); } catch (e) {
+    storing.delete(id);
+    log(`  [${site.id}] later ${it.title}: ${e.message}`);
+    sourceLog(site.id, null, 'later', { title: it.title, detail: e.message, why });
+    throw e;
+  }
   try {
     const ext = extOf(it.enclosure);
     if (!ext) { q.markDead.run(it.enclosure.url, Date.now()); log(`  [${site.id}] skip ${it.title}: not mp3/m4a (${it.enclosure.type})`); sourceLog(site.id, null, 'not-audio', { title: it.title, detail: it.enclosure.type, why }); return false; }
@@ -241,6 +250,7 @@ export async function storeEpisode(site, it, why = 'run') {
 
     return true;
   } catch (e) {
+    failure = e;
     q.putFailure.run(it.enclosure.url, Date.now());
     for (const f of fs.readdirSync(mediaDir)) if (f.startsWith(id)) fs.rmSync(path.join(mediaDir, f), { force: true });
     log(`  [${site.id}] skip ${it.title}: ${e.message}`);
@@ -249,6 +259,7 @@ export async function storeEpisode(site, it, why = 'run') {
   } finally {
     storing.delete(id);
     storeProgress.delete(id);
+    done(failure);
   }
 }
 
@@ -267,7 +278,7 @@ export async function fetchPodcastSite(site, why = 'run') {
   const items = pickEpisodes(site, all, episodeId, (it) => it.enclosure.url);
   let added = 0;
   for (const it of items) { // one at a time: big downloads
-    try { if (await storeEpisode(site, { ...it, feedTitle: feed.title, cover }, why)) added++; } catch { /* logged */ }
+    try { if (await storeEpisode(site, { ...it, feedTitle: feed.title, cover }, why)) added++; } catch (e) { if (e.later) break; /* logged */ }
   }
   return added;
 }

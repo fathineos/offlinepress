@@ -61,6 +61,17 @@ export const config = {
   crawlPerHour: num(process.env.CRAWL_PER_HOUR, 6),
   crawlDays: num(process.env.CRAWL_DAYS, 3),
   crawlPauseHours: num(process.env.CRAWL_PAUSE_HOURS, 6),
+  // Video and podcast downloads, per site (youtube.com, or the host of a show's audio),
+  // as the crawl's: so many an hour for the scheduled runs and apart for what devices ask
+  // for, a gap after each download, and a rest after the site refuses (403, 429).
+  mediaPerHour: num(process.env.MEDIA_PER_HOUR, 6),
+  mediaRequestPerHour: num(process.env.MEDIA_REQUEST_PER_HOUR, 30),
+  mediaGapMs: num(process.env.MEDIA_GAP_SECONDS, 20) * 1000,
+  mediaPauseHours: num(process.env.MEDIA_PAUSE_HOURS, 6),
+  // The circuit breaker for both (breaker.js): so many refusals in a row make a site rest
+  // (the first rest MEDIA_/CRAWL_PAUSE_HOURS, then twice as long each time up to this).
+  breakerTrips: num(process.env.BREAKER_TRIPS, 2),
+  breakerMaxHours: num(process.env.BREAKER_MAX_HOURS, 48),
   // SIGNIN_NO_CODE=1 (staging): signing in takes only the email address, no code,
   // the admin's too: anyone who can open it can sign in as anyone.
   signInNoCode: process.env.SIGNIN_NO_CODE === '1',

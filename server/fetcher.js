@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import Parser from 'rss-parser';
+import { Breaker } from './breaker.js';
 import { config, mayGoOnline, online } from './config.js';
 import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
@@ -419,12 +420,13 @@ export const fetchAll = () => Promise.all([fetchNews(), fetchMedia()]);
 /*
  * The slow background crawl: sites that agreed to a real browser (Permit crawling),
  * one of their newest articles nobody opened yet a site, every 60/CRAWL_PER_HOUR
- * minutes, on its own budget (server/browser.js). A site that blocks it rests
- * CRAWL_PAUSE_HOURS; an article that isn't one (no readable text) is simply skipped.
+ * minutes, on its own budget (server/browser.js). A site that keeps blocking it rests
+ * (crawlBreaker: CRAWL_PAUSE_HOURS, longer each time); an article that isn't one (no
+ * readable text) is simply skipped.
  */
 const nextToCrawl = db.prepare(`SELECT id FROM articles a WHERE site_id = ? AND archived = 0 AND published_at > ?
   AND NOT EXISTS (SELECT 1 FROM full_tries f WHERE f.id = a.id) ORDER BY published_at DESC LIMIT 1`);
-const crawlRest = new Map(); // site id -> resting until
+export const crawlBreaker = new Breaker('crawl', () => config.crawlPauseHours);
 let crawling = false;
 
 export async function crawlTick() {
@@ -432,16 +434,14 @@ export async function crawlTick() {
   crawling = true;
   try {
     for (const site of loadSites().filter((s) => s.limited && browserPermitted(s.url || s.feed))) {
-      if ((crawlRest.get(site.id) || 0) > Date.now()) continue;
       const r = nextToCrawl.get(site.id, Date.now() - config.crawlDays * 86400e3);
-      if (!r) continue;
+      if (!r || crawlBreaker.may(site.id, site.id)) continue;
       const go = () => fetchFull(r.id, 'crawl');
       // Staging (NO_EXTERNAL): online only for sources people added, as for the rest of them.
       const out = await (site.custom || site.shared ? online.run(true, go) : go());
-      if (out.state === 'blocked' && /HTTP|challenge|checking|browser/i.test(out.why || '')) {
-        crawlRest.set(site.id, Date.now() + config.crawlPauseHours * 3600e3);
-        log(`  [${site.id}] crawl: blocked, resting ${config.crawlPauseHours} h`);
-      }
+      if (out.state === 'full') crawlBreaker.ok(site.id);
+      else if (out.state === 'blocked' && /HTTP|challenge|checking|browser/i.test(out.why || '')) crawlBreaker.refused(site.id, out.why);
+      else crawlBreaker.neither(site.id);
     }
   } finally { crawling = false; }
 }
