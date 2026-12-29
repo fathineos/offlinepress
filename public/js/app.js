@@ -427,11 +427,16 @@ function route() {
 }
 
 let lastRoute = null, lastArticle = null;
+let backToShow = false; // the article was opened from a show's episodes: back goes there
+/** The reader's back button: to the list, or to the show's episodes it was opened from. */
+const readerBack = () => h('a', { class: 'icon-btn', href: '#/', 'aria-label': backToShow ? t('Back') : t('Back to list'), title: t('Back'),
+  onclick: (e) => { if (backToShow && history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
 async function render() {
   const r = route();
   // Opening an article marks it read; a redraw of the same one (after a sync,
   // say) doesn't, so "mark unread" in the reader sticks.
   const opened = r.name === 'article' && !(lastRoute === 'article' && lastArticle === r.id);
+  if (r.name === 'article' && lastArticle !== r.id) backToShow = lastRoute === 'show' || lastRoute === 'episode'; // not after "next"
   lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
   // The gear is lit on the settings pages; tapping it there goes back to the list.
@@ -774,7 +779,7 @@ async function renderArticle(id, opened = false) {
 
   const reader = h('article', { class: 'reader' },
     h('div', { class: 'reader-tools' },
-      h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
+      readerBack(),
       h('div', { class: 'group' },
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Smaller text'), onclick: font(-0.1) }, 'A−'),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Larger text'), onclick: font(0.1) }, 'A+'),
@@ -792,7 +797,7 @@ async function renderArticle(id, opened = false) {
     limitedNote,
     // The end of the article: the top row's Back, Share and Star again, and the vote.
     ((v) => h('div', { class: 'reader-tools bottom' },
-      h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
+      readerBack(),
       h('div', { class: 'group' }, v.yes, v.no, shareButton(a), starButton(),
         // › as a swipe left does: marked read, on to the next unread item.
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('Mark as read and open the next unread'), title: t('Mark as read · next unread'), onclick: doneAndNext },
@@ -1151,7 +1156,8 @@ async function renderEpisode(id) {
   const player = src ? h(isVideo ? 'video' : 'audio', { class: 'player', controls: true, preload: 'metadata', playsinline: true, src, poster: isVideo ? a.image : null }) : null;
   $view.replaceChildren(h('article', { class: 'reader' },
     h('div', { class: 'reader-tools' },
-      h('a', { class: 'icon-btn', href: '#/search', 'aria-label': t('Back to search'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
+      // Back where it was opened from: search, or a show's episodes.
+      h('a', { class: 'icon-btn', href: '#/search', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7')),
       h('div', { class: 'group' }, shareButton(a, () => { if (route().name === 'episode' && route().id === id) renderEpisode(id); }))),
     h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),
     h('h1', { lang: a.lang || null }, a.title),
@@ -1268,7 +1274,9 @@ async function renderShow(siteId) {
     cells.set(e.id, cell);
     return h('li', { 'data-id': e.id },
       h('div', { class: 'ep-text' },
-        h('b', { lang: s.lang }, e.title),
+        // The episode's page (its notes, and the player once it's here; the reader if on this device).
+        h('a', { class: 'ep-title', href: `#/e/${e.id}`, 'aria-label': t('Open {title}', { title: e.title }) },
+          h('b', { lang: s.lang }, e.title, h('span', { class: 'ep-open', 'aria-hidden': 'true' }, svg('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')))),
         h('small', {}, [e.publishedAt ? new Date(e.publishedAt).toLocaleDateString(OPI18N.locale) : null, e.duration ? clock(e.duration) : null, `~${mb(size(e))}`].filter(Boolean).join(' · '))),
       cell);
   }));

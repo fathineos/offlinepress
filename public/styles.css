@@ -466,3 +466,7 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .admin .source-log .log-text { overflow-wrap: anywhere; }
 .admin .source-log .log-meta { grid-column: 2; color: var(--muted); }
 .admin .source-log .log-meta:empty { display: none; }
+/* A show's episodes: the title opens the episode. */
+.ep-text .ep-title { color: inherit; text-decoration: none; }
+.ep-text .ep-open { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--accent); }
+.ep-text .ep-open svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

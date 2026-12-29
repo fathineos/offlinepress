@@ -332,6 +332,7 @@
     '{n} account in all.': '{n} λογαριασμός συνολικά.',
     '{n} accounts in all.': '{n} λογαριασμοί συνολικά.',
     'Devices: {n} ever.': 'Συσκευές: {n} συνολικά.',
+    'Open {title}': 'Άνοιγμα: {title}',
     'Reload article': 'Επαναφόρτωση άρθρου',
     'Importing: its first articles are on their way…': 'Εισαγωγή: τα πρώτα άρθρα του έρχονται…',
     'Importing: its first episodes are on their way. Videos can take a few minutes.': 'Εισαγωγή: τα πρώτα επεισόδια έρχονται. Τα βίντεο μπορεί να χρειαστούν μερικά λεπτά.',
