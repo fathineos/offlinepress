@@ -82,7 +82,7 @@ const RESEND_S = 60; // between two emails to one address
 const PER_EMAIL_HOUR = 10, PER_IP_HOUR = 10;
 
 /** Whether signing in is on: a mail server to send the codes. */
-export const signInEnabled = () => Boolean(config.smtpUrl && config.mailFrom);
+export const signInEnabled = () => Boolean(config.signInNoCode || (config.smtpUrl && config.mailFrom));
 
 let mailer = null;
 const transport = () => (mailer ||= config.smtpUrl === 'log'
@@ -174,6 +174,12 @@ export async function startLogin(req, prefix, body) {
   if (!signInEnabled()) return [503, { error: 'off' }];
   const email = cleanEmail(body?.email);
   if (!email) return [400, { error: 'email' }];
+  // Staging: signed in at once, without a code (the admin too).
+  if (config.signInNoCode) {
+    const s = signIn(req, prefix, keyed(email));
+    return [200, { ok: true, id: s.id }, { 'set-cookie': s.cookie }];
+  }
+  if (!config.smtpUrl || !config.mailFrom) return [503, { error: 'off' }];
   const now = Date.now(), hour = now - 3600e3, eh = keyed(email), ih = keyed('ip:' + clientIp(req));
   const to = q.sentTo.get(eh, hour);
   if (to.last && now - to.last < RESEND_S * 1000) return [429, { error: 'wait', retryAfter: Math.ceil(RESEND_S - (now - to.last) / 1000) }];

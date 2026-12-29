@@ -619,8 +619,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
     if (url.pathname === '/api/logout' && req.method === 'POST') return send(req, res, 200, { ok: true }, { 'set-cookie': logout(req, prefix), 'cache-control': 'no-store' });
     if (url.pathname === '/api/login' && req.method === 'POST') {
-      const [status, body] = await startLogin(req, prefix, await readJson(req, 4096));
-      return send(req, res, status, body, { 'cache-control': 'no-store' });
+      const [status, body, headers] = await startLogin(req, prefix, await readJson(req, 4096));
+      return send(req, res, status, body, { 'cache-control': 'no-store', ...headers });
     }
     if (url.pathname === '/api/login/verify' && req.method === 'POST') {
       const [status, body, headers] = verifyLogin(req, prefix, await readJson(req, 4096));

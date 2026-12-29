@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import Parser from 'rss-parser';
-import { config, online } from './config.js';
+import { config, mayGoOnline, online } from './config.js';
 import { db, q, fillSlugs, contentOf, sourceLog } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchWithTimeout, hash, isThemeImage, mapLimit, log, itemDate, samePictureKey } from './util.js';
@@ -138,6 +138,7 @@ export function fetchFull(id, pool = 'open') {
   const r = q.articleById.get(id);
   const site = r && loadSites().find((s) => s.id === r.site_id);
   if (!r || !site?.limited || r.archived) return Promise.resolve({ state: 'no' });
+  if (!mayGoOnline()) return Promise.resolve({ state: 'later' }); // NO_EXTERNAL: not tried (nor counted as blocked)
   const tried = q.fullTry.get(id);
   if (tried) return Promise.resolve({ state: tried.ok ? 'full' : 'blocked' });
   if (fullRunning.has(id)) return fullRunning.get(id);

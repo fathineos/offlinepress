@@ -2294,6 +2294,11 @@ function drawAccount() {
   code.addEventListener('input', updateGo);
   code.addEventListener('change', updateGo); // filled in from the email by the keyboard
   const again = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+      if (r.ok) { // beta: signed in without a code
+        account = { ...account, user: { id: r.id, email: address, since: null } };
+        await OPDB.setMeta('account', account);
+        await refreshAccount(); drawAccount(); toast(t('Signed in')); return;
+      }
     again.disabled = true; msg.textContent = '';
     const r = await post('api/login', { email: pending.email, lang: OPI18N.lang });
     again.disabled = false;

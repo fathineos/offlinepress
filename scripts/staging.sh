@@ -94,12 +94,12 @@ if [ -n "$kept" ]; then
   extra="-e SITES_FILE=/data/sites.json"
 fi
 
-# For now (trying out sources of your own): adding one goes online, nothing else does.
-# Drop OWN_SOURCES_ONLINE=1 to make staging fully offline again.
+# Fully offline: nothing goes out (add OWN_SOURCES_ONLINE=1 to let adding a source,
+# and the work for sources people added, go online).
 # shellcheck disable=SC2086
 docker run -d --restart unless-stopped --name "$NAME" \
   -p "127.0.0.1:$PORT:8080" -v "$VOLUME:/data" --env-file .env \
-  -e NO_EXTERNAL=1 -e OWN_SOURCES_ONLINE=1 -e BASE_PATH=$BASE $extra \
+  -e NO_EXTERNAL=1 -e SIGNIN_NO_CODE=1 -e BASE_PATH=$BASE $extra \
   "$IMAGE" >/dev/null
 
 sleep 4

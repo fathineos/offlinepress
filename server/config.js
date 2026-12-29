@@ -61,6 +61,9 @@ export const config = {
   crawlPerHour: num(process.env.CRAWL_PER_HOUR, 6),
   crawlDays: num(process.env.CRAWL_DAYS, 3),
   crawlPauseHours: num(process.env.CRAWL_PAUSE_HOURS, 6),
+  // SIGNIN_NO_CODE=1 (staging): signing in takes only the email address, no code,
+  // the admin's too: anyone who can open it can sign in as anyone.
+  signInNoCode: process.env.SIGNIN_NO_CODE === '1',
   // NO_EXTERNAL=1 (staging): never contact another server. No scheduled runs, no
   // yt-dlp, and fetch() refuses any address but this machine; it serves what it has.
   noExternal: process.env.NO_EXTERNAL === '1',
