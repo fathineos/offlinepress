@@ -1775,8 +1775,6 @@ function peopleSection(s, d, tile) {
   return [
     h('p', { class: 'hint' }, t('People who synced')),
     h('div', { class: 'tiles' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
-    h('p', { class: 'hint small' }, [t('Someone signed in on two devices counts once; devices not signed in count one each.'),
-      t.n(s.accounts, '{n} account in all.', '{n} accounts in all.'), t('Devices: {n} ever.', { n: d.total })].join(' ')),
   ];
 }
 
