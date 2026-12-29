@@ -1,5 +1,6 @@
 // The app's icons, drawn here and written to public/icons (and public/icons/beta,
-// the same mark on a darker red tile). Run after changing the drawing: npm run icons
+// the same mark on a darker red tile), with iPhone and iPad startup screens.
+// Run after changing the drawing: npm run icons
 import fs from 'node:fs';
 import sharp from 'sharp';
 
@@ -15,6 +16,21 @@ const mark = `
   <path d="M348 190v138m-50-48 50 50 50-50" stroke="${ACC}" stroke-width="36" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
 // The mark, scaled about the middle (maskable and iPhone icons keep it inside their safe area).
 const scaled = (k) => `<g transform="translate(256 271) scale(${k}) translate(-256 -271)">${mark}</g>`;
+// Apple screens: [CSS width, CSS height, pixel ratio], portrait.
+const SCREENS = [
+  [440, 956, 3], [402, 874, 3], [430, 932, 3], [393, 852, 3], [428, 926, 3], [390, 844, 3], [375, 812, 3],
+  [414, 896, 3], [414, 896, 2], [414, 736, 3], [375, 667, 2], [320, 568, 2],
+  [1032, 1376, 2], [1024, 1366, 2], [834, 1210, 2], [834, 1194, 2], [820, 1180, 2], [834, 1112, 2], [810, 1080, 2], [768, 1024, 2], [744, 1133, 2],
+];
+const splash = (W, H, tile, beta) => {
+  const u = Math.min(W, H) / 390; // the size it's drawn at on a 390-wide phone
+  const m = 150 * u, cx = W / 2, cy = H / 2 - 40 * u;
+  const name = `<text x="${cx}" y="${cy + m * 0.62 + 44 * u}" text-anchor="middle" font-family="Literata, 'Noto Serif', Georgia, 'DejaVu Serif', serif" font-weight="700" font-size="${36 * u}" fill="${PAPER}">Offline<tspan fill="${beta ? PAPER : '#e07a62'}">Press</tspan></text>`;
+  const tag = beta ? `<rect x="${cx - 34 * u}" y="${cy + m * 0.62 + 64 * u}" width="${68 * u}" height="${24 * u}" rx="${5 * u}" fill="${PAPER}"/>
+    <text x="${cx}" y="${cy + m * 0.62 + 81 * u}" text-anchor="middle" font-family="'DejaVu Sans', sans-serif" font-weight="700" font-size="${14 * u}" letter-spacing="${u}" fill="${tile}">BETA</text>` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${tile}"/>
+    <g transform="translate(${cx - m / 2} ${cy - m / 2}) scale(${m / 512})">${mark}</g>${name}${tag}</svg>`;
+};
 const svg = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${inner}</svg>\n`;
 
 for (const [dir, tile] of Object.entries(TILES)) {
@@ -28,5 +44,21 @@ for (const [dir, tile] of Object.entries(TILES)) {
   await png(rounded, 512, 'icon-512.png');
   await png(full(0.8), 512, 'icon-maskable-512.png'); // Android crops to a circle or squircle
   await png(full(0.86), 180, 'apple-touch-icon.png'); // iOS rounds the corners itself
+  // iPhone and iPad startup screens (design C): the mark and the name on the tile's colour;
+  // beta's with a BETA tag. One per screen (CSS size × pixel ratio, portrait; iPads also landscape).
+  for (const [w, h, r] of SCREENS) {
+    for (const land of r === 2 && w >= 744 ? [false, true] : [false]) {
+      const [W, H] = land ? [h * r, w * r] : [w * r, h * r];
+      await sharp(Buffer.from(splash(W, H, tile, dir === 'beta'))).png({ compressionLevel: 9 }).toFile(`${out}/splash-${W}x${H}.png`);
+    }
+  }
   console.log('icons:', out);
 }
+
+// The startup screens' <link> tags, between the markers in index.html.
+const tags = SCREENS.flatMap(([w, h, r]) => (r === 2 && w >= 744 ? ['portrait', 'landscape'] : ['portrait']).map((o) => {
+  const [W, H] = o === 'landscape' ? [h * r, w * r] : [w * r, h * r];
+  return `  <link rel="apple-touch-startup-image" href="icons/splash-${W}x${H}.png" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${r}) and (orientation: ${o})">`;
+}));
+const index = fs.readFileSync('public/index.html', 'utf8');
+fs.writeFileSync('public/index.html', index.replace(/(  <!-- startup screens: npm run icons -->\n)[\s\S]*?(  <!-- \/startup screens -->)/, `$1${tags.join('\n')}\n$2`));

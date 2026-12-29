@@ -591,7 +591,7 @@ function loadStatic(file, rel, prefix, stamp) {
   // The beta app (served under a path ending in "beta") installs under a name of its own.
   if (rel === 'manifest.webmanifest' && /beta$/.test(prefix)) {
     const m = JSON.parse(body);
-    body = Buffer.from(JSON.stringify({ ...m, name: `${m.name} beta`, short_name: `${m.short_name} β` }));
+    body = Buffer.from(JSON.stringify({ ...m, name: `${m.name} beta`, short_name: `${m.short_name} β`, background_color: '#a8432f' })); // its splash: its icon's red
   }
   const type = TYPES[ext] || 'application/octet-stream';
   const etag = '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16) + '"';
