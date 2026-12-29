@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import Parser from 'rss-parser';
 import { config } from './config.js';
@@ -13,8 +14,13 @@ const parser = new Parser({
   customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
 });
 
+/** The sources sites.json offers everyone. */
+export const builtinSites = () => JSON.parse(fs.readFileSync(config.sitesFile, 'utf8'));
+
+const customRows = db.prepare('SELECT site FROM custom_sources ORDER BY created_at');
+/** Every source the server fetches: sites.json, then those people added (custom: true). */
 export function loadSites() {
-  return JSON.parse(fs.readFileSync(config.sitesFile, 'utf8'));
+  return [...builtinSites(), ...customRows.all().map((r) => ({ ...JSON.parse(r.site), custom: true }))];
 }
 
 function itemImage(item) {
@@ -23,6 +29,27 @@ function itemImage(item) {
 }
 
 const RETRY_LIMIT = 3;
+
+const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/**
+ * A limited-access source's article (its pages block us): what the feed itself
+ * gives, its picture and teaser. The page is not asked for.
+ */
+function teaserOf(it) {
+  const html = it['content:encoded'] || it.content || '';
+  let pic = itemImage(it) || /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i.exec(html)?.[1] || null;
+  try { pic = pic ? new URL(pic.replace(/&amp;/g, '&'), it.link).href : null; } catch { pic = null; }
+  const text = String(it.contentSnippet || '').replace(/\s*The post .* appeared first on .*$/s, '').replace(/\s+/g, ' ').trim();
+  const image = pic && /^https?:\/\//i.test(pic) ? hash(pic) : null;
+  return {
+    images: image ? [[image, pic]] : [],
+    image: image ? `img/${image}` : null,
+    excerpt: text.slice(0, 400) || null,
+    content: text ? `<p>${escHtml(text)}</p>` : '', // the app says the rest is on the site
+    wordCount: text.split(/\s+/).filter(Boolean).length,
+  };
+}
 
 // Some feeds glue alternate titles together ("Title|||Title").
 const cleanTitle = (t) => (t || '').split('|||')[0].replace(/\s+/g, ' ').trim();
@@ -53,6 +80,16 @@ async function fetchSite(site) {
 
   let added = 0;
   await mapLimit(items, config.concurrency, async (it) => {
+    if (site.limited) {
+      const a = teaserOf(it);
+      for (const [h, u] of a.images) q.putImage.run(h, u, Date.now());
+      prepareImages(a.images.map(([h]) => h));
+      q.insertArticle.run(hash(it.link), site.id, it.link, cleanTitle(it.title) || it.link, it.creator || null,
+        a.excerpt, a.content, a.image, site.lang || null, a.wordCount, itemDate(it) || Date.now(), Date.now());
+      fillSlugs();
+      added++;
+      return;
+    }
     try {
       const r = await fetchWithTimeout(it.link, { headers: { accept: 'text/html,application/xhtml+xml' } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -79,14 +116,67 @@ async function fetchSite(site) {
   return added;
 }
 
+/* ---------- limited access: one plain try at the whole article, when it's opened ---------- */
+
+const FULL_GAP_MS = 3000; // between two tries at one site (the crawl delay sites usually ask for)
+const fullNext = new Map(); // host -> when the next try may go
+const fullRunning = new Map(); // article id -> its try
+
+/**
+ * The whole article of a limited-access source, tried once with the server's usual
+ * request (no disguise: a block stays a block). {state}: 'full' (in articles now,
+ * also when an earlier try got it), 'blocked' (tried, kept as the teaser), 'no'
+ * (not a limited source's article, or archived).
+ */
+export function fetchFull(id) {
+  const r = q.articleById.get(id);
+  const site = r && loadSites().find((s) => s.id === r.site_id);
+  if (!r || !site?.limited || r.archived) return Promise.resolve({ state: 'no' });
+  const tried = q.fullTry.get(id);
+  if (tried) return Promise.resolve({ state: tried.ok ? 'full' : 'blocked' });
+  if (fullRunning.has(id)) return fullRunning.get(id);
+  const run = (async () => {
+    const host = new URL(r.url).host;
+    const at = Math.max(Date.now(), fullNext.get(host) || 0);
+    fullNext.set(host, at + FULL_GAP_MS);
+    if (at > Date.now()) await new Promise((ok) => setTimeout(ok, at - Date.now()));
+    let why;
+    try {
+      const res = await fetchWithTimeout(r.url, { headers: { accept: 'text/html,application/xhtml+xml' } });
+      const html = res.ok && !res.headers.get('cf-mitigated') ? await res.text() : (res.body?.cancel().catch(() => {}), null);
+      if (!html) why = `HTTP ${res.status}${res.headers.get('cf-mitigated') ? ' (Cloudflare challenge)' : ''}`;
+      else if (/<title>\s*(Just a moment|Attention Required|Access denied)/i.test(html.slice(0, 5000))) why = 'a "checking your browser" page';
+      else {
+        const art = await extract(html, res.url || r.url, { title: r.title, creator: r.byline, contentSnippet: r.excerpt }, { contentSelector: site.contentSelector });
+        if (!art) why = 'no readable article';
+        else {
+          for (const [h, u] of art.images) q.putImage.run(h, u, Date.now());
+          prepareImages(art.images.map(([h]) => h));
+          q.setFull.run(art.content, art.excerpt, art.byline, art.image, art.wordCount, id);
+          q.putFullTry.run(id, Date.now(), 1, null);
+          log(`  [${site.id}] whole article: ${r.url}`);
+          return { state: 'full' };
+        }
+      }
+    } catch (e) { why = e.message; }
+    log(`  [${site.id}] whole article blocked: ${r.url}: ${why}`);
+    return { state: 'blocked' };
+  })().finally(() => fullRunning.delete(id));
+  fullRunning.set(id, run);
+  return run;
+}
+
 const day = 86400e3;
 
 async function runSite(site) {
+
+
   const started = Date.now();
   try {
     const n = site.type === 'youtube' ? await fetchYouTubeSite(site)
       : site.type === 'podcast' ? await fetchPodcastSite(site) : await fetchSite(site);
     q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
+    if (n) q.countAdded.run(n, site.id);
     log(`  [${site.id}] +${n}`);
   } catch (e) {
     q.setStatus.run(site.id, Date.now(), null, e.message, 0);
@@ -232,6 +322,52 @@ export function fetchMedia() {
 /** When the last media run started (from the shows' status), so restarts don't repeat it. */
 export function lastMediaRun() {
   return q.lastRun.get(JSON.stringify(loadSites().filter(isMedia).map((s) => s.id)))?.at || 0;
+}
+
+/** One source now (one just added), news or media, as a run would. */
+export async function fetchOne(site) {
+  await runSite(site, 'import');
+  if (isMedia(site)) {
+    await makeMissingVariants();
+    q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow, Date.now() - 30 * day);
+  }
+}
+
+/**
+ * Everything the server keeps for a source nobody has any more (one people
+ * added): its articles (archived too) and their search entries, its pictures
+ * unless another source's article shows them, its audio and video files, the
+ * episodes its feed lists, its stats and votes. Returns what went.
+ */
+export function purgeSite(site) {
+  const rows = q.siteArticles.all(site.id);
+  const pics = new Set();
+  for (const r of rows) for (const m of `${r.image || ''} ${contentOf(r)}`.matchAll(/img\/([a-f0-9]{24})/g)) pics.add(m[1]);
+  if (pics.size) {
+    for (const r of q.otherLiveArticles.iterate(site.id)) {
+      for (const m of `${r.image || ''} ${r.content}`.matchAll(/img\/([a-f0-9]{24})/g)) pics.delete(m[1]);
+    }
+  }
+  // Media files are named <article id>.<ext> and <id>.<quality>.<ext>; an
+  // episode a phone asked for may be half downloaded under its id too.
+  const ids = new Set([...rows.map((r) => r.id), ...q.siteEpisodeIds.all(site.id).map((r) => r.id)]);
+  let files = 0;
+  for (const f of fs.readdirSync(mediaDir)) {
+    if (ids.has(f.split('.')[0])) { fs.rmSync(path.join(mediaDir, f), { force: true, recursive: true }); files++; }
+  }
+  db.exec('BEGIN');
+  try {
+    q.dropSiteFullTries.run(site.id);
+    q.dropSiteArticles.run(site.id);
+    q.dropSiteEpisodes.run(site.id);
+    q.dropSiteStatus.run(site.id);
+    q.dropSiteDownloads.run(site.id);
+    q.dropSiteVotes.run(site.id);
+    if (site.feed) q.dropFeedCache.run(site.feed);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  dropImages(pics);
+  return { articles: rows.length, pictures: pics.size, files };
 }
 
 /** News and media, both (the CLI, and POST /api/fetch). */

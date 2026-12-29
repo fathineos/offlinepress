@@ -76,7 +76,7 @@ if [ "$mode" = "--fresh-data" ] || [ "$mode" = "--full-data" ]; then
     echo "$SITES" | in_volume 'cat > /data/.sample'
     echo "copied $(wc -l < "$tmp/media-files") media files and $(wc -l < "$tmp/image-files") picture files"
   else
-    in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes; DROP TABLE IF EXISTS logins; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
+    in_volume 'node -e "const {DatabaseSync}=require(\"node:sqlite\");const d=new DatabaseSync(\"/data/offlinepress.db\");d.exec(\"DELETE FROM downloads; DELETE FROM devices; DROP TABLE IF EXISTS votes; DROP TABLE IF EXISTS logins; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS user_sources; DROP TABLE IF EXISTS custom_sources; DROP TABLE IF EXISTS source_imports; DROP TABLE IF EXISTS source_requests\");console.log(\"dropped\", d.prepare(\"DELETE FROM articles WHERE media_url IS NOT NULL\").run().changes, \"stored episodes and videos\")"'
   fi
   in_volume 'chown -R node:node /data'
 fi
@@ -94,10 +94,12 @@ if [ -n "$kept" ]; then
   extra="-e SITES_FILE=/data/sites.json"
 fi
 
+# For now (trying out sources of your own): adding one goes online, nothing else does.
+# Drop OWN_SOURCES_ONLINE=1 to make staging fully offline again.
 # shellcheck disable=SC2086
 docker run -d --restart unless-stopped --name "$NAME" \
   -p "127.0.0.1:$PORT:8080" -v "$VOLUME:/data" --env-file .env \
-  -e NO_EXTERNAL=1 -e BASE_PATH=$BASE $extra \
+  -e NO_EXTERNAL=1 -e OWN_SOURCES_ONLINE=1 -e BASE_PATH=$BASE $extra \
   "$IMAGE" >/dev/null
 
 sleep 4

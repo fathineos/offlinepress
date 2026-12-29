@@ -23,7 +23,7 @@ const gone = {
 // Votes too (the table exists once a server with votes has run on the live data).
 if (d.prepare("SELECT 1 FROM sqlite_master WHERE name = 'votes'").get()) d.exec('DELETE FROM votes');
 // And accounts: live's people and their sign-ins don't carry over (beta signs in on its own).
-for (const t of ['logins', 'sessions', 'users']) if (d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(t)) d.exec(`DELETE FROM ${t}`);
+for (const t of ['logins', 'sessions', 'users', 'user_sources', 'custom_sources', 'source_imports', 'source_requests']) if (d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(t)) d.exec(`DELETE FROM ${t}`);
 
 // Pictures the kept articles use (lead image and inline), by hash; drop the rest.
 const hashes = new Set();

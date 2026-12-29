@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import Parser from 'rss-parser';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
-import { config } from './config.js';
+import { config, mayGoOnline } from './config.js';
 import { q, fillSlugs } from './db.js';
 import { proxyImage } from './images.js';
 import { fetchWithTimeout, hash, log, itemDate } from './util.js';
@@ -40,7 +40,7 @@ const RETRY_LIMIT = 3;
 
 function run(cmd, args, timeoutMs) {
   // yt-dlp only ever talks to other servers (downloads, its own updates).
-  if (config.noExternal && cmd === config.ytdlp) return Promise.reject(new Error('no outside requests here (NO_EXTERNAL): yt-dlp'));
+  if (!mayGoOnline() && cmd === config.ytdlp) return Promise.reject(new Error('no outside requests here (NO_EXTERNAL): yt-dlp'));
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';

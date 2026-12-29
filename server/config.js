@@ -1,5 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
@@ -47,6 +50,9 @@ export const config = {
   // NO_EXTERNAL=1 (staging): never contact another server. No scheduled runs, no
   // yt-dlp, and fetch() refuses any address but this machine; it serves what it has.
   noExternal: process.env.NO_EXTERNAL === '1',
+  // With NO_EXTERNAL: still go online to add a source someone pastes (finding its
+  // feed, and its first fetch), nothing else. For trying that out on staging.
+  ownSourcesOnline: process.env.OWN_SOURCES_ONLINE === '1',
   // Sign in by email: the mail server that sends the codes, as a URL
   // (smtps://user:password@smtp.example.org:465, or smtp://… for STARTTLS on 587),
   // and the sender ("OfflinePress <news@example.org>"). Unset: no signing in, everyone
@@ -54,21 +60,65 @@ export const config = {
   // (trying it out locally). Email is not fetch(): staging sends it too.
   smtpUrl: process.env.SMTP_URL || '',
   mailFrom: process.env.MAIL_FROM || '',
+  // Who may open the admin area (comma-separated addresses). They sign in like
+  // anyone; the server compares the scrambled form, as it keeps no addresses.
+  adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
   // The address people open the app at, without the sub-path (https://example.org),
   // for the link in sign-in emails. Unset: taken from the request (Host and
   // X-Forwarded-Proto/Host).
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
 };
 
+/**
+ * fetch() reaches the internet only. People can add their own sources, so a feed
+ * (or a link, picture or episode in it) must never lead to this machine or the
+ * network it's on: every address, and every redirect, is checked before it's opened.
+ */
+const blocked = new net.BlockList();
+for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+  ['203.0.113.0', 24], ['224.0.0.0', 3]]) blocked.addSubnet(a, n, 'ipv4');
+for (const [a, n] of [['::', 127], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96], ['2001:db8::', 32]]) blocked.addSubnet(a, n, 'ipv6');
+const isBlocked = (ip) => {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1]; // IPv4 written as IPv6
+  return v4 ? blocked.check(v4, 'ipv4') : blocked.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4');
+};
+const check = async (url) => {
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`not a web address: ${url.protocol}`);
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const ips = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true, verbatim: true })).map((r) => r.address);
+  if (!ips.length || ips.some(isBlocked)) throw Object.assign(new Error(`not a public address: ${url.hostname}`), { code: 'PRIVATE_ADDRESS' });
+};
+const ownFetch = globalThis.fetch;
+const publicFetch = async (input, init = {}) => {
+  let url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  const follow = (init.redirect || 'follow') === 'follow';
+  for (let hop = 0; ; hop++) {
+    await check(url);
+    const res = await ownFetch(hop ? url : input, { ...init, redirect: 'manual' });
+    const to = res.headers.get('location');
+    if (!follow || res.status < 300 || res.status > 399 || !to) return res;
+    res.body?.cancel().catch(() => {});
+    if (hop >= 10) throw new Error('too many redirects');
+    url = new URL(to, url);
+  }
+};
+
+/** Work run inside online.run(true, …) may go out under NO_EXTERNAL (with OWN_SOURCES_ONLINE). */
+export const online = new AsyncLocalStorage();
+export const mayGoOnline = () => !config.noExternal || (config.ownSourcesOnline && online.getStore() === true);
+
 if (config.noExternal) {
   config.fetchIntervalMin = 0;
   config.mediaIntervalHours = 0;
   const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
-  const ownFetch = globalThis.fetch;
   globalThis.fetch = (input, init) => {
     let host = '';
     try { host = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).hostname; } catch { /* not a URL */ }
-    if (!local.test(host)) return Promise.reject(new Error(`no outside requests here (NO_EXTERNAL): ${host || input}`));
-    return ownFetch(input, init);
+    if (local.test(host)) return ownFetch(input, init);
+    if (mayGoOnline()) return publicFetch(input, init);
+    return Promise.reject(new Error(`no outside requests here (NO_EXTERNAL): ${host || input}`));
   };
+} else {
+  globalThis.fetch = publicFetch;
 }

@@ -183,6 +183,20 @@ const rm = (h, versions) => {
   }
 };
 
+/** Delete these pictures now, every version and their rows (a removed source's). */
+export function dropImages(hashes) {
+  const all = ['', ...Object.keys(QUALITIES)];
+  for (const h of hashes) {
+    q.deleteImage.run(h);
+    const i = toPrepare.indexOf(h);
+    if (i >= 0) toPrepare.splice(i, 1);
+    queued.delete(h);
+    rm(h, all);
+    // One being made now is written after this: delete it once done, unless used again meanwhile.
+    inflight.get(h)?.finally(() => { if (!q.getImage.get(h)) rm(h, all); });
+  }
+}
+
 /**
  * Pictures no live article has used since `cutoffMs`: those of archived
  * articles keep only their low version; the rest are deleted.

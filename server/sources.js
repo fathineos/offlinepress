@@ -1,0 +1,524 @@
+/**
+ * Sources people add themselves (signed in only). They paste a link: a feed, a
+ * website, a YouTube channel or playlist, or a podcast (its feed or its Apple
+ * Podcasts page). We find the feed behind it, check that we may read it, and
+ * store it as a sites.json-like entry the fetcher runs with the rest.
+ *
+ * A site that refuses automated readers (HTTP 401/403/429/451, a "checking your
+ * browser" page) is refused here too: we never get around that. robots.txt is a
+ * request, not a block: the app warns and the person may add the source anyway
+ * (ignoreRobots), which the log records.
+ * Every try is logged in source_imports, failed ones with the reason.
+ */
+import { AsyncLocalStorage } from 'node:async_hooks';
+import crypto from 'node:crypto';
+import Parser from 'rss-parser';
+import { config, online, mayGoOnline } from './config.js';
+import { db } from './db.js';
+import { extract } from './extract-pool.js';
+import { builtinSites, fetchOne, purgeSite } from './fetcher.js';
+import { fetchWithTimeout, log } from './util.js';
+
+const MAX_PER_USER = 10; // sources one person can have, of which…
+const MAX_KIND = { video: 1, audio: 3 }; // …this many videos (YouTube) and podcasts: they take the most room
+const TRIES_PER_HOUR = 20; // links one person can try
+const MAX_BYTES = 20 * 1024 * 1024; // a page or feed bigger than this isn't read (long-running podcasts' feeds are big)
+const SHOW_EPISODES = 3; // podcasts and channels people add: the server keeps this many
+
+const q = {
+  byId: db.prepare('SELECT * FROM custom_sources WHERE id = ?'),
+  byFeed: db.prepare('SELECT * FROM custom_sources WHERE feed = ?'),
+  all: db.prepare('SELECT * FROM custom_sources'),
+  add: db.prepare('INSERT INTO custom_sources (id, feed, site, created_at) VALUES (?, ?, ?, ?)'),
+  link: db.prepare('INSERT OR IGNORE INTO user_sources (user_id, source_id, added_at) VALUES (?, ?, ?)'),
+  unlink: db.prepare('DELETE FROM user_sources WHERE user_id = ? AND source_id = ?'),
+  users: db.prepare('SELECT count(*) n FROM user_sources WHERE source_id = ?'),
+  drop: db.prepare('DELETE FROM custom_sources WHERE id = ?'),
+  mine: db.prepare('SELECT source_id FROM user_sources WHERE user_id = ?'),
+  count: db.prepare('SELECT count(*) n FROM user_sources WHERE user_id = ?'),
+  sitesOf: db.prepare('SELECT c.id, c.site FROM user_sources u JOIN custom_sources c ON c.id = u.source_id WHERE u.user_id = ?'),
+  tries: db.prepare('SELECT count(*) n FROM source_imports WHERE user_id = ? AND at > ?'),
+  log: db.prepare('INSERT INTO source_imports (at, user_id, input, source_id, error, detail) VALUES (?, ?, ?, ?, ?, ?)'),
+  // Links waiting for the admin (source_requests).
+  request: db.prepare('SELECT * FROM source_requests WHERE id = ?'),
+  pendingFor: db.prepare("SELECT * FROM source_requests WHERE user_id = ? AND input = ? AND status = 'pending'"),
+  addRequest: db.prepare('INSERT INTO source_requests (id, user_id, input, error, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+  pendingCount: db.prepare("SELECT count(*) n FROM source_requests WHERE user_id = ? AND status = 'pending'"),
+  resolve: db.prepare('UPDATE source_requests SET status = ?, source_id = ?, note = ?, resolved_at = ? WHERE id = ?'),
+  // Theirs: waiting, and what became of the others in the last 30 days.
+  requestsOf: db.prepare(`SELECT id, input, status, source_id, note, created_at, resolved_at FROM source_requests
+    WHERE user_id = ? AND (status = 'pending' OR (status IN ('added', 'declined') AND resolved_at > ?)) ORDER BY created_at DESC`),
+  requests: db.prepare(`SELECT r.*, (SELECT count(*) FROM user_sources u WHERE u.user_id = r.user_id) AS has
+    FROM source_requests r WHERE (?1 = 'all' OR r.status = 'pending') ORDER BY r.status <> 'pending', coalesce(r.resolved_at, r.created_at) DESC LIMIT 200`),
+  // Failed tries that didn't become requests (blocks, robots.txt, limits…), newest first.
+  failures: db.prepare(`SELECT i.at, i.user_id, i.input, i.error, i.detail FROM source_imports i
+    WHERE i.error IS NOT NULL AND i.error NOT IN ('wait', 'off') AND i.at > ?
+      AND NOT EXISTS (SELECT 1 FROM source_requests r WHERE r.user_id = i.user_id AND r.input = i.input)
+    ORDER BY i.at DESC LIMIT 100`),
+  triesOf: db.prepare('SELECT at, input, source_id, error, detail FROM source_imports WHERE user_id = ? ORDER BY at DESC LIMIT 20'),
+};
+
+/**
+ * What the server couldn't do by itself but a person may find a way to
+ * (another link to the feed, the podcast's own RSS): those become requests for
+ * the admin. A block too: never got around, but the admin may get the publisher's
+ * permission or another feed, and the person hears when it's there. Not robots.txt (they
+ * may add it anyway), private addresses, nor typos.
+ */
+const REQUESTABLE = new Set(['nofeed', 'notfound', 'unreachable', 'empty', 'unreadable', 'spotify', 'blocked', 'failed']);
+
+/** The ids of the sources this person added. */
+export const mySourceIds = (userId) => new Set(userId ? q.mine.all(userId).map((r) => r.source_id) : []);
+
+/** Why adding failed, as the app shows it (code), and what happened (detail, for the log). */
+class ImportError extends Error {
+  constructor(code, detail) { super(detail || code); this.code = code; }
+}
+
+const parser = new Parser({ timeout: config.requestTimeoutMs });
+
+/** GET a page or feed: {res, text}. Refusals and network trouble become ImportErrors. */
+async function get(url, accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5') {
+  let res;
+  try {
+    res = await fetchWithTimeout(url, { headers: { accept } });
+  } catch (e) {
+    const code = e.code === 'PRIVATE_ADDRESS' || e.cause?.code === 'PRIVATE_ADDRESS' ? 'private' : 'unreachable';
+    throw new ImportError(code, `${url}: ${e.message}${e.cause ? ` (${e.cause.code || e.cause.message})` : ''}`);
+  }
+  if ([401, 403, 429, 451].includes(res.status) || res.headers.get('cf-mitigated')) {
+    res.body?.cancel().catch(() => {});
+    throw new ImportError('blocked', `${url}: HTTP ${res.status}${res.headers.get('cf-mitigated') ? ' (Cloudflare challenge)' : ''}`);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const c of res.body || []) {
+    size += c.length;
+    if (size > MAX_BYTES) { res.body.cancel().catch(() => {}); throw new ImportError('unreachable', `${url}: over ${MAX_BYTES} bytes`); }
+    chunks.push(c);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (/<title>\s*(Just a moment|Attention Required|Access denied)/i.test(text.slice(0, 5000))) {
+    throw new ImportError('blocked', `${url}: a "checking your browser" page`);
+  }
+  return { res, text };
+}
+
+const looksLikeFeed = (text) => /^\uFEFF?\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*|<\?[\s\S]*?\?>\s*)*<(rss|feed|rdf:RDF)\b/i.test(text);
+
+/** The feed at url, parsed, or null when there's no feed there. */
+async function tryFeed(url) {
+  let got;
+  try { got = await get(url, 'application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5'); } catch (e) {
+    if (e.code === 'unreachable') return null; // just not here
+    throw e;
+  }
+  if (!got.res.ok || !looksLikeFeed(got.text)) return null;
+  try {
+    const feed = await parser.parseString(got.text);
+    return { url: got.res.url || url, feed };
+  } catch { return null; }
+}
+
+/* ---------- robots.txt ---------- */
+
+const robotsCache = new Map(); // origin -> rules, for one import
+
+/** The Allow/Disallow rules robots.txt gives us (our group if it names us, else *). */
+async function robotsRules(origin) {
+  if (robotsCache.has(origin)) return robotsCache.get(origin);
+  let rules = [];
+  try {
+    const { res, text } = await get(`${origin}/robots.txt`, 'text/plain');
+    if (res.ok) {
+      const groups = [];
+      let cur = null, inRules = false;
+      for (const raw of text.split(/\r?\n/)) {
+        const line = raw.replace(/#.*/, '').trim();
+        const m = /^([\w-]+)\s*:\s*(.*)$/.exec(line);
+        if (!m) continue;
+        const key = m[1].toLowerCase(), val = m[2].trim();
+        if (key === 'user-agent') {
+          if (!cur || inRules) { cur = { agents: [], rules: [] }; groups.push(cur); inRules = false; }
+          cur.agents.push(val.toLowerCase());
+        } else if (cur) {
+          inRules = true; // any other line (Crawl-delay too) ends the group's User-agent list
+          if (val && (key === 'allow' || key === 'disallow')) cur.rules.push({ allow: key === 'allow', path: val });
+        }
+      }
+      const ours = groups.filter((g) => g.agents.some((a) => a !== '*' && 'offlinepress'.includes(a)));
+      rules = (ours.length ? ours : groups.filter((g) => g.agents.includes('*'))).flatMap((g) => g.rules);
+    }
+  } catch (e) {
+    if (e.code === 'blocked') rules = 'blocked'; // refusing robots.txt itself: a block
+  }
+  robotsCache.set(origin, rules);
+  return rules;
+}
+
+const importing = new AsyncLocalStorage(); // {ignoreRobots}: for one import, the person chose to add it anyway
+
+/** May we read this address? The longest matching rule decides; Allow wins a tie. */
+async function robotsAllow(url) {
+  const u = new URL(url), path = u.pathname + u.search;
+  const rules = await robotsRules(u.origin);
+  if (rules === 'blocked') throw new ImportError('blocked', `${u.origin}/robots.txt: refused`);
+  if (importing.getStore()?.ignoreRobots) return true;
+  let best = null;
+  for (const r of rules) {
+    const re = new RegExp('^' + r.path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$'));
+    if (re.test(path) && (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow))) best = r;
+  }
+  return !best || best.allow;
+}
+
+/* ---------- finding the feed ---------- */
+
+const YT_FEED = 'https://www.youtube.com/feeds/videos.xml';
+
+/** A YouTube link's feed: channel or playlist. */
+async function youtubeFeed(u) {
+  const list = u.searchParams.get('list');
+  if (list && /^[\w-]{10,64}$/.test(list)) return `${YT_FEED}?playlist_id=${list}`;
+  if (u.pathname === '/feeds/videos.xml') {
+    const ch = u.searchParams.get('channel_id'), pl = u.searchParams.get('playlist_id');
+    if (ch && /^UC[\w-]{22}$/.test(ch)) return `${YT_FEED}?channel_id=${ch}`;
+    if (pl && /^[\w-]{10,64}$/.test(pl)) return `${YT_FEED}?playlist_id=${pl}`;
+  }
+  const ch = /^\/channel\/(UC[\w-]{22})/.exec(u.pathname)?.[1];
+  if (ch) return `${YT_FEED}?channel_id=${ch}`;
+  if (u.hostname === 'youtu.be' || u.pathname === '/watch' || u.pathname.startsWith('/shorts/')) {
+    throw new ImportError('ytvideo', `${u}: one video`);
+  }
+  const named = /^\/(@[^/]+|c\/[^/]+|user\/[^/]+)/.exec(u.pathname)?.[1];
+  if (!named) throw new ImportError('nofeed', `${u}: not a channel or playlist`);
+  const { text } = await get(`https://www.youtube.com/${named}`);
+  const id = /<meta itemprop="identifier" content="(UC[\w-]{22})"/.exec(text)?.[1]
+    || /"externalId":"(UC[\w-]{22})"/.exec(text)?.[1]
+    || /feeds\/videos\.xml\?channel_id=(UC[\w-]{22})/.exec(text)?.[1]
+    || /"channelId":"(UC[\w-]{22})"/.exec(text)?.[1];
+  if (!id) throw new ImportError('nofeed', `${u}: no channel id on the page`);
+  return `${YT_FEED}?channel_id=${id}`;
+}
+
+/** An Apple Podcasts page's feed, from Apple's lookup service. */
+async function appleFeed(u) {
+  const id = /\/id(\d+)/.exec(u.pathname)?.[1];
+  if (!id) throw new ImportError('nofeed', `${u}: no podcast id`);
+  const { text } = await get(`https://itunes.apple.com/lookup?id=${id}&entity=podcast`, 'application/json');
+  let feed = null;
+  try { feed = JSON.parse(text).results?.find((r) => r.feedUrl)?.feedUrl; } catch { /* not JSON */ }
+  if (!feed) throw new ImportError('nofeed', `${u}: Apple lists no feed`);
+  return feed;
+}
+
+/** The feeds a page names in <link rel="alternate">, RSS or Atom. */
+function alternates(html, base) {
+  const out = [];
+  for (const tag of html.slice(0, 300000).match(/<link\b[^>]*>/gi) || []) {
+    const attr = (n) => new RegExp(`\\b${n}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(2).find((v) => v != null);
+    if (!/\balternate\b/i.test(attr('rel') || '') || !/(rss|atom)\+xml/i.test(attr('type') || '')) continue;
+    const href = attr('href');
+    if (!href || /comments/i.test(href)) continue;
+    try { out.push(new URL(href.replace(/&amp;/g, '&'), base).href); } catch { /* bad link */ }
+  }
+  return [...new Set(out)];
+}
+
+const COMMON = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed/rss', '/feeds/posts/default'];
+
+/** The feed behind what someone pasted: {url, feed, kind: 'youtube'|'feed'}. */
+async function findFeed(u) {
+  const host = u.hostname.replace(/^(www|m)\./, '');
+  if (host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com') {
+    const url = await youtubeFeed(u);
+    const f = await tryFeed(url);
+    if (!f) throw new ImportError('nofeed', `${url}: YouTube gave no feed`);
+    return { ...f, kind: 'youtube' };
+  }
+  if (host === 'open.spotify.com' || host === 'spotify.com') throw new ImportError('spotify', `${u}: Spotify has no feeds`);
+  if (host === 'podcasts.apple.com' || host === 'itunes.apple.com') {
+    const url = await appleFeed(u);
+    const f = await tryFeed(url);
+    if (!f) throw new ImportError('nofeed', `${url}: the podcast's feed didn't open`);
+    return { ...f, kind: 'feed' };
+  }
+
+  // The page itself: a feed, or one it names. A page that doesn't open (blocked, missing,
+  // down) isn't the end: its site's feed may be open, so the usual places are tried anyway.
+  let page = u.href, why = null;
+  try {
+    const { res, text } = await get(u.href);
+    page = res.url || u.href;
+    if (!res.ok) why = new ImportError(res.status === 404 || res.status === 410 ? 'notfound' : 'unreachable', `${u}: HTTP ${res.status}`);
+    else {
+      if (looksLikeFeed(text)) {
+        try { return { url: page, feed: await parser.parseString(text), kind: 'feed' }; } catch (e) {
+          throw new ImportError('nofeed', `${page}: a feed that doesn't read: ${e.message}`);
+        }
+      }
+      for (const url of alternates(text, page).slice(0, 3)) {
+        const f = await tryFeed(url);
+        if (f) return { ...f, kind: 'feed' };
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof ImportError) || !['blocked', 'unreachable'].includes(e.code)) throw e;
+    why = e;
+  }
+  // The usual places, one after another (gently), on the page's path and on its site.
+  const p = new URL(page), tries = [];
+  // Blocked without "www.", the same site's www. address may be open (and the other way round).
+  const origins = [p.origin];
+  if (why) origins.push(`${p.protocol}//${p.hostname.startsWith('www.') ? p.hostname.slice(4) : 'www.' + p.hostname}`);
+  if (p.pathname !== '/') tries.push(p.origin + p.pathname.replace(/\/+$/, '') + '/feed');
+  for (const o of origins) for (const c of COMMON) tries.push(o + c);
+  for (const url of [...new Set(tries)]) {
+    let f = null;
+    try { f = await tryFeed(url); } catch (e) {
+      if (e.code !== 'blocked') throw e; // a blocked place: try the next one
+    }
+    if (f) return { ...f, kind: 'feed' };
+  }
+  if (why) { why.message += `; no open feed at ${COMMON.join(', ')} (with and without www.) either`; throw why; }
+  throw new ImportError('nofeed', `${page}: no feed on the page or at ${COMMON.join(', ')}`);
+}
+
+/* ---------- making the source ---------- */
+
+const isAudio = (it) => /^audio\//i.test(it.enclosure?.type || '') || /\.(mp3|m4a|aac|ogg|opus)(\?|$)/i.test(it.enclosure?.url || '');
+const clean = (s, max) => {
+  const t = String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max - 1).replace(/\s+\S*$/, '') + '…' : t;
+};
+const langOf = (feed) => {
+  const l = String(feed.language || '').toLowerCase().slice(0, 2);
+  if (/^[a-z]{2}$/.test(l)) return l;
+  const sample = feed.items.slice(0, 10).map((it) => it.title || '').join(' ');
+  return /[\u0370-\u03ff]/.test(sample) ? 'el' : 'en';
+};
+
+/**
+ * Can we read its articles? Two tries from the newest items; one readable is enough.
+ * Article pages that block us, behind an open feed: 'blocked', limited access (the
+ * feed's titles, pictures and teasers only; the pages are never asked for again).
+ */
+async function checkReadable(feed) {
+  let blocked = 0;
+  let why = 'no items with links';
+  for (const it of feed.items.filter((i) => i.link).slice(0, 2)) {
+    if (!(await robotsAllow(it.link))) throw new ImportError('robots', `${it.link}: robots.txt disallows the articles`);
+    try {
+      const { res, text } = await get(it.link);
+      if (!res.ok) { why = `${it.link}: HTTP ${res.status}`; continue; }
+      const art = await extract(text, res.url || it.link, { title: it.title, creator: it.creator, contentSnippet: it.contentSnippet }, {});
+      if (art) return;
+      why = `${it.link}: no readable article (or under 60 words)`;
+    } catch (e) {
+      if (e.code === 'blocked') { blocked++; why = e.message; continue; }
+      if (e.code === 'robots' || e.code === 'private') throw e;
+      why = e.message;
+    }
+  }
+  if (blocked) return 'blocked';
+  throw new ImportError('unreadable', why);
+}
+
+/** Make the source entry for a found feed, or say why it can't be one. */
+async function makeSite({ url, feed, kind }) {
+  if (!feed.items?.length) throw new ImportError('empty', `${url}: the feed has no items`);
+  // YouTube's robots.txt asks readers to stay off its channel feeds; the app reads them
+  // anyway, as it does for the channels in sites.json (the owner's call).
+  if (kind !== 'youtube' && !(await robotsAllow(url))) throw new ImportError('robots', `${url}: robots.txt disallows the feed`);
+  const home = (() => { try { const l = new URL(feed.link || url); return /^https?:$/.test(l.protocol) ? l.href : new URL(url).origin; } catch { return new URL(url).origin; } })();
+  const base = {
+    name: clean(feed.title, 80) || new URL(home).hostname.replace(/^www\./, ''),
+    description: clean(feed.description || feed.itunes?.summary, 160) || null,
+    url: home, feed: url, lang: langOf(feed),
+  };
+  if (kind === 'youtube') return { ...base, type: 'youtube', media: 'video', maxItems: SHOW_EPISODES };
+  const audio = feed.items.slice(0, 10).filter(isAudio).length;
+  if (audio && audio >= Math.min(10, feed.items.length) / 2) return { ...base, type: 'podcast', maxItems: SHOW_EPISODES };
+  const limited = await checkReadable(feed);
+  return limited ? { ...base, limited } : base;
+}
+
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
+/** One feed however it's written: http or https, with or without www and a last slash. */
+const feedKey = (url) => { try { const x = new URL(url); return hostOf(url) + x.pathname.replace(/\/+$/, '') + x.search; } catch { return url; } };
+const sameFeed = (a, b) => feedKey(a) === feedKey(b);
+
+/** Someone's pasted text as a web address, or null. */
+function toUrl(input) {
+  let s = String(input || '').trim();
+  if (!s || s.length > 2000 || /\s/.test(s)) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
+  try {
+    const u = new URL(s);
+    return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u : null;
+  } catch { return null; }
+}
+
+/**
+ * POST /api/sources {url}: add a source for this person. [status, body]:
+ * {source: id, name, existing?} or {error, detail?}. A feed sites.json already
+ * has gives that source (builtin: true): the app simply turns it on.
+ */
+export function addSource(userId, body) {
+  return online.run(true, () => add(userId, body)); // on staging, this may go online
+}
+
+/** 'news', 'video' or 'audio': what a source takes room for. */
+const kindOf = (site) => site.type === 'podcast' || (site.type === 'youtube' && site.media === 'audio') ? 'audio'
+  : site.type === 'youtube' ? 'video' : 'news';
+
+/** Has this person room for one more of this kind? Else the error to give. */
+function roomFor(userId, site) {
+  const kind = kindOf(site), max = MAX_KIND[kind];
+  if (!max) return null;
+  const have = q.sitesOf.all(userId).filter((r) => kindOf(JSON.parse(r.site)) === kind).length;
+  return have >= max ? new ImportError(`limit-${kind}`, `already ${have} ${kind} sources (at most ${max})`) : null;
+}
+
+/**
+ * `request`: the admin adding a link for a request (the person's, or the feed
+ * they found): no try limit, and the request's own place under the limit.
+ */
+function add(userId, body, request = null) {
+  return importing.run({ ignoreRobots: body?.ignoreRobots === true }, () => adding(userId, body, request));
+}
+
+async function adding(userId, body, request) {
+  const input = String(body?.url || '').slice(0, 2000);
+  const done = (source, error, detail) => q.log.run(Date.now(), userId, input, source, error,
+    (request ? `request ${request.id}: ` : '') + (detail ? String(detail).slice(0, 1000) : '') || null);
+  if (!request && q.tries.get(userId, Date.now() - 3600e3).n >= TRIES_PER_HOUR) return [429, { error: 'wait' }];
+  const u = toUrl(input);
+  if (!u) { done(null, 'url'); return [400, { error: 'url' }]; }
+  // Waiting requests count: each may become a source.
+  if (q.count.get(userId).n + q.pendingCount.get(userId).n - (request ? 1 : 0) >= MAX_PER_USER) {
+    done(null, 'limit'); return [400, { error: 'limit', max: MAX_PER_USER }];
+  }
+  robotsCache.clear();
+  const note = importing.getStore()?.ignoreRobots ? ' (robots.txt ignored)' : '';
+  try {
+    if (!mayGoOnline()) throw new ImportError('off', 'NO_EXTERNAL: this server reads nothing from outside');
+    const found = await findFeed(u);
+    const builtin = builtinSites().find((s) => sameFeed(s.feed, found.url) || sameFeed(s.feed, u.href)
+      // A site's home page, for a news site we already offer: that one.
+      || (!s.type && found.kind === 'feed' && /^\/?$/.test(u.pathname) && hostOf(s.url) === hostOf(u.href)));
+    if (builtin) { done(builtin.id, null, 'already offered'); return [200, { source: builtin.id, name: builtin.name, builtin: true }]; }
+    const known = q.byFeed.get(found.url) || q.all.all().find((r) => sameFeed(r.feed, found.url));
+    if (known) {
+      const site = JSON.parse(known.site);
+      if (!mySourceIds(userId).has(known.id)) { const full = roomFor(userId, site); if (full) throw full; }
+      q.link.run(userId, known.id, Date.now());
+      done(known.id, null, 'added by someone before');
+      return [200, { source: known.id, name: site.name, ...(site.limited ? { limited: true } : {}) }];
+    }
+    const site = { id: 'c' + crypto.randomBytes(4).toString('hex'), ...(await makeSite(found)) };
+    const full = roomFor(userId, site);
+    if (full) throw full;
+    db.exec('BEGIN');
+    try {
+      q.add.run(site.id, site.feed, JSON.stringify(site), Date.now());
+      q.link.run(userId, site.id, Date.now());
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    const lim = site.limited ? ' (limited access: the articles block us)' : '';
+    done(site.id, null, `${site.type || 'news'}: ${site.feed}${note}${lim}`);
+    log(`sources: added ${site.id} (${site.type || 'news'}) ${site.feed}${note}${lim}`);
+    // Its first articles, now; removed meanwhile, what that fetch brought goes too.
+    const first = fetchOne(site).catch((e) => log(`sources: first fetch of ${site.id} failed: ${e.message}`))
+      .finally(() => { fetching.delete(site.id); if (!q.byId.get(site.id)) purge(site); });
+    fetching.set(site.id, first);
+    return [200, { source: site.id, name: site.name, ...(site.limited ? { limited: true } : {}) }];
+  } catch (e) {
+    const code = e instanceof ImportError ? e.code : 'failed';
+    done(null, code, e.message);
+    log(`sources: could not add ${JSON.stringify(input)}: ${code}: ${e.message}`);
+    const out = { error: code, ...(code.startsWith('limit-') ? { max: MAX_KIND[code.slice(6)] } : {}) };
+    // The admin may find a way: it waits for them (once per link and person).
+    if (!request && REQUESTABLE.has(code)) {
+      const had = q.pendingFor.get(userId, input);
+      out.request = had?.id || 'r' + crypto.randomBytes(6).toString('hex');
+      if (!had) {
+        q.addRequest.run(out.request, userId, input, code, String(e.message).slice(0, 1000), Date.now());
+        log(`sources: request ${out.request} waits for the admin`);
+      }
+    }
+    return [code === 'failed' ? 500 : 400, out];
+  }
+}
+
+/** How many sources a person may have (waiting requests count), for the app. */
+export const SOURCE_MAX = MAX_PER_USER;
+
+/** The person's requests: waiting, and those answered in the last 30 days (for the app). */
+export const requestsOf = (userId) => q.requestsOf.all(userId, Date.now() - 30 * 86400e3);
+
+/** DELETE /api/sources/requests/<id>: the person no longer wants it. */
+export function cancelRequest(userId, id) {
+  const r = q.request.get(id);
+  if (!r || r.user_id !== userId) return [404, { error: 'notfound' }];
+  if (r.status === 'pending') q.resolve.run('cancelled', null, null, Date.now(), id);
+  return [200, { ok: true }];
+}
+
+/** GET /api/admin/requests[?all]: waiting first, then answered; with the person's last tries. */
+export function listRequests(all) {
+  return q.requests.all(all ? 'all' : 'pending').map((r) => ({ ...r, tries: r.status === 'pending' ? q.triesOf.all(r.user_id) : undefined }));
+}
+
+/** GET /api/admin/requests: also the failed tries of the last 30 days that aren't requests. */
+export const listFailures = () => q.failures.all(Date.now() - 30 * 86400e3);
+
+/**
+ * The admin answers a request. {action: 'add', url}: add that link (the one
+ * pasted, or the feed they found) for the person, as if they had pasted it:
+ * the same checks, robots.txt (unless ignoreRobots) and blocks included. {action: 'decline', note}.
+ */
+export async function answerRequest(id, body) {
+  const r = q.request.get(id);
+  if (!r) return [404, { error: 'notfound' }];
+  if (r.status !== 'pending') return [409, { error: 'answered', status: r.status }];
+  if (body?.action === 'decline') {
+    const note = String(body.note || '').trim().slice(0, 500) || null;
+    q.resolve.run('declined', null, note, Date.now(), id);
+    log(`sources: request ${id} declined`);
+    return [200, { ok: true, status: 'declined' }];
+  }
+  if (body?.action !== 'add') return [400, { error: 'action' }];
+  const [status, out] = await online.run(true, () => add(r.user_id, { url: body.url || r.input, ignoreRobots: body.ignoreRobots === true }, r));
+  if (!out.source) return [status, out]; // still pending: the admin sees why, and may try another link
+  q.resolve.run('added', out.source, null, Date.now(), id);
+  log(`sources: request ${id} added as ${out.source}`);
+  return [200, { ...out, status: 'added' }];
+}
+
+const fetching = new Map(); // source id -> its first fetch, still running
+/** Every first fetch under way, done (for the admin command line, before it exits). */
+export const firstFetches = () => Promise.allSettled([...fetching.values()]);
+
+function purge(site) {
+  try {
+    const r = purgeSite(site);
+    log(`sources: deleted ${site.id}'s data: ${r.articles} articles, ${r.pictures} pictures, ${r.files} media files`);
+  } catch (e) { log(`sources: could not delete ${site.id}'s data: ${e.message}`); }
+}
+
+/**
+ * DELETE /api/sources/<id>: this person no longer has it. With nobody left it
+ * goes, and with it everything the server kept for it (purgeSite). The import
+ * log keeps its lines (what was tried, and when).
+ */
+export function removeSource(userId, id) {
+  q.unlink.run(userId, id);
+  const row = q.byId.get(id);
+  if (row && !q.users.get(id).n) {
+    q.drop.run(id);
+    log(`sources: removed ${id}, nobody has it`);
+    if (!fetching.has(id)) purge(JSON.parse(row.site)); // else once that fetch ends
+  }
+  return [200, { ok: true }];
+}

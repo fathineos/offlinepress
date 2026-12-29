@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { config } from './config.js';
+import { config, online } from './config.js';
 import { db, q, contentOf, fillSlugs, searchArticles, searchEpisodes } from './db.js';
 import { fetchAll, fetchMedia, fetchNews, fixStoredPictures, lastMediaRun, loadSites } from './fetcher.js';
 import { convertOriginals, getImage, imageSize, prepareStoredImages, pruneOrphanImages } from './images.js';
@@ -51,6 +51,12 @@ function send(req, res, status, body, headers = {}) {
 const siteKind = (s) => s.type === 'podcast' || (s.type === 'youtube' && s.media === 'audio') ? 'podcast'
   : s.type === 'youtube' ? 'video' : 'news';
 
+/** The sources this request may see: sites.json's, and those its person added. */
+function visibleSites(req) {
+  const mine = mySourceIds(userOf(req));
+  return loadSites().filter((s) => !s.custom || mine.has(s.id));
+}
+
 function apiSites(req, res) {
   const counts = Object.fromEntries(q.countBySite.all().map((r) => [r.site_id, r]));
   const status = Object.fromEntries(q.allStatus.all().map((r) => [r.site_id, r]));
@@ -65,7 +71,7 @@ function apiSites(req, res) {
     latest: counts[s.id]?.latest || null,
     lastError: status[s.id]?.last_error || null,
   }));
-  send(req, res, 200, { sites, serverTime: Date.now() }, CORS);
+  send(req, res, 200, { sites, serverTime: Date.now() }, { ...CORS, vary: 'cookie' });
 }
 
 const PAGE = 200;
@@ -143,17 +149,18 @@ function sharedPage(req, res, { id, words, old }, prefix) {
 function apiSearch(req, res, url) {
   const text = (url.searchParams.get('q') || '').slice(0, 200);
   const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
-  const sites = words.length ? loadSites().filter((s) => {
+  const visible = visibleSites(req), seeIds = new Set(visible.map((s) => s.id));
+  const sites = words.length ? visible.filter((s) => {
     const hay = fold([s.id, s.name, s.short, s.url].join(' ')); // not its description
     return words.every((w) => hay.includes(w));
   }).map((s) => s.id) : [];
-  const articles = searchArticles(text).map((r) => ({
+  const articles = searchArticles(text).filter((r) => seeIds.has(r.site_id)).map((r) => ({
     id: r.id, slug: r.slug, siteId: r.site_id, title: r.title, excerpt: r.excerpt,
     image: r.image && r.image.replace(/^\/img\//, 'img/'), publishedAt: r.published_at,
     media: r.media_type ? { type: r.media_type, duration: r.duration } : null,
   }));
   // Podcast episodes the show lists but the server hasn't downloaded: a device asks for them.
-  const episodes = searchEpisodes(text).map((e) => ({
+  const episodes = searchEpisodes(text).filter((e) => seeIds.has(e.site_id)).map((e) => ({
     id: e.id, siteId: e.site_id, title: e.title, publishedAt: e.published_at, bytes: e.bytes,
     media: { type: 'audio/mpeg', duration: e.duration }, episode: true,
   }));
@@ -386,7 +393,12 @@ async function apiDownloads(req, res) {
 }
 
 /** GET ?today=<ms of the viewer's midnight>: devices syncing now, and downloads per source. */
+/** The admin's (signed in), or a deploy script's with ADMIN_TOKEN (waiting for syncingNow = 0). */
+const mayReadStats = (req) => isAdmin(userOf(req))
+  || Boolean(process.env.ADMIN_TOKEN && req.headers.authorization === `Bearer ${process.env.ADMIN_TOKEN}`);
+
 function apiStats(req, res, url) {
+  if (!mayReadStats(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
   const now = Date.now();
   let today = Number(url.searchParams.get('today'));
   if (!(today > now - 2 * 86400e3 && today <= now)) today = now - (now % 86400e3); // UTC midnight
@@ -407,6 +419,30 @@ function apiStats(req, res, url) {
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
+}
+
+const accountsBySite = db.prepare('SELECT source_id, count(*) n FROM user_sources GROUP BY source_id');
+
+function adminSources() {
+  const now = Date.now(), day = 86400e3;
+  const status = new Map(q.allStatus.all().map((r) => [r.site_id, r]));
+  const devices = new Map(q.downloadStats.all(now - day, now - 7 * day, now - 30 * day).map((r) => [r.site_id, r]));
+  const stored = new Map(q.countBySite.all().map((r) => [r.site_id, r.n]));
+  const listed = new Map(q.listedBySite.all().map((r) => [r.site_id, r.n]));
+  const accounts = new Map(accountsBySite.all().map((r) => [r.source_id, r.n]));
+  return {
+    serverTime: now,
+    fetching: !config.noExternal && config.fetchIntervalMin > 0,
+    sources: loadSites().map((s) => {
+      const st = status.get(s.id), d = devices.get(s.id);
+      return {
+        id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, limited: !!s.limited, feed: s.feed, url: s.url,
+        stored: stored.get(s.id) || 0, listed: listed.get(s.id) || 0,
+        devices: { week: d?.week || 0, month: d?.month || 0, total: d?.total || 0 },
+        accounts: s.custom ? accounts.get(s.id) || 0 : null,
+      };
+    }),
+  };
 }
 
 async function apiFetch(req, res) {
@@ -546,7 +582,47 @@ const server = http.createServer(async (req, res) => {
       return send(req, res, status, body, { 'cache-control': 'no-store', ...headers });
     }
     if (url.pathname === '/auth/email') return await emailLink(req, res, url, prefix);
-    if (url.pathname === '/api/me') return send(req, res, 200, me(req), { 'cache-control': 'no-store' });
+    if (url.pathname === '/api/sources' && req.method === 'POST') {
+      const user = userOf(req);
+      if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+      const [status, body] = await addSource(user, await readJson(req, 4096));
+      return send(req, res, status, body, { 'cache-control': 'no-store' });
+    }
+    const ds = url.pathname.match(/^\/api\/sources\/(c[a-f0-9]{8})$/);
+    if (ds && req.method === 'DELETE') {
+      const user = userOf(req);
+      if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+      const [status, body] = removeSource(user, ds[1]);
+      return send(req, res, status, body, { 'cache-control': 'no-store' });
+    }
+    const dr = url.pathname.match(/^\/api\/sources\/requests\/(r[a-f0-9]{12})$/);
+    if (dr && req.method === 'DELETE') {
+      const user = userOf(req);
+      if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+      const [status, body] = cancelRequest(user, dr[1]);
+      return send(req, res, status, body, { 'cache-control': 'no-store' });
+    }
+    // The admin area: ADMIN_EMAILS, signed in.
+    if (url.pathname.startsWith('/api/admin/')) {
+      if (!isAdmin(userOf(req))) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
+      if (url.pathname === '/api/admin/requests' && req.method === 'GET') {
+        return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures() }, { 'cache-control': 'no-store' });
+      }
+      if (url.pathname === '/api/admin/sources' && req.method === 'GET') {
+        return send(req, res, 200, adminSources(), { 'cache-control': 'no-store' });
+      }
+      const ar = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})$/);
+      if (ar && req.method === 'POST') {
+        const [status, body] = await answerRequest(ar[1], await readJson(req, 4096));
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
+      return send(req, res, 404, { error: 'not found' });
+    }
+    if (url.pathname === '/api/me') {
+      const m = me(req);
+      if (m.user) { m.requests = requestsOf(m.user.id); m.sourceMax = SOURCE_MAX; }
+      return send(req, res, 200, m, { 'cache-control': 'no-store' });
+    }
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
@@ -566,6 +642,13 @@ const server = http.createServer(async (req, res) => {
       return send(req, res, 200, { items, days: RECOMMENDED_DAYS, maxDays: RECOMMENDED_MAX_DAYS }, { 'cache-control': 'no-store' });
     }
     if (url.pathname === '/api/article') return apiArticle(req, res, url);
+    if (url.pathname === '/api/article/full' && req.method === 'POST') {
+      // A limited-access article someone opened: one plain try at the whole of it (staging: online for this).
+      const id = url.searchParams.get('id') || '';
+      const out = await online.run(true, () => fetchFull(id));
+      if (out.state === 'full') out.article = toArticle(q.articleById.get(id));
+      return send(req, res, 200, out, { 'cache-control': 'no-store' });
+    }
     if (url.pathname === '/api/episode') return apiEpisode(req, res, url);
     if (url.pathname === '/api/stats') return apiStats(req, res, url);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);

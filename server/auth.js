@@ -51,7 +51,7 @@ const q = {
   userByEmail: db.prepare('SELECT id FROM users WHERE email_hash = ?'),
   addUser: db.prepare('INSERT INTO users (id, email_hash, created_at, last_seen) VALUES (?, ?, ?, ?)'),
   seenUser: db.prepare('UPDATE users SET last_seen = ? WHERE id = ?'),
-  user: db.prepare('SELECT id, created_at FROM users WHERE id = ?'),
+  user: db.prepare('SELECT id, created_at, email_hash FROM users WHERE id = ?'),
   addSession: db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen) VALUES (?, ?, ?, ?)'),
   session: db.prepare('SELECT user_id, last_seen FROM sessions WHERE token_hash = ?'),
   touchSession: db.prepare('UPDATE sessions SET last_seen = ? WHERE token_hash = ?'),
@@ -257,11 +257,15 @@ export function userOf(req) {
   return s.user_id;
 }
 
+const adminHashes = new Set(config.adminEmails.map(cleanEmail).filter(Boolean).map(keyed));
+/** Is this user one of ADMIN_EMAILS? */
+export const isAdmin = (userId) => Boolean(userId && adminHashes.has(q.user.get(userId)?.email_hash));
+
 /** GET /api/me: who is signed in here (user: null when not), and whether signing in is on. */
 export function me(req) {
   const id = userOf(req);
   const u = id && q.user.get(id);
-  return { signIn: signInEnabled(), user: u ? { id: u.id, since: u.created_at } : null };
+  return { signIn: signInEnabled(), user: u ? { id: u.id, since: u.created_at, ...(adminHashes.has(u.email_hash) ? { admin: true } : {}) } : null };
 }
 
 /** POST /api/logout: ends this browser's session (others stay signed in). */

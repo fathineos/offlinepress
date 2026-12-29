@@ -58,10 +58,11 @@ news sites directly (CORS blocks it).
 - One device syncs at a time. Others wait in line (`POST /api/sync` join/beat/done/leave) and
   show their place and an estimated start, from the median of recent sync times. A device that
   goes quiet for 2 minutes loses its turn (a download still streaming to it keeps it).
-- *Settings → Usage stats* shows how many devices are syncing now (a sync request in the last
+- *Admin area → Overview* (admin only) shows how many devices are syncing now (a sync request in the last
   90 s), how many synced today / in 7 and 30 days, and how many devices downloaded from each
   source (and from all News / Podcasts / Video, each device once). The app sends a random device id (`x-op-device`) with sync requests and
-  reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers.
+  reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers
+  (to the admin, or with `Authorization: Bearer <ADMIN_TOKEN>`, as the deploy check does; 403 otherwise).
 - The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read
   (it leaves the list, with Undo, unless read items are included).
@@ -174,7 +175,8 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `SMTP_URL` | unset | the mail server for sign-in emails (see *Accounts*): `smtps://user:password@host:465` or `smtp://…:587`; `log`: to the server log. Unset: no signing in |
 | `MAIL_FROM` | unset | the sender of sign-in emails, e.g. `OfflinePress <news@example.org>` |
 | `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the link in sign-in emails |
-| `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>` |
+| `ADMIN_EMAILS` | unset | sign-in addresses (comma-separated) that may open the admin area; compared as HMACs, like every address |
+| `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>`; it also reads `GET /api/stats` (else admin only) |
 
 ## Accounts
 
@@ -198,7 +200,66 @@ signed in, it shows the address and its first letter (also offline).
   address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the
   server log instead, for trying it locally. Staging sends real emails too (`NO_EXTERNAL`
   stops `fetch()`, not mail).
-- Coming next: accounts add sources of their own; an admin area.
+
+### Admin area
+
+For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/admin`). Anyone
+else gets 403 from `/api/admin/*`. Three tabs:
+
+- *Requested sources*: links people pasted that the server couldn't add by itself (see below):
+  why, the server's detail, their last tries. *Add* takes the pasted link or another one (the
+  feed you found) and adds it for them through the same checks; *Decline* with a note they see.
+  Below, *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
+  limits, typos), with the reason (`source_imports`).
+
+The same for requests from the server's command line, for you or your Claude:
+`docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link>] | decline <id> [<note>]`
+(the source-requests skill).
+
+### Sources of your own
+
+Signed in, *Account* has a box to paste a link: a website, an RSS/Atom feed, a podcast (its
+feed, or its Apple Podcasts page) or a YouTube channel or playlist. `server/sources.js` finds
+the feed: the link itself, the page's `<link rel="alternate">` feeds, then `/feed`, `/rss`,
+`/feed.xml`, `/rss.xml`, `/atom.xml`, `/index.xml`, … on its site (one after another), also when the page itself is blocked or down: a site whose
+home page is behind a challenge may still have an open feed. Then:
+
+- It refuses what blocks us: HTTP 401/403/429/451 (robots.txt itself included), "checking your
+  browser" pages. Never got around. robots.txt rules (for the feed and the articles) are a
+  request: the app warns, and the person may *Add anyway* (`ignoreRobots`; the log says
+  "robots.txt ignored"). YouTube's channel feeds, which its robots.txt rules out, are read
+  without asking, as for the channels in `sites.json`.
+  Spotify has no feeds; one video isn't a channel.
+- News must have readable articles (two of the newest are tried). If the feed is open but the
+  article pages block us, it's added with *limited access* (`"limited": "blocked"`): the fetcher
+  stores what the feed gives (title, picture, teaser) and never asks for the pages; the app
+  marks it, says so in each article with a link to the rest, and the admin area shows it.
+  When someone first opens one online, the server makes one plain try at the whole page
+  (`POST /api/article/full?id=`, 3 s apart per site, never disguised; `full_tries` keeps the
+  outcome): got, the app offers *Reload article*; blocked, the teaser stays; a feed whose items are
+  mostly audio is a podcast (the server keeps its newest 3 episodes, as for channels).
+- A feed `sites.json` already has is that source (the app turns it on). A feed someone added
+  before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and
+  only they see it (in `/api/sites` and search). Removed by its last person, it goes at once with
+  everything kept for it: articles (archived ones too), their pictures unless another source
+  shows them, audio and video files, listed episodes, its votes and download stats
+  (`purgeSite` in server/fetcher.js). Its lines in `source_imports` stay.
+- Every try goes in `source_imports` (who, what was pasted, the source or the error and why),
+  and failures in the log (`sources: could not add …`). Up to 10 sources a person, of them at most 1 video (YouTube) and 3 podcasts; 20 tries an hour.
+- What a person might find a way to (no feed found, no page, unreachable, empty, unreadable,
+  Spotify, a block, an error) becomes a request in `source_requests` for the admin, once per
+  link and person, so who asked is known and hears when it's added. A block is never got
+  around: the admin may find another feed or get the publisher's permission, or decline.
+  robots.txt warnings, private addresses and typos don't become requests. The app says it
+  needs a check by hand and lists it as *Waiting for approval* (they can cancel it); waiting
+  ones count toward the 10. Added, the app turns it on and says so; declined, it shows the
+  note for 30 days.
+- The first fetch runs at once; then it's fetched with the rest.
+- Every `fetch()` the server makes (feeds, articles, pictures, episodes) goes to public
+  addresses only: private, local and Tailscale ranges are refused, redirects included, so a
+  feed can't lead the server into its own network. With `NO_EXTERNAL`, adding a source fails,
+  unless `OWN_SOURCES_ONLINE=1`: then adding one (its feed, and its first fetch) goes online,
+  nothing else does. Staging has it on for now.
 
 ## Adding a site
 
@@ -223,6 +284,7 @@ A site with `"type": "youtube"` is a YouTube channel. The server reads the chann
 downloads the newest episodes with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (included in the
 Docker image, along with ffmpeg; it updates itself daily), and serves them with Range support.
 The app caches each file offline, plays it in the reader, and remembers where you stopped.
+
 
 Right after each download the server also makes two smaller versions with ffmpeg, for the
 app's *Download quality* setting (`/media/<file>?q=medium` or `?q=low`). Per hour of a talk
@@ -363,7 +425,9 @@ fails.
   podcast's host)
 - `GET /api/article?id=`: one whole article
 - `POST /api/login {email, lang}` → `{id}` (an email with a code and a link is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie; `GET`/`POST /auth/email?t=` (the email's link)
-- `GET /api/me`: `{signIn, user: {id, since} or null}`; `POST /api/logout`
+- `GET /api/me`: `{signIn, user: {id, since, admin?} or null, requests?}`; `POST /api/logout`
+- `POST /api/sources {url}` (signed in) → `{source, name, builtin?}` or `{error}` (`url`, `private`, `unreachable`, `notfound`, `blocked`, `nofeed`, `empty`, `unreadable`, `spotify`, `ytvideo`, `limit`, `limit-video`, `limit-audio`, `wait`, `off`), with `request: <id>` when it waits for the admin; `DELETE /api/sources/<id>`, `DELETE /api/sources/requests/<id>`. `/api/sites` marks them `custom: true`
+- Admin only: `GET /api/admin/requests[?all]`, `POST /api/admin/requests/<id> {action: 'add', url?} | {action: 'decline', note?}`, `GET /api/admin/sources`
 - `GET /a/<id>/<slug>`: one article as a page of its own (the share link; `<slug>` is its title in words). `a/<id>`, a wrong slug and the older `s/<slug>` and `s/<id>` links redirect there. In the app an article is `#/a/<id>/<slug>`, and `#/a/<id>` works too.
 - `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
 - `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
@@ -373,5 +437,4 @@ fails.
 
 - Wrap it as a native Android app with Capacitor. This would also give reliable background
   sync and true Wi-Fi detection.
-- Let users add their own RSS feeds from the app.
 - Full-text search across saved articles.

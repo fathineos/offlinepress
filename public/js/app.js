@@ -418,7 +418,8 @@ function route() {
   if ((m = hash.match(/^\/a\/([\w-]+)(?:\/[\w-]*)?$/))) return { name: 'article', id: m[1] };
   if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
   if ((m = hash.match(/^\/sites(?:\?login=([\w-]+))?$/))) return { name: 'sites', login: m[1] || null }; // ?login: back from the email's link
-  if (hash === '/stats') return { name: 'stats' };
+  if (hash === '/stats') return { name: 'admin', tab: 'overview' }; // stats are the admin area's first tab now
+  if ((m = hash.match(/^\/admin(?:\/(requests|sources))?$/))) return { name: 'admin', tab: m[1] || 'overview' };
   if (hash === '/search') return { name: 'search' };
   if (hash === '/whatsnew') return { name: 'whatsnew' };
   if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
@@ -434,7 +435,7 @@ async function render() {
   lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
   // The gear is lit on the settings pages; tapping it there goes back to the list.
-  const inSettings = r.name === 'sites' || r.name === 'stats' || r.name === 'whatsnew';
+  const inSettings = r.name === 'sites' || r.name === 'whatsnew' || r.name === 'admin';
   const gear = document.getElementById('sites-btn');
   gear.classList.toggle('on', inSettings);
   gear.setAttribute('href', inSettings ? '#/' : '#/sites');
@@ -450,7 +451,7 @@ async function render() {
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
   if (r.name === 'article') await renderArticle(r.id, opened);
   else if (r.name === 'sites') await renderSites();
-  else if (r.name === 'stats') await renderStats();
+  else if (r.name === 'admin') await renderAdmin(r.tab);
   else if (r.name === 'show') await renderShow(r.id);
   else if (r.name === 'search') await renderSearch();
   else if (r.name === 'episode') await renderEpisode(r.id);
@@ -738,6 +739,33 @@ async function renderArticle(id, opened = false) {
   const content = h('div', { class: 'content', lang: a.lang || null });
   content.innerHTML = a.content; // sanitised on the server; CSP blocks any script
   const showLead = a.image && !a.media && !a.content.includes(a.image);
+
+  // Limited access (the site blocks its pages): the teaser, and once, when it's first
+  // opened online, the server's one plain try at the whole article.
+  const limitedNote = site(a.siteId)?.limited && !a.full ? h('p', { class: 'limited-note', 'aria-live': 'polite' }) : null;
+  const sayLimited = () => limitedNote.replaceChildren(t('Limited access: this site shares only the start of its articles.'), ' ',
+    h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, t('Read the rest on the site ↗')));
+  if (limitedNote) {
+    sayLimited();
+    if (!a.fullTried && navigator.onLine) {
+      limitedNote.replaceChildren(t('Trying to get the whole article…'));
+      (async () => {
+        let out;
+        try { out = await (await fetch(`api/article/full?id=${encodeURIComponent(id)}`, { method: 'POST' })).json(); } catch { out = null; }
+        if (out?.state === 'full' && out.article) {
+          const w = out.article;
+          await OPDB.updateArticle(id, { content: w.content, excerpt: w.excerpt, byline: w.byline, image: w.image, wordCount: w.wordCount, full: true, fullTried: true });
+          if (!limitedNote.isConnected) return;
+          if (w.content === a.content) { limitedNote.remove(); return; } // this copy is the whole one already
+          limitedNote.replaceChildren(t('The whole article is here.'), ' ',
+            h('button', { class: 'linkbtn', type: 'button', onclick: () => renderArticle(id) }, t('Reload article')));
+          return;
+        }
+        if (out) await OPDB.updateArticle(id, { fullTried: true }); // tried: blocked (or not one): the teaser stays
+        if (limitedNote.isConnected) sayLimited();
+      })();
+    }
+  }
   const player = a.media ? mediaPlayer(a) : null;
 
 
@@ -758,6 +786,7 @@ async function renderArticle(id, opened = false) {
     a.media ? offlineStatus(a) : null,
     siteKind(a.siteId) === 'podcast' ? h('p', { class: 'hint' }, h('a', { href: `#/show/${a.siteId}` }, t('All episodes of {show} ›', { show: siteName(a.siteId) }))) : null,
     content,
+    limitedNote,
     // The end of the article: the top row's Back, Share and Star again, and the vote.
     ((v) => h('div', { class: 'reader-tools bottom' },
       h('a', { class: 'icon-btn', href: '#/', 'aria-label': t('Back to list'), title: t('Back') }, svg('M15 5l-7 7 7 7')),
@@ -1161,10 +1190,10 @@ async function renderShow(siteId) {
   if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Podcast not found')), h('a', { class: 'btn', href: '#/sites' }, t('Back')))); return; }
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
   const box = h('div', {}, h('p', { class: 'hint' }, t('Loading episodes…')));
-  $view.replaceChildren(
+  $view.replaceChildren(...[
     h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title', lang: s.lang }, flag(s), s.name)),
     about(s) ? h('p', { class: 'hint', lang: s.lang }, about(s)) : null,
-    box);
+    box].filter(Boolean));
 
   let list;
   try { list = await OPSync.episodes(siteId); } catch {
@@ -1278,11 +1307,113 @@ function syncEnd(s) {
 }
 
 /** Devices syncing now, and how many times each source was downloaded. Refreshes every 10 s. */
-async function renderStats() {
-  const num = (n) => (n ? n.toLocaleString(OPI18N.locale) : '–');
+/* ---------- admin area (ADMIN_EMAILS only; the server checks) ---------- */
+
+const ADMIN_TAB_LABEL = { overview: 'Overview', requests: 'Requested sources', sources: 'Sources' };
+
+async function renderAdmin(tab) {
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back to settings'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
-  const box = h('div', {}, h('p', { class: 'hint' }, t('Loading…')));
-  $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Stats'))), box);
+  const tabs = h('div', { class: 'chips admin-tabs', role: 'tablist' }, Object.entries(ADMIN_TAB_LABEL).map(([id, label]) =>
+    h('a', { class: 'chip', role: 'tab', href: id === 'overview' ? '#/admin' : `#/admin/${id}`, 'aria-pressed': String(tab === id), 'aria-selected': String(tab === id) }, t(label))));
+  const box = h('div', { class: 'admin' }, h('p', { class: 'hint' }, t('Loading…')));
+  $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Admin area'))), tabs, box);
+  if (!account?.user?.admin) { box.replaceChildren(h('p', { class: 'hint' }, t('Only the admin can open this.'))); return; } // the server checks too
+  if (!navigator.onLine) { box.replaceChildren(h('p', { class: 'hint' }, t('The admin area needs a connection.'))); return; }
+  const load = async (path) => {
+    const r = await fetch(path, { cache: 'no-store' });
+    if (r.status === 403 || r.status === 401) throw Object.assign(new Error('admin'), { admin: true });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  };
+  try {
+    if (tab === 'overview') await statsTab(box);
+    else if (tab === 'sources') await adminSourcesTab(box, await load('api/admin/sources'));
+    else { const d = await load('api/admin/requests?all'); await adminRequestsTab(box, d.requests, d.failures || []); }
+  } catch (e) {
+    box.replaceChildren(h('p', { class: 'hint' }, e.admin ? t('Only the admin can open this.') : t('Could not load it from the server.')));
+  }
+}
+
+const when = (ts) => new Date(ts).toLocaleString(OPI18N.locale, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** Links people asked for: the reason it failed, their last tries, and add (that link or another) or decline. */
+async function adminRequestsTab(box, list, failures) {
+  const pending = list.filter((r) => r.status === 'pending'), done = list.filter((r) => r.status !== 'pending');
+  const STATUS = { added: t('Added'), declined: t('Declined'), cancelled: t('Cancelled by them') };
+  const card = (r) => {
+    const msg = h('p', { class: 'err', role: 'alert' });
+    const link = h('input', { type: 'text', inputmode: 'url', value: r.input, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('Link or feed to add') });
+    const note = h('input', { type: 'text', placeholder: t('Why (shown to them)'), 'aria-label': t('Why (shown to them)') });
+    const act = async (body, btn) => {
+      btn.disabled = true; msg.className = 'hint'; msg.textContent = body.action === 'add' ? t('Looking for its feed…') : '';
+      let out;
+      try { out = await (await fetch(`api/admin/requests/${r.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); }
+      catch { out = { error: 'failed' }; }
+      btn.disabled = false;
+      if (out.status === 'added' || out.status === 'declined') { toast(out.status === 'added' ? t('Added {name}', { name: out.name }) : t('Declined')); render(); return; }
+      msg.className = 'err';
+      msg.textContent = `${t('Not added')}: ${out.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: out.max }) : t(SOURCE_ERROR_LABEL[out.error] || SOURCE_ERROR_LABEL.failed)}`;
+    };
+    const add = h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'add', url: link.value.trim() }, add) }, t('Add'));
+    const decline = h('button', { class: 'btn secondary', type: 'button', onclick: () => act({ action: 'decline', note: note.value }, decline) }, t('Decline'));
+    return h('div', { class: 'panel request' },
+      h('p', {}, h('a', { href: /^https?:\/\//i.test(r.input) ? r.input : 'https://' + r.input, target: '_blank', rel: 'noopener noreferrer nofollow' }, r.input)),
+      h('p', { class: 'hint small' }, `${when(r.created_at)} · ${t(SOURCE_ERROR_LABEL[r.error] || r.error)} · ${t.n(r.has, '{n} source of their own', '{n} sources of their own')}`),
+      r.detail ? h('p', { class: 'hint small detail' }, r.detail) : null,
+      r.tries?.length ? h('details', {}, h('summary', {}, t('Their last tries')), h('ul', { class: 'tries' }, r.tries.map((x) =>
+        h('li', {}, `${when(x.at)} · ${x.input} · ${x.error || t('added')}${x.detail ? ` · ${x.detail}` : ''}`)))) : null,
+      h('label', { class: 'field' }, h('span', {}, t('Link or feed to add')), link),
+      h('label', { class: 'field' }, h('span', {}, t('Or decline')), note),
+      h('div', { class: 'actions' }, add, decline), msg);
+  };
+  box.replaceChildren(...[
+    h('p', { class: 'hint' }, pending.length ? t.n(pending.length, '{n} link waits for you.', '{n} links wait for you.') : t('No links wait for you.')),
+    ...pending.map(card),
+    done.length ? h('h3', { class: 'stats-kind' }, t('Answered')) : null,
+    done.length ? h('div', { class: 'panel' }, done.map((r) => h('div', { class: 'row' },
+      h('span', { class: 'label' }, h('span', { class: 'wrap' }, r.input),
+        h('small', {}, [STATUS[r.status] || r.status, when(r.resolved_at || r.created_at), r.note].filter(Boolean).join(' · ')))))) : null,
+    failures.length ? h('h3', { class: 'stats-kind' }, t('Other failed tries')) : null,
+    failures.length ? h('p', { class: 'hint small' }, t('Links the server refused (robots.txt, limits, typos) and that didn’t become requests, in the last 30 days.')) : null,
+    failures.length ? h('div', { class: 'panel' }, failures.map((f) => h('div', { class: 'row' },
+      h('span', { class: 'label' }, h('span', { class: 'wrap' }, f.input),
+        h('small', {}, `${when(f.at)} · ${t(SOURCE_ERROR_LABEL[f.error] || f.error)}`),
+        f.detail ? h('small', { class: 'wrap detail' }, f.detail) : null)))) : null,
+  ].filter(Boolean));
+}
+
+/** Every source: last sync and failure, what the server holds, who uses it. */
+async function adminSourcesTab(box, data) {
+  const num = (n) => (n ? n.toLocaleString(OPI18N.locale) : '–');
+  const KIND_LABEL = { news: t('News'), podcast: t('Podcasts'), video: t('Video') };
+  const order = (x, y) => (y.lastError ? 1 : 0) - (x.lastError ? 1 : 0) || y.devices.month - x.devices.month || x.name.localeCompare(y.name);
+  const failing = data.sources.filter((s) => s.lastError).length;
+  const row = (s) => h('div', { class: 'row' + (s.lastError ? ' failing' : '') },
+    h('span', { class: 'label' },
+      h('span', {}, s.name, s.custom ? h('small', { class: 'tag' }, t.n(s.accounts, '{n} account', '{n} accounts')) : null,
+        s.limited ? h('small', { class: 'tag limited' }, t('Limited access')) : null),
+      s.lastError ? h('small', { class: 'err' }, `${t('Failed')} ${ago(s.lastRun)}: ${s.lastError}${s.lastOk ? ` · ${t('last worked {when}', { when: ago(s.lastOk) })}` : ''}`) : null,
+      h('small', {}, [`${t('Last sync')}: ${s.lastOk ? ago(s.lastOk) : '–'}`,
+        `${t('Stored')}: ${num(s.stored)}${s.kind === 'podcast' && s.listed ? ` / ${num(s.listed)}` : ''}`,
+        `${t('Ever added')}: ${num(s.addedTotal)}`].join(' · ')),
+      h('small', {}, `${t('Devices')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`)));
+  box.replaceChildren(
+    h('p', { class: 'hint' }, [
+      failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
+      data.fetching ? null : t('This server does not sync on its own (staging).'),
+    ].filter(Boolean).join(' ')),
+    h('p', { class: 'hint small' }, t('Devices: those that downloaded from it. The server doesn’t know which sources a phone has on. Stored: articles or episodes on the server now (podcasts: of those listed). Ever added: all it brought, old ones deleted since included.')),
+    ...['news', 'podcast', 'video'].flatMap((k) => {
+      const list = data.sources.filter((s) => s.kind === k).sort(order);
+      return list.length ? [h('h3', { class: 'stats-kind' }, KIND_LABEL[k]),
+        h('div', { class: 'panel' }, list.map(row))] : [];
+    }));
+}
+
+/** The admin's Overview: usage, live (every 10 seconds). */
+async function statsTab(box) {
+  const num = (n) => (n ? n.toLocaleString(OPI18N.locale) : '–');
+  const here = () => { const r = route(); return r.name === 'admin' && r.tab === 'overview'; };
 
   const draw = async () => {
     let s;
@@ -1295,7 +1426,7 @@ async function renderStats() {
       box.replaceChildren(h('p', { class: 'hint' }, navigator.onLine ? t('Could not load stats from the server.') : t('Stats need a connection to the server.')));
       return;
     }
-    if (route().name !== 'stats') return;
+    if (!here() || !box.isConnected) return;
     const by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
     const d = s.devices;
     const tile = (n, label) => h('div', { class: 'tile' }, h('b', {}, String(n)), h('span', {}, label));
@@ -1331,6 +1462,10 @@ async function renderStats() {
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
 }
 
+
+
+
+
 /** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */
 function votesSection(v) {
   if (!v?.total) return [];
@@ -1343,6 +1478,8 @@ function votesSection(v) {
 }
 
 /* ---------- sites & settings ---------- */
+
+
 
 async function renderSites() {
   if (navigator.onLine) {
@@ -1368,7 +1505,9 @@ async function renderSites() {
     const sub = s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
       : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s));
     return h('label', { class: 'row' },
-      h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name)), desc, sub, all),
+      h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
+        s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
+        s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, sub, all),
       h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
   };
   const SECTIONS = {
@@ -1445,9 +1584,9 @@ async function renderSites() {
           [['auto', t('Device language')], ...Object.entries(OPI18N.languages)].map(([v, label]) =>
             h('option', { value: v, selected: OPI18N.choice === v, lang: v === 'auto' ? null : v }, label))))),
 
-    h('h2', { class: 'section-title' }, t('Stats')),
-    h('div', { class: 'panel' },
-      h('a', { class: 'row', href: '#/stats' }, h('span', { class: 'label' }, t('Usage stats'), h('small', {}, t('Devices syncing now and devices per source'))), h('span', { 'aria-hidden': 'true' }, '›'))),
+    account?.user?.admin ? h('h2', { class: 'section-title' }, t('Admin area')) : null,
+    account?.user?.admin ? h('div', { class: 'panel' },
+      h('a', { class: 'row', href: '#/admin' }, h('span', { class: 'label' }, t('Admin area'), h('small', {}, t('Usage, requested sources, and how each source syncs'))), h('span', { 'aria-hidden': 'true' }, '›'))) : null,
 
     h('h2', { class: 'section-title' }, t('About')),
     h('div', { class: 'panel' },
@@ -1558,6 +1697,9 @@ function showChanges(entries, { title = t("What's new"), reload = false } = {}) 
  * will add sources of their own.
  */
 let account = await OPDB.getMeta('account', null);
+const PLUS = 'M12 5v14M5 12h14';
+const WARN = 'M12 4l9 16H3zM12 10v4.5M12 17.2v.3';
+const CLOCK = 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7.5V12l3 2';
 const ENTER = 'M5 12h14M13 6l6 6-6 6';
 const SEND = 'M4 12L20 4l-5 16-3.5-6.5zM11.5 13.5L20 4';
 const PERSON = 'M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0';
@@ -1574,12 +1716,27 @@ async function refreshAccount() {
     const was = JSON.stringify(account), whoWas = account?.user?.id;
     const email = me.user && account?.user?.id === me.user.id ? account.user.email : me.user ? linkedEmail : null; // kept here only
     linkedEmail = null;
-    account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since } : null };
+    account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since, admin: !!me.user.admin } : null,
+      requests: me.requests || [], sourceMax: me.sourceMax || null };
+    await takeAnsweredRequests();
     if (JSON.stringify(account) === was) return;
     await OPDB.setMeta('account', account);
     // Redraw, unless they're typing in the form and nothing but that changed.
     if (accountBox?.isConnected && (account.user?.id !== whoWas || !document.activeElement?.closest?.('.account form'))) drawAccount();
   } catch { /* offline or server away: keep what we knew */ }
+}
+
+/** Links they asked for that the admin has since added: turned on here, once. */
+async function takeAnsweredRequests() {
+  const taken = new Set(await OPDB.getMeta('requestsTaken', []));
+  const fresh = (account?.requests || []).filter((r) => r.status === 'added' && r.source_id && !taken.has(r.id));
+  if (!fresh.length) return;
+  for (const r of fresh) taken.add(r.id);
+  settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...fresh.map((r) => r.source_id)])] });
+  await OPDB.setMeta('requestsTaken', [...taken]);
+  navigator.storage?.persist?.();
+  toast(t.n(fresh.length, 'A source you asked for was added. Press sync to download', '{n} sources you asked for were added. Press sync to download'));
+  if (route().name === 'sites') render();
 }
 
 /**
@@ -1610,6 +1767,146 @@ const LOGIN_ERROR_LABEL = {
   offline: 'Signing in needs a connection.',
 };
 
+const SOURCE_ERROR_LABEL = {
+  url: 'That does not look like a web address.',
+  private: 'That address is not on the internet.',
+  unreachable: 'That address did not open. Check it and try again.',
+  notfound: 'There is no page at that address.',
+  blocked: 'That site blocks automated readers like this one.',
+  robots: 'This site asks apps like this one not to read it.',
+  nofeed: 'No feed found there. Try the site’s home page, or its RSS link.',
+  empty: 'That feed has nothing in it yet.',
+  unreadable: 'The articles there could not be read.',
+  spotify: 'Spotify does not share podcast feeds. Try the podcast’s own site or its Apple Podcasts link.',
+  ytvideo: 'That is a single video. Paste the link of the channel or the playlist.',
+  wait: 'Too many tries. Please try again in an hour.',
+  signin: 'Please sign in again.',
+  off: 'This server can’t add sources.',
+  failed: 'Something went wrong. Please try again.',
+  offline: 'Adding a source needs a connection.',
+};
+
+/** Signed in: add a source of your own by its link, and the ones you added (to remove). */
+function ownSources() {
+  const msg = h('p', { class: 'err', role: 'alert' });
+  const link = h('input', { type: 'text', name: 'source', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+    placeholder: t('Paste a link'), 'aria-label': t('Link of the source') });
+  const go = h('button', { class: 'icon-btn send', type: 'submit', disabled: true, title: t('Add source'), 'aria-label': t('Add source') }, svg(PLUS));
+  const ok = () => /\S+\.\S+/.test(link.value.trim()) && !/\s/.test(link.value.trim());
+  // Full: their sources and the links waiting for approval (each may become one).
+  const max = account?.sourceMax || 10;
+  const used = () => catalog.filter((s) => s.custom).length + (account?.requests || []).filter((r) => r.status === 'pending').length;
+  const full = () => used() >= max;
+  const fullNote = h('small', { class: 'hint small' });
+  const update = () => {
+    const f = full();
+    link.disabled = f;
+    link.placeholder = f ? t('Limit reached') : t('Paste a link');
+    fullNote.textContent = f ? t('You have {n} of {n} sources (waiting ones count). Remove one to add another.', { n: max }) : '';
+    go.disabled = f || !ok();
+  };
+  link.addEventListener('input', update);
+  link.addEventListener('change', update);
+  link.addEventListener('input', () => { if (msg.classList.contains('warn')) msg.replaceChildren(); }); // "add anyway" was for that link
+  const send = async (ignoreRobots = false) => {
+    if (!ok()) return;
+    if (!navigator.onLine) { msg.className = 'err'; msg.textContent = t(SOURCE_ERROR_LABEL.offline); return; }
+    go.disabled = link.disabled = true;
+    msg.className = 'hint'; msg.textContent = t('Looking for its feed…');
+    let r;
+    try {
+      const res = await fetch('api/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link.value.trim(), ...(ignoreRobots ? { ignoreRobots } : {}) }) });
+      r = await res.json();
+    } catch { r = { error: navigator.onLine ? 'failed' : 'offline' }; }
+    update();
+    msg.className = 'err';
+    if (!r.source && r.request) {
+      // Waits for the admin, who may find another way to it.
+      msg.className = 'hint';
+      msg.textContent = `${t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed)} ${t('It needs a check by hand: we’ve asked for it, and it will be added here if it can be.')}`;
+      const reqs = account.requests || [];
+      if (!reqs.some((x) => x.id === r.request)) account = { ...account, requests: [{ id: r.request, input: link.value.trim(), status: 'pending', created_at: Date.now() }, ...reqs] };
+      await OPDB.setMeta('account', account);
+      link.value = ''; update();
+      drawRequests();
+      return;
+    }
+    if (r.error === 'robots') {
+      // A request, not a block: their call, once warned.
+      msg.className = 'hint warn';
+      msg.replaceChildren(h('span', { class: 'warn-icon' }, svg(WARN)), h('span', {}, `${t(SOURCE_ERROR_LABEL.robots)} `,
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => send(true) }, t('Add anyway'))));
+      return;
+    }
+    if (!r.source) {
+      msg.textContent = r.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: r.max })
+        : r.error === 'limit-video' ? t.n(r.max, 'You can add {n} video source. Remove it to add another.', 'You can add up to {n} video sources. Remove one to add another.')
+        : r.error === 'limit-audio' ? t.n(r.max, 'You can add {n} podcast. Remove it to add another.', 'You can add up to {n} podcasts. Remove one to add another.')
+        : t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed);
+      if (r.error === 'signin') refreshAccount();
+      return;
+    }
+    msg.textContent = '';
+    settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, r.source])] });
+    navigator.storage?.persist?.();
+    toast(r.builtin ? t('{name} is already here: turned it on', { name: r.name })
+      : r.limited ? t('Added {name}, with limited access: the site blocks its full articles, so you get titles and the start of each. Press sync to download', { name: r.name })
+      : t('Added {name}. Press sync to download', { name: r.name }));
+    await render(); // the list from the server, with the new source in its section
+  };
+  const form = h('form', { class: 'signin', onsubmit: (e) => { e.preventDefault(); send(); } }, h('label', { class: 'field' }, h('span', {}, t('Add a website, an RSS feed, a podcast, or a YouTube channel or playlist'), ' ', h('small', { class: 'try-tag' }, t('(works with most sites)'))),
+      h('span', { class: 'inline-send' }, link, go)),
+    fullNote, msg);
+  update();
+
+  const mine = catalog.filter((s) => s.custom);
+  const list = mine.length ? h('div', { class: 'panel own-sources' }, mine.map((s) => {
+    const remove = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+      remove.disabled = true;
+      try {
+        const res = await fetch(`api/sources/${s.id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (settings.sites.includes(s.id)) await toggleSite(s.id, false);
+        catalog = catalog.filter((c) => c.id !== s.id);
+        await OPDB.setMeta('catalog', catalog);
+        toast(t('Removed {name}', { name: s.name }));
+        await render();
+      } catch { remove.disabled = false; toast(navigator.onLine ? t('Could not remove it. Please try again.') : t('Removing a source needs a connection.')); }
+    } }, t('Remove'));
+    return h('div', { class: 'row' },
+      h('span', { class: 'label' }, h('span', {}, h('span', { lang: s.lang }, s.name), s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null),
+        h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''),
+        (account?.requests || []).some((r) => r.status === 'added' && r.source_id === s.id) ? ` · ${t('approved')}` : '')),
+      remove);
+  })) : null;
+  const requests = h('div', { class: 'own-requests' });
+  drawRequests = () => {
+    update(); // a request made or cancelled changes the room left
+    const list = (account?.requests || []).filter((r) => r.status === 'pending' || r.status === 'declined');
+    requests.replaceChildren(...(list.length ? [h('div', { class: 'panel own-sources' }, list.map((r) => {
+      const cancel = r.status === 'pending' ? h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+        cancel.disabled = true;
+        try {
+          const res = await fetch(`api/sources/requests/${r.id}`, { method: 'DELETE' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          account = { ...account, requests: account.requests.filter((x) => x.id !== r.id) };
+          await OPDB.setMeta('account', account);
+          drawRequests();
+        } catch { cancel.disabled = false; toast(navigator.onLine ? t('Could not cancel it. Please try again.') : t('Cancelling needs a connection.')); }
+      } }, t('Cancel')) : null;
+      return h('div', { class: 'row' + (r.status === 'pending' ? ' pending' : '') },
+        r.status === 'pending' ? h('span', { class: 'pending-icon', title: t('Waiting for approval') }, svg(CLOCK)) : null,
+        h('span', { class: 'label' }, h('span', {}, r.input),
+          h('small', { class: r.status === 'declined' ? 'err' : '' }, r.status === 'pending' ? t('Waiting for approval')
+            : r.note ? t('Could not be added: {why}', { why: r.note }) : t('Could not be added'))),
+        cancel);
+    }))] : []));
+  };
+  drawRequests();
+  return [form, list, requests];
+}
+let drawRequests = () => {};
+
 /** The Account section at the top of Settings: who is signed in, or the sign-in form. */
 let accountBox = null;
 function accountSection() {
@@ -1637,7 +1934,10 @@ function drawAccount() {
     accountBox.replaceChildren(head,
       h('div', { class: 'panel account-card' },
         h('span', { class: 'avatar big', 'aria-hidden': 'true' }, initial(u) || svg(PERSON)),
-        h('div', { class: 'who' }, h('strong', {}, u.email || t('Signed in')), signOut)));
+        h('div', { class: 'who' }, h('strong', {}, u.email || t('Signed in')), signOut,
+          u.admin ? h('a', { class: 'linkbtn', href: '#/admin' }, t('Admin area')) : null)),
+      h('h2', { class: 'section-title' }, t('Your sources')),
+      ...ownSources().filter(Boolean)); // no list yet: null, which replaceChildren would print
     return;
   }
 

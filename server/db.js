@@ -88,6 +88,55 @@ db.exec(`
     requested_at INTEGER
   );
   CREATE INDEX IF NOT EXISTS idx_episodes_site ON episodes(site_id, published_at);
+  -- Sources people added themselves (signed in): a sites.json entry each, one per
+  -- feed however many people added it, offered only to those who did.
+  CREATE TABLE IF NOT EXISTS custom_sources (
+    id         TEXT PRIMARY KEY,
+    feed       TEXT NOT NULL UNIQUE,
+    site       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS user_sources (
+    user_id   TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    added_at  INTEGER NOT NULL,
+    PRIMARY KEY (user_id, source_id)
+  );
+  -- Links the server couldn't add by itself, waiting for the admin: they find the
+  -- feed (by hand, or with their Claude) and add it for that person, or decline.
+  -- status: pending, added (source_id), declined (note), cancelled (by the person).
+  CREATE TABLE IF NOT EXISTS source_requests (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL,
+    input       TEXT NOT NULL,
+    error       TEXT NOT NULL,
+    detail      TEXT,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    source_id   TEXT,
+    note        TEXT,
+    created_at  INTEGER NOT NULL,
+    resolved_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_source_requests ON source_requests(status, created_at);
+  -- Limited-access articles (the site blocks its pages): the one plain try at the
+  -- whole article, made when someone opens it. ok 1: it's in articles now.
+  -- What the server did for each source, for the admin area: runs, downloads
+  -- (size, time), failures. ok: 1 done, 0 failed, NULL just noted. why: run,
+  CREATE TABLE IF NOT EXISTS full_tries (
+    id     TEXT PRIMARY KEY,
+    at     INTEGER NOT NULL,
+    ok     INTEGER NOT NULL,
+    detail TEXT
+  );
+  -- Every try at adding one, and why it failed (for the admin area).
+  CREATE TABLE IF NOT EXISTS source_imports (
+    at        INTEGER NOT NULL,
+    user_id   TEXT,
+    input     TEXT NOT NULL,
+    source_id TEXT,
+    error     TEXT,
+    detail    TEXT
+  );
 `);
 
 // Columns added after the first release (media for video/audio sources).
@@ -104,6 +153,15 @@ for (const [col, type] of [['keep_low_until', 'INTEGER'], ['demoted', 'INTEGER']
   if (!haveImg.has(col)) db.exec(`ALTER TABLE images ADD COLUMN ${col} ${type}`);
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_articles_archive ON articles(archived, fetched_at)');
+// Articles a source ever brought (the admin's Sources tab): old ones are deleted,
+// so it's counted as they come. Started from what's on record: those stored, and
+// the ones phones downloaded since (kept after the article goes).
+const haveStatus = new Set(db.prepare('PRAGMA table_info(site_status)').all().map((c) => c.name));
+if (!haveStatus.has('added_total')) {
+  db.exec(`ALTER TABLE site_status ADD COLUMN added_total INTEGER NOT NULL DEFAULT 0;
+    UPDATE site_status SET added_total = (SELECT count(*) FROM
+      (SELECT id FROM articles WHERE site_id = site_status.site_id UNION SELECT article_id FROM downloads WHERE site_id = site_status.site_id))`);
+}
 // Title search: the folded title plus its Latin slug, so "λιμνες", "Λίμνες"
 // and "limnes" all find "Λίμνες". Rows share the article's rowid.
 const ftsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'articles_fts'").get();
@@ -164,8 +222,23 @@ export const q = {
     (SELECT id FROM articles WHERE site_id = ?1 ORDER BY published_at DESC LIMIT ?2)
     AND id NOT IN (SELECT id FROM episodes WHERE requested_at > ?3)`),
   articleById: db.prepare('SELECT * FROM articles WHERE id = ?'),
+  fullTry: db.prepare('SELECT * FROM full_tries WHERE id = ?'),
+  putFullTry: db.prepare('INSERT OR REPLACE INTO full_tries (id, at, ok, detail) VALUES (?, ?, ?, ?)'),
+  setFull: db.prepare('UPDATE articles SET content = ?, excerpt = ?, byline = coalesce(byline, ?), image = coalesce(image, ?), word_count = ? WHERE id = ? AND archived = 0'),
   articleBySlug: db.prepare('SELECT * FROM articles WHERE slug = ?'),
   deleteArticle: db.prepare('DELETE FROM articles WHERE id = ?'),
+  // A source nobody has any more (one people added), and everything kept for it.
+  siteArticles: db.prepare('SELECT id, image, content, content_z, archived, media_url FROM articles WHERE site_id = ?'),
+  siteEpisodeIds: db.prepare('SELECT id FROM episodes WHERE site_id = ?'),
+  otherLiveArticles: db.prepare('SELECT image, content FROM articles WHERE archived = 0 AND site_id <> ?'),
+  dropSiteFullTries: db.prepare('DELETE FROM full_tries WHERE id IN (SELECT id FROM articles WHERE site_id = ?)'),
+  dropSiteArticles: db.prepare('DELETE FROM articles WHERE site_id = ?'),
+  dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
+  dropSiteStatus: db.prepare('DELETE FROM site_status WHERE site_id = ?'),
+  dropSiteDownloads: db.prepare('DELETE FROM downloads WHERE site_id = ?'),
+  dropSiteVotes: db.prepare('DELETE FROM votes WHERE site_id = ?'),
+  dropFeedCache: db.prepare('DELETE FROM feed_cache WHERE url = ?'),
+  deleteImage: db.prepare('DELETE FROM images WHERE hash = ?'),
   upsertEpisode: db.prepare(`INSERT INTO episodes (id, site_id, title, published_at, duration, bytes, item, seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = excluded.title,
     published_at = excluded.published_at, duration = excluded.duration, bytes = excluded.bytes,
@@ -190,6 +263,7 @@ export const q = {
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET last_run = excluded.last_run,
     last_ok = COALESCE(excluded.last_ok, last_ok), last_error = excluded.last_error, added = excluded.added`),
   allStatus: db.prepare('SELECT * FROM site_status'),
+  countAdded: db.prepare('UPDATE site_status SET added_total = added_total + ? WHERE site_id = ?'),
   lastRun: db.prepare('SELECT MAX(last_run) AS at FROM site_status WHERE site_id IN (SELECT value FROM json_each(?))'),
   getFeedCache: db.prepare('SELECT etag, last_modified FROM feed_cache WHERE url = ?'),
   putFeedCache: db.prepare(`INSERT INTO feed_cache (url, etag, last_modified) VALUES (?1, ?2, ?3)
@@ -318,3 +392,4 @@ export function searchEpisodes(text, limit = 30) {
   const q = ftsQuery(text);
   return q ? searchEpisodeTitles.all(q, limit) : [];
 }
+

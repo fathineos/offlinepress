@@ -388,6 +388,8 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .linkbtn { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .linkbtn:disabled { opacity: .5; }
 .hint .linkbtn { padding: 0; }
+.signin small.hint { display: block; margin-top: 6px; }
+.own-sources { margin-top: 12px; }
 .signin .btn:disabled { opacity: .4; cursor: default; }
 .signin .inline-send { position: relative; display: block; }
 .signin .inline-send input { padding-right: 52px; }
@@ -401,6 +403,15 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .account-card + .hint { margin-top: 14px; }
 .account .err { color: var(--accent); }
 .account .err:empty { display: none; }
+.own-tag.limited, .admin .tag.limited { background: color-mix(in srgb, var(--star) 22%, transparent); color: var(--ink); }
+.admin .tag.limited { padding: 1px 7px; border-radius: 999px; }
+.reader .limited-note { margin: 1.2em 0; padding: 10px 12px; border-radius: 8px; border-left: 3px solid var(--star);
+  background: color-mix(in srgb, var(--star) 16%, transparent); font-family: var(--sans); font-size: .9rem; }
+.account .warn { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--star) 20%, transparent); border-left: 3px solid var(--star); color: var(--ink); }
+.account .warn:empty { display: none; }
+.warn-icon { flex: none; display: inline-flex; color: var(--star); }
+.warn-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .signin .field { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .signin .field > span:first-child { font-size: .9rem; color: var(--muted); }
 .signin input {
@@ -411,3 +422,28 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 /* The page the email's link opens (from the server). */
 .signin-page { max-width: 30rem; margin: 12vh auto 0; padding: 0 20px; }
 .signin-page .btn { text-decoration: none; display: inline-block; }
+
+/* Admin area: requested sources, and every source's sync */
+.admin .request { padding: 14px 16px; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.admin .request p { margin: 0; overflow-wrap: anywhere; }
+.admin .request .detail { font-family: ui-monospace, monospace; font-size: .75rem; }
+.admin .request .field { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
+.admin .request input { font: inherit; font-size: 1rem; color: var(--ink); background: var(--paper); border: 1px solid var(--faint); border-radius: 10px; padding: 10px 12px; }
+.admin .request .actions { display: flex; gap: 8px; margin-top: 4px; }
+.admin .request details { font-size: .8rem; color: var(--muted); }
+.admin .tries { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.admin-tabs a.chip { text-decoration: none; }
+.admin .row .label small { overflow-wrap: anywhere; }
+.admin .row .wrap { overflow-wrap: anywhere; }
+.admin .row.failing .label > span:first-child { color: var(--accent); }
+.admin .tag { margin-left: 8px; font-size: .75rem; color: var(--muted); }
+.try-tag { font-style: italic; font-size: .82rem; color: var(--muted); }
+.own-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--info-bg); color: var(--muted); font-size: .72rem; font-weight: 500; vertical-align: 2px; white-space: nowrap; }
+.own-requests .row small.err { color: var(--accent); }
+.own-requests .row.pending { background: var(--info-bg); color: var(--muted); }
+.own-requests .row.pending .label > span:first-child { font-style: italic; }
+.own-requests .pending-icon { display: inline-flex; flex: none; color: var(--muted); }
+.own-requests .row.pending .label { flex: 1; min-width: 0; }
+.own-requests .pending-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Admin Overview: what the server is working on. */
+/* Admin Sources: a source's log. */
