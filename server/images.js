@@ -148,8 +148,11 @@ export function prepareImages(hashes) {
 }
 
 /** At startup: images of stored articles that aren't ready yet (from before this, or interrupted). */
-export function prepareStoredImages() {
-  prepareImages(q.allImageHashes.all().map((r) => r.hash));
+export async function prepareStoredImages() {
+  // The folder listed once: looking for each picture's six files took seconds, holding up the server.
+  const files = new Set(await fs.promises.readdir(dir));
+  const whole = (h) => Object.keys(QUALITIES).every((v) => files.has(`${h}.${v}`) && files.has(`${h}.${v}.type`));
+  prepareImages(q.allImageHashes.all().map((r) => r.hash).filter((h) => !whole(h)));
 }
 
 /**
