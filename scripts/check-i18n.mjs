@@ -4,7 +4,7 @@
 //   npm run check-i18n -- --keys  prints every key (to start a new language)
 import fs from 'node:fs';
 
-const files = ['public/js/app.js', 'public/js/sync.js', 'public/js/i18n.js'];
+const files = ['public/js/app.js', 'public/js/admin.js', 'public/js/sync.js', 'public/js/i18n.js'];
 const str = String.raw`'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"`;
 const unq = (m, i) => (m[i] ?? m[i + 1]).replace(/\\(.)/g, '$1');
 const keys = new Set();
