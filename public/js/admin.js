@@ -49,7 +49,11 @@ async function adminRequestsTab(box, list, failures) {
   const card = (r) => {
     const msg = h('p', { class: 'err', role: 'alert' });
     const link = h('input', { type: 'text', inputmode: 'url', value: r.input, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('Link or feed to add') });
-    const note = h('input', { type: 'text', placeholder: t('Why (shown to them)'), 'aria-label': t('Why (shown to them)') });
+    const note = h('input', { type: 'text', maxlength: 500 });
+    // One added already (perhaps from another link than theirs), or a link to add now.
+    const offered = app.catalog.filter((s) => !s.custom).sort((x, y) => x.name.localeCompare(y.name));
+    const have = h('select', { onchange: () => { link.disabled = !!have.value; } }, h('option', { value: '' }, t('None: add the link below')),
+      offered.map((s) => h('option', { value: s.id }, s.name)));
     const act = async (body, btn) => {
       btn.disabled = true; msg.className = 'hint'; msg.textContent = body.action === 'add' ? t('Looking for its feed…') : '';
       let out;
@@ -60,7 +64,7 @@ async function adminRequestsTab(box, list, failures) {
       msg.className = 'err';
       msg.textContent = `${t('Not added')}: ${out.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: out.max }) : t(SOURCE_ERROR_LABEL[out.error] || SOURCE_ERROR_LABEL.failed)}`;
     };
-    const add = h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'add', url: link.value.trim() }, add) }, t('Add'));
+    const add = h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'add', ...(have.value ? { source: have.value } : { url: link.value.trim() }), note: note.value }, add) }, t('Add'));
     const decline = h('button', { class: 'btn secondary', type: 'button', onclick: () => act({ action: 'decline', note: note.value }, decline) }, t('Decline'));
     return h('div', { class: 'panel request' },
       h('p', {}, h('a', { href: /^https?:\/\//i.test(r.input) ? r.input : 'https://' + r.input, target: '_blank', rel: 'noopener noreferrer nofollow' }, r.input)),
@@ -68,8 +72,9 @@ async function adminRequestsTab(box, list, failures) {
       r.detail ? h('p', { class: 'hint small detail' }, r.detail) : null,
       r.tries?.length ? h('details', {}, h('summary', {}, t('Their last tries')), h('ul', { class: 'tries' }, r.tries.map((x) =>
         h('li', {}, `${when(x.at)} · ${x.input} · ${x.error || t('added')}${x.detail ? ` · ${x.detail}` : ''}`)))) : null,
+      h('label', { class: 'field' }, h('span', {}, t('A source already here')), have),
       h('label', { class: 'field' }, h('span', {}, t('Link or feed to add')), link),
-      h('label', { class: 'field' }, h('span', {}, t('Or decline')), note),
+      h('label', { class: 'field' }, h('span', {}, t('Message to them (optional)')), note),
       h('div', { class: 'actions' }, add, decline), msg);
   };
   box.replaceChildren(...[
@@ -79,7 +84,7 @@ async function adminRequestsTab(box, list, failures) {
     done.length ? adminTitle(t('Answered')) : null,
     done.length ? h('div', { class: 'panel' }, done.map((r) => h('div', { class: 'row' },
       h('span', { class: 'label' }, h('span', { class: 'wrap' }, r.input),
-        h('small', {}, [STATUS[r.status] || r.status, when(r.resolved_at || r.created_at), r.note].filter(Boolean).join(' · ')))))) : null,
+        h('small', {}, [STATUS[r.status] || r.status, r.status === 'added' ? app.catalog.find((s) => s.id === r.source_id)?.name : null, when(r.resolved_at || r.created_at), r.note].filter(Boolean).join(' · ')))))) : null,
     failures.length ? adminTitle(t('Other failed tries')) : null,
     failures.length ? h('p', { class: 'hint small' }, t('Links the server refused (robots.txt, limits, typos) and that didn’t become requests, in the last 30 days.')) : null,
     failures.length ? h('div', { class: 'panel' }, failures.map((f) => h('div', { class: 'row' },

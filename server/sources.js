@@ -588,7 +588,10 @@ export const sourceMoves = () => Object.fromEntries(q.moves.all().map((r) => [r.
 export const SOURCE_MAX = MAX_PER_USER;
 
 /** The person's requests: waiting, and those answered in the last 30 days (for the app). */
-export const requestsOf = (userId) => q.requestsOf.all(userId, Date.now() - 30 * 86400e3);
+export function requestsOf(userId) {
+  const names = new Map(loadSites().map((s) => [s.id, s.name]));
+  return q.requestsOf.all(userId, Date.now() - 30 * 86400e3).map((r) => (r.source_id ? { ...r, name: names.get(r.source_id) } : r));
+}
 
 /** DELETE /api/sources/requests/<id>: the person no longer wants it. */
 export function cancelRequest(userId, id) {
@@ -609,22 +612,30 @@ export const listFailures = () => q.failures.all(Date.now() - 30 * 86400e3);
 /**
  * The admin answers a request. {action: 'add', url}: add that link (the one
  * pasted, or the feed they found) for the person, as if they had pasted it:
- * the same checks, robots.txt (unless ignoreRobots) and blocks included. {action: 'decline', note}.
+ * the same checks, robots.txt (unless ignoreRobots) and blocks included. {action: 'add', source}: a default that's here already, whatever link it came
+ * from. {action: 'decline'}. `note`, with any of them: a message the person sees.
  */
 export async function answerRequest(id, body) {
   const r = q.request.get(id);
   if (!r) return [404, { error: 'notfound' }];
   if (r.status !== 'pending') return [409, { error: 'answered', status: r.status }];
+  const note = String(body?.note || '').trim().slice(0, 500) || null; // a message to them
   if (body?.action === 'decline') {
-    const note = String(body.note || '').trim().slice(0, 500) || null;
     q.resolve.run('declined', null, note, Date.now(), id);
     log(`sources: request ${id} declined`);
     return [200, { ok: true, status: 'declined' }];
   }
   if (body?.action !== 'add') return [400, { error: 'action' }];
+  if (body.source) { // one everyone is offered already: nothing to look for
+    const s = loadSites().find((x) => x.id === body.source && !x.custom);
+    if (!s) return [404, { error: 'notfound' }];
+    q.resolve.run('added', s.id, note, Date.now(), id);
+    log(`sources: request ${id} answered with ${s.id}`);
+    return [200, { source: s.id, name: s.name, status: 'added' }];
+  }
   const [status, out] = await online.run(true, () => add(r.user_id, { url: body.url || r.input, ignoreRobots: body.ignoreRobots === true }, r));
   if (!out.source) return [status, out]; // still pending: the admin sees why, and may try another link
-  q.resolve.run('added', out.source, null, Date.now(), id);
+  q.resolve.run('added', out.source, note, Date.now(), id);
   log(`sources: request ${id} added as ${out.source}`);
   return [200, { ...out, status: 'added' }];
 }

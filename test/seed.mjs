@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
 import { db, q } from '/app/server/db.js';
+import '/app/server/auth.js'; // makes the accounts' tables and key
 import { dayStart, ymd } from '/app/server/util.js';
 
 const sharp = createRequire('/app/package.json')('sharp');
@@ -62,3 +64,8 @@ const MIN = 60e3;
 for (const [i, at] of [now, dayStart(now, 6) + MIN, dayStart(now, 6) - MIN, dayStart(now, 29) + MIN, dayStart(now, 29) - MIN].entries()) {
   db.prepare('INSERT INTO source_downloads (site_id, device, day) VALUES (?, ?, ?)').run('soon', `phone-${i}`, ymd(at));
 }
+
+// Someone who asked for a link the server couldn't add by itself (see requests.test.mjs).
+const email_hash = crypto.createHmac('sha256', fs.readFileSync('/data/account-key')).update('reader@example.com').digest('hex');
+db.prepare('INSERT INTO users (id, email_hash, created_at, last_seen) VALUES (?, ?, ?, ?)').run('reader', email_hash, now, now);
+db.prepare("INSERT INTO source_requests (id, user_id, input, error, status, created_at) VALUES ('r00000000000a', 'reader', 'https://www.paper.example/podcasts/test-talks/', 'nofeed', 'pending', ?)").run(now);

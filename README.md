@@ -250,7 +250,8 @@ else gets 403 from `/api/admin/*`. Three tabs:
   (`GET /api/admin/activity`, also with `ADMIN_TOKEN`).
 - *Requested sources*: links people pasted that the server couldn't add by itself (see below):
   why, the server's detail, their last tries. *Add* takes the pasted link or another one (the
-  feed you found) and adds it for them through the same checks; *Decline* with a note they see.
+  feed you found) and adds it for them through the same checks; or picks *A source already here*, for one you added as
+  a default, perhaps from another link. *Decline* refuses it. A message is optional with each, and they see it.
   Below, *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
   limits, typos), with the reason (`source_imports`).
 - *Sources*: every source the server fetches: its last good sync, the last failure (if the
@@ -272,7 +273,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   why (`GET /api/admin/sources/<id>/log`).
 
 The same for requests from the server's command line, for you or your Claude:
-`docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link>] | decline <id> [<note>]`.
+`docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link or default source's id> [<message>]] | decline <id> [<message>]`.
 
 ### Sources of your own
 
@@ -317,7 +318,8 @@ home page is behind a challenge may still have an open feed. Then:
   around: the admin may find another feed or get the publisher's permission, or decline.
   robots.txt warnings, private addresses and typos don't become requests. The app says it
   needs a check by hand and lists it as *Waiting for approval* (they can cancel it); waiting
-  ones count toward the 10. Added, the app turns it on and says so; declined, it shows the
+  ones count toward the 10. Added, the app turns it on and a notice says what they asked for, what was added and your message,
+  with *Download*, until they close it; declined, it shows the
   note for 30 days.
 - The first fetch runs at once; then it's fetched with the rest.
 - Every `fetch()` the server makes (feeds, articles, pictures, episodes) goes to public
@@ -632,7 +634,7 @@ fails.
 - `POST /api/login {email, lang}` → `{id}` (an email with a code and a link is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie; `GET`/`POST /auth/email?t=` (the email's link)
 - `GET /api/me`: `{signIn, user: {id, since, admin?} or null, requests?}`; `POST /api/logout`
 - `POST /api/sources {url}` (signed in) → `{source, name, builtin?}` or `{error}` (`url`, `private`, `unreachable`, `notfound`, `blocked`, `nofeed`, `empty`, `unreadable`, `spotify`, `ytvideo`, `limit`, `limit-video`, `limit-audio`, `wait`, `off`), with `request: <id>` when it waits for the admin; `DELETE /api/sources/<id>`, `DELETE /api/sources/requests/<id>`. `/api/sites` marks them `custom: true`
-- Admin only: `GET /api/admin/requests[?all]`, `POST /api/admin/requests/<id> {action: 'add', url?} | {action: 'decline', note?}`, `GET /api/admin/sources`, `POST /api/admin/sources {url}` (a new default), and for one source under `/api/admin/sources/<id>`: `GET …/log`, `POST …/default` (make it one), `POST …/browser {on}` (permit crawling), `PUT …/logo` (its icon, the picture as the body)
+- Admin only: `GET /api/admin/requests[?all]`, `POST /api/admin/requests/<id> {action: 'add', url? or source?, note?} | {action: 'decline', note?}`, `GET /api/admin/sources`, `POST /api/admin/sources {url}` (a new default), and for one source under `/api/admin/sources/<id>`: `GET …/log`, `POST …/default` (make it one), `POST …/browser {on}` (permit crawling), `PUT …/logo` (its icon, the picture as the body)
 - Admin, or `ADMIN_TOKEN`: `GET /api/stats`, `GET /api/admin/activity`
 - `GET /a/<id>/<slug>`: one article as a page of its own (the share link; `<slug>` is its title in words). `a/<id>`, a wrong slug and the older `s/<slug>` and `s/<id>` links redirect there. In the app an article is `#/a/<id>/<slug>`, and `#/a/<id>` works too.
 - `GET /img/<hash>[?q=medium|low]`: a proxied, cached image (high quality unless asked otherwise)

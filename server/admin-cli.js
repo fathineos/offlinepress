@@ -20,7 +20,7 @@ let code = 0;
 if (cmd === 'requests') {
   print(listRequests(rest.includes('--all') || id === '--all'));
 } else if ((cmd === 'add' || cmd === 'decline') && id) {
-  const [status, out] = await answerRequest(id, cmd === 'add' ? { action: 'add', url: rest[0] } : { action: 'decline', note: rest.join(' ') });
+  const [status, out] = await answerRequest(id, cmd === 'add' ? { action: 'add', ...(/^[\w-]+$/.test(rest[0] || '') ? { source: rest[0] } : { url: rest[0] }), note: rest.slice(1).join(' ') } : { action: 'decline', note: rest.join(' ') });
   print({ status, ...out });
   if (status >= 400) code = 1;
   await firstFetches(); // a new source's first articles, before we go
@@ -31,7 +31,7 @@ if (cmd === 'requests') {
   print({ status, ...out });
   if (status >= 400) code = 1;
 } else {
-  console.error('usage: admin-cli.js defaults | remove-default <source id> | requests [--all] | add <request id> [<link>] | decline <request id> [<note>]');
+  console.error('usage: admin-cli.js defaults | remove-default <source id> | requests [--all] | add <request id> [<link or default source's id> [<message>]] | decline <request id> [<note>]');
   code = 2;
 }
 process.exit(code); // the imports keep the process alive

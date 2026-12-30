@@ -1989,13 +1989,31 @@ async function refreshAccount() {
 async function takeAnsweredRequests() {
   const taken = new Set(await OPDB.getMeta('requestsTaken', []));
   const fresh = (account?.requests || []).filter((r) => r.status === 'added' && r.source_id && !taken.has(r.id));
-  if (!fresh.length) return;
-  for (const r of fresh) taken.add(r.id);
-  settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...fresh.map((r) => r.source_id)])] });
-  await OPDB.setMeta('requestsTaken', [...taken]);
-  navigator.storage?.persist?.();
-  toast(t.n(fresh.length, 'A source you asked for was added. Press sync to download', '{n} sources you asked for were added. Press sync to download'));
-  if (route().name === 'sites') render();
+  if (fresh.length) {
+    for (const r of fresh) taken.add(r.id);
+    settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...fresh.map((r) => r.source_id)])] });
+    await OPDB.setMeta('requestsTaken', [...taken]);
+    await OPDB.setMeta('requestsToTell', [...await OPDB.getMeta('requestsToTell', []), ...fresh.map((r) => r.id)]);
+    navigator.storage?.persist?.();
+    await refreshCatalog();
+    if (route().name === 'sites') render();
+  }
+  await tellAnswered();
+}
+
+/** What became of them: what they asked for, what was added (it may be another link) and the
+ *  admin's message, until they close it or download. */
+async function tellAnswered() {
+  const ids = await OPDB.getMeta('requestsToTell', []);
+  const told = (account?.requests || []).filter((r) => ids.includes(r.id) && r.status === 'added');
+  if (!told.length || document.querySelector('.note-bar[data-kind="answered"]')) return;
+  const short = (s) => { const x = s.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''); return x.length > 60 ? x.slice(0, 59) + '…' : x; };
+  const on = told.map((r) => r.source_id).filter((id) => settings.sites.includes(id));
+  showNote('answered', told.map((r) => h('span', { class: 'answered' },
+    h('span', {}, t('You asked for {link}. Added: {name}.', { link: short(r.input), name: r.name || siteName(r.source_id) })),
+    r.note ? h('span', { class: 'answer-note' }, r.note) : null)),
+  on.length ? { label: t('Download'), onclick: () => syncSources(on) } : null,
+  () => OPDB.setMeta('requestsToTell', []));
 }
 
 /**
@@ -2300,10 +2318,11 @@ function reloadApp() {
 /**
  * A notice in an info bar at the bottom, as for updates: text, × and an optional
  * action ({label, href} or {label, onclick}). `kind` names it: one of each kind at a time.
+ * `onClose`: they closed it, or took the action.
  */
-function showNote(kind, text, action) {
+function showNote(kind, text, action, onClose) {
   document.querySelector(`.note-bar[data-kind="${kind}"]`)?.remove();
-  const close = () => bar.remove();
+  const close = () => { bar.remove(); onClose?.(); };
   // Beside the text when both fit on a line, else under it.
   const act = !action ? null : action.href
     ? h('a', { class: 'toast-action', href: action.href, onclick: close }, action.label)
