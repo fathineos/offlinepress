@@ -536,7 +536,7 @@ async function render() {
   else if (r.name === 'search') await renderSearch();
   else if (r.name === 'episode') await renderEpisode(r.id);
   else if (r.name === 'whatsnew') await renderWhatsNew();
-  else await renderHome(lastRoute === 'article');
+  else await renderHome(lastRoute === 'article' ? Number(sessionStorage.getItem('scroll') || 0) : lastRoute === 'home' ? scrollY : 0);
   if (!leftPage(r.name, r.id)) lastRoute = r.name;
 }
 window.addEventListener('hashchange', render);
@@ -579,7 +579,7 @@ addEventListener('op-recommended', async () => {
   const before = [...recommended.keys()].join();
   await loadRecommended();
   if (route().name === 'home' && (getFilter() === 'recommended' || before !== [...recommended.keys()].join())) {
-    const y = scrollY; await renderHome(); scrollTo(0, y);
+    await renderHome(scrollY);
   }
 });
 
@@ -670,7 +670,10 @@ async function installHint(hasArticles) {
   return box;
 }
 
-async function renderHome(restoreScroll) {
+const BATCH = 40; // rows drawn at a time: a few screens
+let moreRows = null; // watches for the end of the list drawn so far
+/** The list. `y`: where to scroll to once it's drawn (enough of it is drawn for that). */
+async function renderHome(y = 0) {
   const all = await OPDB.listArticles();
   if (leftPage('home')) return;
   const filter = getFilter();
@@ -762,7 +765,7 @@ async function renderHome(restoreScroll) {
     markAll.disabled = !shown.some((a) => !a.read);
   };
   /** Draw the list again where it was (after Undo, or a change to many rows). */
-  const redraw = async () => { const y = scrollY; await renderHome(); scrollTo(0, y); };
+  const redraw = () => renderHome(scrollY);
   const fits = (a) => applyFilter([a], filter, withRead).length > 0;
   /** Slide a row out and close the gap, so the next item moves up into its place. */
   const removeRow = (a) => {
@@ -777,6 +780,7 @@ async function renderHome(restoreScroll) {
     const drop = () => {
       if (done) return;
       done = true;
+      if (!li.nextElementSibling) drawMore(); // the last one drawn: what follows it, before looking at its heading
       const prev = li.previousElementSibling, next = li.nextElementSibling;
       li.remove();
       // Drop a day heading left with nothing under it.
@@ -817,7 +821,16 @@ async function renderHome(restoreScroll) {
   const list = h('ul', { class: 'list' });
   let day = null;
   const byVotes = filter === 'recommended'; // ordered by 👍, so no day headings
-  for (const a of shown) {
+  let drawn = 0;
+  /** The next rows, at the end of the list. */
+  const drawMore = () => {
+    const from = drawn, part = document.createDocumentFragment();
+    drawn = Math.min(shown.length, drawn + BATCH);
+    for (const a of shown.slice(from, drawn)) drawRow(a, part);
+    hideBroken(part);
+    list.append(part);
+  };
+  const drawRow = (a, list) => {
     const d = dayLabel(a.publishedAt);
     if (!byVotes && d !== day) { day = d; list.append(h('li', { class: 'day' }, d)); }
     const star = h('span', { class: 'star', 'aria-label': t('Starred') }, '★');
@@ -845,7 +858,8 @@ async function renderHome(restoreScroll) {
     rows.set(a.id, { li, star });
     paint(a);
     list.append(li);
-  }
+  };
+  drawMore();
 
   const notYet = !all.length || (source && !all.some((a) => a.siteId === source)); // nothing of it on this device
   const coming = notYet && source && (addQueue.has(source) || importWait.has(source) || syncing?.only?.includes(source));
@@ -862,8 +876,22 @@ async function renderHome(restoreScroll) {
   $view.replaceChildren(...(hint ? [hint] : []), chips,
     ...(sources ? [sources] : []), ...(includeRead ? [includeRead] : []), body);
   if (sources) sources.scrollLeft = sourcesScroll;
-  hideBroken(list);
-  if (restoreScroll) scrollTo(0, Number(sessionStorage.getItem('scroll') || 0));
+  if (y) {
+    while (drawn < shown.length && document.documentElement.scrollHeight < y + 2 * innerHeight) drawMore();
+    scrollTo(0, y);
+  }
+  // The rest as the end comes near, so scrolling never waits for it.
+  moreRows?.disconnect();
+  if (drawn >= shown.length) return;
+  const end = h('div', { 'aria-hidden': 'true' });
+  list.after(end);
+  moreRows = new IntersectionObserver((seen, o) => {
+    if (!seen.at(-1).isIntersecting) return;
+    drawMore();
+    o.unobserve(end);
+    if (drawn < shown.length) o.observe(end); // again, in case it's still near
+  }, { rootMargin: '0px 0px 2500px 0px' });
+  moreRows.observe(end);
 }
 
 /* ---------- reader ---------- */
@@ -2341,7 +2369,7 @@ if (!catalog.length && route().name !== 'sites') {
   const logos = () => catalog.map((s) => `${s.id} ${s.logo || ''}`).join(), before = logos();
   refreshCatalog().then(async () => {
     if (logos() === before || route().name !== 'home') return;
-    const y = scrollY; await renderHome(); scrollTo(0, y);
+    await renderHome(scrollY);
   });
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });

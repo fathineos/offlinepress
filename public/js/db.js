@@ -30,6 +30,24 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     return dbp;
   }
 
+  // listArticles' answer, kept between calls: reading every article, text included, is slow on
+  // a phone with thousands. Changes to it go through the functions below: small ones are made in it
+  // too, others drop it, and other tabs are told to drop theirs.
+  let kept = null, changes = 0;
+  const others = typeof BroadcastChannel === 'function' ? new BroadcastChannel('op-articles' + self.OP_NS) : null;
+  if (others) others.onmessage = () => { kept = null; changes++; };
+  /** Articles are about to change. `patch`: the same change on a kept article (by id), if it's a small one. */
+  const changing = (patch) => {
+    changes++; // a list being read now may miss it: not kept
+    if (!patch) kept = null;
+    else if (kept) for (const [id, p] of patch) { const a = kept.get(id); if (a) Object.assign(a, p); }
+  };
+  /** A change to the articles store. */
+  async function write(fn, patch) {
+    changing(patch);
+    try { return await tx('articles', 'readwrite', fn); } catch (e) { kept = null; changes++; throw e; } finally { others?.postMessage(1); }
+  }
+
   const done = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
 
   async function tx(store, mode, fn) {
@@ -79,10 +97,15 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     },
     /** All articles without their (large) content, newest first. */
     async listArticles() {
-      const all = await tx('articles', 'readonly', (s) => done(s.getAll()));
-      return all
-        .map(({ content, ...rest }) => rest)
-        .sort((a, b) => b.publishedAt - a.publishedAt);
+      if (!kept) {
+        const before = changes;
+        const all = (await tx('articles', 'readonly', (s) => done(s.getAll())))
+          .map(({ content, ...rest }) => rest)
+          .sort((a, b) => b.publishedAt - a.publishedAt);
+        if (!others || changes !== before) return all; // no way to hear of other tabs' changes, or it changed meanwhile
+        kept = new Map(all.map((a) => [a.id, a]));
+      }
+      return Array.from(kept.values(), (a) => ({ ...a })); // copies: the pages change theirs
     },
     /** Every stored article, content included. */
     allArticles() {
@@ -90,7 +113,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     },
     /** Insert articles that aren't stored yet; returns the ones added. */
     addArticles(list) {
-      return tx('articles', 'readwrite', async (s) => {
+      return write(async (s) => {
         const added = [];
         for (const a of list) {
           const exists = await done(s.getKey(a.id));
@@ -104,7 +127,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
      * this device's copy (read and starred stay). Returns the ones changed.
      */
     refreshArticles(list) {
-      return tx('articles', 'readwrite', async (s) => {
+      return write(async (s) => {
         const changed = [];
         for (const a of list) {
           const old = await done(s.get(a.id));
@@ -117,28 +140,24 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
       });
     },
     updateArticle(id, patch) {
-      return tx('articles', 'readwrite', async (s) => {
+      const { content, ...rest } = patch;
+      return write(async (s) => {
         const a = await done(s.get(id));
         if (a) s.put({ ...a, ...patch });
-      });
+      }, [[id, rest]]);
     },
     /** Mark many articles read or unread in one transaction. */
     setRead(ids, read) {
-      const want = new Set(ids);
-      return tx('articles', 'readwrite', (s) => new Promise((resolve, reject) => {
-        const req = s.openCursor();
-        req.onsuccess = () => {
-          const c = req.result;
-          if (!c) return resolve();
-          if (want.has(c.value.id) && !!c.value.read !== read) c.update({ ...c.value, read });
-          c.continue();
-        };
-        req.onerror = () => reject(req.error);
-      }));
+      return write(async (s) => {
+        for (const id of new Set(ids)) { // only these: going through all of them is slow
+          const a = await done(s.get(id));
+          if (a && !!a.read !== read) s.put({ ...a, read });
+        }
+      }, ids.map((id) => [id, { read }]));
     },
     /** Delete articles matching `pred`; returns the deleted records. */
     deleteWhere(pred) {
-      return tx('articles', 'readwrite', (s) => new Promise((resolve, reject) => {
+      return write((s) => new Promise((resolve, reject) => {
         const removed = [];
         const req = s.openCursor();
         req.onsuccess = () => {
@@ -151,7 +170,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
       }));
     },
     async clearAll() {
-      await tx('articles', 'readwrite', (s) => { s.clear(); });
+      await write((s) => { s.clear(); });
       const settings = await this.getSettings();
       await tx('meta', 'readwrite', (s) => { s.clear(); });
       await this.setMeta('settings', settings);
