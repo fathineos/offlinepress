@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.67.0",
+    "date": "2026-12-30",
+    "changes": [
+      "When a source you asked for is added, a notice tells you which one it is, with a button to download it."
+    ],
+    "el": [
+      "Όταν προστεθεί μια πηγή που ζητήσατε, ένα μήνυμα σας λέει ποια είναι, με κουμπί για λήψη."
+    ]
+  },
+  {
     "version": "0.66.2",
     "date": "2026-12-30",
     "changes": [
