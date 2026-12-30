@@ -1,6 +1,6 @@
 {
   "name": "offlinepress",
-  "version": "0.67.0",
+  "version": "0.68.0",
   "private": true,
   "description": "Pick news sites, sync their articles, read them offline.",
   "type": "module",

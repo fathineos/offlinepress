@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.68.0",
+    "date": "2026-12-30",
+    "changes": [
+      "New in Settings: delete a podcast or video from your device once you've finished it.",
+      "Settings show how much storage each source needs, or uses once it's synced."
+    ],
+    "el": [
+      "Νέο στις Ρυθμίσεις: διαγραφή του αρχείου ενός podcast ή βίντεο από τη συσκευή μόλις το ολοκληρώσετε.",
+      "Οι Ρυθμίσεις δείχνουν πόσο χώρο χρειάζεται κάθε πηγή, ή πόσο χρησιμοποιεί αφού συγχρονιστεί."
+    ]
+  },
+  {
     "version": "0.67.0",
     "date": "2026-12-30",
     "changes": [
