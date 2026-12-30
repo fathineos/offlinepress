@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.70.0",
+    "date": "2026-12-30",
+    "changes": [
+      "New in Settings: a sync button on each source, to sync only that one.",
+      "New in Settings: turn off \"Download images\" to sync without images. A link in each article loads them when you want.",
+      "On the home page, every filter now has its own row of sources.",
+      "The pop-up bar shows how far an episode's download is.",
+      "Settings show how many articles of each source are on your device, out of those within your \"Keep articles for\" time.",
+      "Starring an article no longer shows a message.",
+      "Fixed: \"Delete offline data\" now frees the space right away, and Settings show only what this app uses."
+    ],
+    "el": [
+      "Νέο στις Ρυθμίσεις: κουμπί συγχρονισμού σε κάθε πηγή, για να συγχρονίζετε μόνο αυτήν.",
+      "Νέο στις Ρυθμίσεις: κλείστε τη «Λήψη εικόνων» για συγχρονισμό χωρίς εικόνες. Ένας σύνδεσμος σε κάθε άρθρο τις φορτώνει όταν θέλετε.",
+      "Στην αρχική, κάθε φίλτρο έχει πλέον τη δική του σειρά πηγών.",
+      "Το αναδυόμενο μήνυμα δείχνει την πρόοδο λήψης ενός επεισοδίου.",
+      "Οι Ρυθμίσεις δείχνουν πόσα άρθρα κάθε πηγής έχετε στη συσκευή, από όσα είναι μέσα στο διάστημα που τα κρατάτε.",
+      "Όταν βάζετε αστέρι σε ένα άρθρο, δεν εμφανίζεται πια μήνυμα.",
+      "Διορθώθηκε: η «Διαγραφή δεδομένων εκτός σύνδεσης» ελευθερώνει αμέσως τον χώρο, και οι Ρυθμίσεις δείχνουν μόνο όσο χρησιμοποιεί αυτή η εφαρμογή."
+    ]
+  },
+  {
     "version": "0.69.0",
     "date": "2026-12-30",
     "changes": [
