@@ -83,7 +83,9 @@ news sites directly (CORS blocks it).
   the reader's ✓ marks it unread again.
 - **In an article,** swipe left (or ›) marks it read and opens the next unread one; swipe right stars it. An animated
   arrow shows the swipe once. The row of buttons (back, text size, star, share, …) is at the top and again at the end.
-- In *Settings* you turn sources on. Turning one on downloads it at once. Each sync pulls only what's new for each site
+- In *Settings* you turn sources on. Each shows about how much storage it needs with the current settings
+  (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes), and once
+  it's synced, what it really takes on the device. Turning one on downloads it at once. Each sync pulls only what's new for each site
   (using a per-site cursor) into IndexedDB, then downloads every image those articles use into
   Cache Storage.
 - The service worker serves the app shell and images from the cache, so it all works in

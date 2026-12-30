@@ -123,6 +123,8 @@
     'Keep articles for': 'Διατήρηση άρθρων για',
     'Keep podcast episodes': 'Διατήρηση επεισοδίων podcast',
     'Keep videos': 'Διατήρηση βίντεο',
+    'Needs ~{size}': 'Χρειάζεται ~{size}',
+    'Uses {size}': 'Χρησιμοποιεί {size}',
     'Delete finished episodes': 'Διαγραφή ολοκληρωμένων επεισοδίων',
     'Podcasts and videos you played to the end, unless starred': 'Podcast και βίντεο που παίξατε ως το τέλος, εκτός από όσα έχουν αστέρι',
     'Deleted {n} finished episode': 'Διαγράφηκε {n} ολοκληρωμένο επεισόδιο',

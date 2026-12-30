@@ -295,12 +295,65 @@ async function apiSyncPlan(req, res) {
       if (!days || r.published_at >= recent) for (const m of r.content.matchAll(IMG_RE)) images.add(m[1]);
     }
   }
-  let imageBytes = 0, known = 0;
-  for (const h of images) { const s = imageSize(h, quality); if (s != null) { imageBytes += s; known++; } }
-  if (known < images.size) imageBytes += (images.size - known) * (known ? imageBytes / known : 40e3); // not ready yet: as the rest
+  const imageBytes = picturesBytes(images, quality);
   // Article JSON travels brotli-compressed: about a quarter of its size.
   send(req, res, 200, { articles, articleBytes: Math.round(articleBytes / 4), images: images.size, imageBytes: Math.round(imageBytes), episodes },
     { ...CORS, 'cache-control': 'no-store' });
+}
+
+/**
+ * POST /api/storage {sites: [id], quality, inlineImageDays, keepDays, keepEpisodes, keepVideos}:
+ * about how many bytes a device's first sync of each source brings with these settings
+ * ({ sizes: { id: bytes } }, without those not known yet). News: the articles of the days
+ * kept, with the pictures that sync would fetch; shows: the newest episodes' files.
+ */
+const STORAGE_MS = 15 * 60e3;
+const storageKnown = new Map(); // 'site quality keep days' -> { at, bytes }
+async function apiStorage(req, res) {
+  seen(req);
+  const b = await readJson(req);
+  if (!Array.isArray(b?.sites)) return send(req, res, 400, { error: 'expected {sites}' }, CORS);
+  const quality = QUALITY_NAMES.includes(b.quality) ? b.quality : 'high';
+  const whole = (v, or, max) => Math.min(max, Math.max(1, Math.round(Number(v)) || or));
+  const days = Math.min(60, Math.max(0, Math.round(Number(b.inlineImageDays)) || 0)); // 0: all
+  const sites = new Map(loadSites().map((s) => [s.id, s])), sizes = {};
+  for (const id of new Set(b.sites.slice(0, 500))) {
+    const site = sites.get(id);
+    if (!site) continue;
+    const show = site.type === 'podcast' || site.type === 'youtube';
+    const keep = show ? whole(site.media === 'video' ? b.keepVideos : b.keepEpisodes, 2, 50) : whole(b.keepDays, 7, 60);
+    const key = `${id} ${quality} ${keep}${show ? '' : ' ' + days}`;
+    let known = storageKnown.get(key);
+    if (!known || Date.now() - known.at > STORAGE_MS) {
+      known = { at: Date.now(), bytes: show ? showStorage(id, quality, keep) : newsStorage(site, quality, keep, days) };
+      storageKnown.delete(key); storageKnown.set(key, known);
+      if (storageKnown.size > 5000) storageKnown.delete(storageKnown.keys().next().value);
+      await new Promise((r) => setImmediate(r)); // others' requests go in between
+    }
+    if (known.bytes) sizes[id] = known.bytes;
+  }
+  send(req, res, 200, { sizes }, { ...CORS, 'cache-control': 'no-store' });
+}
+function showStorage(id, quality, n) {
+  return q.newestEpisodes.all(id, n).reduce((sum, e) => sum + ((quality !== 'high' && variantSizes(e.media_url)[quality]) || e.media_bytes || 0), 0);
+}
+function newsStorage(site, quality, keepDays, days) {
+  const recent = Date.now() - days * 86400e3;
+  const images = new Set();
+  let text = 0;
+  for (const r of q.planArticles.all(site.id, Date.now() - keepDays * 86400e3)) {
+    text += r.len * (site.lang === 'el' ? 2 : 1); // Greek letters take two bytes
+    const lead = r.image && /img\/([a-f0-9]{24})/.exec(r.image)?.[1];
+    if (lead) images.add(lead);
+    if (!days || r.published_at >= recent) for (const m of r.content.matchAll(IMG_RE)) images.add(m[1]);
+  }
+  return Math.round(text + picturesBytes(images, quality));
+}
+/** The files' sizes in all; those not ready yet count as the rest. */
+function picturesBytes(images, quality) {
+  let bytes = 0, known = 0;
+  for (const h of images) { const s = imageSize(h, quality); if (s != null) { bytes += s; known++; } }
+  return bytes + (images.size - known) * (known ? bytes / known : 40e3);
 }
 
 const BATCH = 600; // articles in one batch response, over all sites
@@ -802,6 +855,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);
     if (url.pathname === '/api/episodes/prepare' && req.method === 'POST') return await apiPrepare(req, res);
     if (url.pathname === '/api/articles/batch' && req.method === 'POST') return await apiArticlesBatch(req, res);
+    if (url.pathname === '/api/storage' && req.method === 'POST') return await apiStorage(req, res);
     if (url.pathname === '/api/sync/plan' && req.method === 'POST') return await apiSyncPlan(req, res);
     if (url.pathname === '/api/article/full' && req.method === 'POST') {
       // A limited-access article someone opened: one plain try at the whole of it (staging: online for this).

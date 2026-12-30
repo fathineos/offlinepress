@@ -302,6 +302,7 @@
       await OPDB.updateArticle(a.id, { fileDeleted: true });
       if (await cache.delete(a.media.url)) n++;
     }
+    if (n) measureSoon();
     return n;
   }
 
@@ -317,7 +318,7 @@
       navigator.storage?.persist?.();
       const settings = await OPDB.getSettings();
       await cacheWithProgress(await caches.open(MEDIA_CACHE), a.media.url, onBytes, withQuality(a.media.url, settings), signal);
-    })().finally(() => downloading.delete(a.id));
+    })().finally(() => { downloading.delete(a.id); measureSoon(); });
     downloading.set(a.id, p);
     return p;
   }
@@ -523,6 +524,7 @@
       clearInterval(beat);
       turnOp(completed ? 'done' : 'leave').catch(() => {}); // let the next device in
       running = null; controller = null;
+      measureSoon();
     });
     return running;
   }
@@ -553,6 +555,48 @@
     return (await OPDB.deleteWhere((a) => !a.starred && !a.picked && !on.has(a.siteId))).length;
   }
 
+  /**
+   * What each source takes on this device (its texts, pictures and files), kept in meta
+   * 'siteBytes' as { siteId: bytes }; pages hear 'op-sizes'. Done a moment after anything
+   * changes them, never during a sync. Sizes already seen are kept in meta 'fileBytes', so
+   * only new files are looked up: there can be thousands.
+   */
+  let measureTimer = null, measuring = null;
+  function measureSoon() {
+    clearTimeout(measureTimer);
+    measureTimer = setTimeout(() => { if (!running) measure().catch(() => {}); }, 1000);
+  }
+  function measure() {
+    return measuring ||= (async () => {
+      const seen = await OPDB.getMeta('fileBytes', {}), files = {};
+      if (hasCache) {
+        for (const name of [IMAGE_CACHE, MEDIA_CACHE]) {
+          const cache = await caches.open(name);
+          await mapLimit(await cache.keys(), 16, async (req) => {
+            const key = fileKey(new URL(req.url).pathname);
+            files[key] = seen[key] ?? await (async () => {
+              const hit = await cache.match(req);
+              return hit ? Number(hit.headers.get('content-length')) || (await hit.blob()).size : 0;
+            })();
+          });
+        }
+      }
+      const bytes = {}, counted = {};
+      for (const a of await OPDB.allArticles()) {
+        // Greek letters take two bytes.
+        bytes[a.siteId] = (bytes[a.siteId] || 0) + ((a.content || '').length + (a.excerpt || '').length) * (a.lang === 'el' ? 2 : 1);
+        const mine = counted[a.siteId] ||= new Set();
+        for (const u of [...imagesOf(a), ...(a.media ? [a.media.url] : [])]) {
+          const key = fileKey(u);
+          if (!mine.has(key)) { mine.add(key); bytes[a.siteId] += files[key] || 0; }
+        }
+      }
+      await OPDB.setMeta('fileBytes', files);
+      await OPDB.setMeta('siteBytes', bytes);
+      self.dispatchEvent(new Event('op-sizes'));
+    })().finally(() => { measuring = null; });
+  }
+
   /** Delete cached images and media that no stored article uses any more. */
   async function collectGarbage() {
     if (!hasCache) return 0;
@@ -568,6 +612,7 @@
         if (!used.has(fileKey(new URL(req.url).pathname))) { await cache.delete(req); n++; }
       }
     }
+    measureSoon();
     return n;
   }
 
@@ -692,7 +737,7 @@
   }
 
   self.OPSync = {
-    run, prune, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
+    run, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
     isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,

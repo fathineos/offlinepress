@@ -1727,6 +1727,27 @@ async function refreshCatalog() {
   } catch { return false; /* offline or slow: the list we have */ }
 }
 
+/** About how much a sync of each source brings to this device with the settings as they are: id -> bytes, from the server. */
+let needs = {}, needsAsk = 0;
+let taken = {}; // what the sources on this device really take: id -> bytes (see OPSync's measure)
+const needsText = (id) => (settings.sites.includes(id) && taken[id] ? ' · ' + t('Uses {size}', { size: mb(Math.max(taken[id], 1e5)) })
+  : needs[id] ? ' · ' + t('Needs ~{size}', { size: mb(Math.max(needs[id], 1e6)) }) : '');
+const showNeeds = () => { for (const el of document.querySelectorAll('.needs')) el.textContent = needsText(el.dataset.site); };
+addEventListener('op-sizes', async () => { if (route().name === 'sites') { taken = await OPDB.getMeta('siteBytes', {}); showNeeds(); } });
+async function loadNeeds() {
+  const ask = ++needsAsk;
+  try {
+    const r = await fetch('api/storage', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout?.(20000),
+      body: JSON.stringify({ sites: catalog.filter((s) => settings.downloadMedia || (s.kind || 'news') === 'news').map((s) => s.id), quality: OPSync.quality(settings),
+        inlineImageDays: settings.inlineImageDays ?? 2, keepDays: settings.keepDays, keepEpisodes: settings.keepEpisodes, keepVideos: settings.keepVideos ?? settings.keepEpisodes }) });
+    if (!r.ok || ask !== needsAsk) return;
+    const { sizes } = await r.json();
+    if (ask !== needsAsk) return; // a setting changed meanwhile: that answer is on its way
+    needs = sizes;
+    showNeeds();
+  } catch { /* offline: the last ones, if any */ }
+}
+
 async function renderSites() {
   // Drawn at once from the list this device has; the server's comes in when it answers.
   if (!catalog.length) await refreshCatalog();
@@ -1742,6 +1763,9 @@ async function renderSites() {
   const sections = h('div', { class: 'site-sections' });
   watchImports();
   const all = await OPDB.listArticles();
+  const sized = await OPDB.getMeta('siteBytes', null);
+  taken = sized || {};
+  if (!sized && all.length) OPSync.measureSoon(); // synced before the app kept sizes
   const localCount = (id) => all.filter((a) => a.siteId === id).length;
 
   // "Synced 2 of 5 episodes": on this device / on the server (articles for news sites).
@@ -1757,7 +1781,7 @@ async function renderSites() {
     const all = s.kind === 'podcast' || s.kind === 'video' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, s.kind === 'video' ? t('All videos ›') : t('All episodes ›')) : null;
     const sub = s.importing ? importingNote(s)
       : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
-      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s));
+      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
     return h('label', { class: 'row' },
       h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
         s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
@@ -1800,6 +1824,7 @@ async function renderSites() {
   const EPISODES = [[1, t('Latest only')], [2, t('Latest {n}', { n: 2 })], [3, t('Latest {n}', { n: 3 })], [5, t('Latest {n}', { n: 5 })]];
   /** Fewer: free the space now. More: fetch the older ones. */
   const keepChanged = (what) => async () => {
+    loadNeeds();
     const n = await OPSync.prune(settings);
     await OPSync.collectGarbage();
     if (what === 'video') toast(n ? t.n(n, 'Removed {n} older video', 'Removed {n} older videos') : t('Press sync to download the older videos'));
@@ -1816,6 +1841,7 @@ async function renderSites() {
   if (leftPage('sites')) return;
   const conn = OPSync.connection();
   sections.replaceChildren(...siteSections());
+  loadNeeds();
   $view.replaceChildren(
     isSecureContext ? '' : h('div', { class: 'notice' },
       h('strong', {}, t('Limited offline mode.') + ' '),
@@ -1826,17 +1852,17 @@ async function renderSites() {
 
     h('h2', { class: 'section-title' }, t('Syncing')),
     h('div', { class: 'panel' },
-      toggle('downloadMedia', t('Download videos and podcasts'), t('An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low')),
+      toggle('downloadMedia', t('Download videos and podcasts'), t('An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low'), loadNeeds),
       h('label', { class: 'row' },
         h('span', { class: 'label' }, t('Download quality'),
           h('small', {}, t('For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on'))),
-        h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); } },
+        h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); loadNeeds(); } },
           [['high', t('High')], ['medium', t('Medium')], ['low', t('Low')]].map(([v, label]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, label)))),
-      select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], null, undefined,
+      select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], loadNeeds, undefined,
         t('Older articles download only their main picture; the rest load when you’re online')),
       toggle('lowImagesOnCellular', t('Lower image quality on mobile data'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t apply here') : t('Images download in low quality over mobile data, whatever the quality above')),
       toggle('wifiOnly', t('Only on Wi-Fi'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here') : t('Now: {connection}', { connection: t(CONNECTION_LABEL[conn] || conn) })),
-      select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => OPSync.prune(settings)),
+      select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => { loadNeeds(); return OPSync.prune(settings); }),
       select('keepEpisodes', t('Keep podcast episodes'), EPISODES, keepChanged('episode')),
       select('keepVideos', t('Keep videos'), EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes),
       toggle('deleteFinished', t('Delete finished episodes'), t('Podcasts and videos you played to the end, unless starred'), async () => {
