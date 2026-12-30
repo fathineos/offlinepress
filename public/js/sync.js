@@ -743,8 +743,12 @@
 
   async function clearFiles() {
     if (!hasCache) return;
-    await caches.delete(IMAGE_CACHE);
-    await caches.delete(MEDIA_CACHE);
+    for (const name of [IMAGE_CACHE, MEDIA_CACHE]) {
+      // One by one: a cache dropped whole keeps its space until the browser is restarted.
+      const cache = await caches.open(name);
+      await mapLimit(await cache.keys(), 16, (req) => cache.delete(req));
+      await caches.delete(name);
+    }
   }
 
   self.OPSync = {

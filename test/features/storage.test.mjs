@@ -70,3 +70,20 @@ feature('storage: how many are synced, only for sources that are on, out of thos
   await toggle.click(); await says('morning', '^$');
   await toggle.click(); await says('morning', `Synced ${onServer} of ${onServer} articles`);
 });
+
+feature('storage: deleting offline data frees the space, and only this app\'s is counted', { sources: ['clips', 'morning'] }, async ({ page, go, articles, eval: run }) => {
+  // Another app's, on the same address: neither counted nor deleted.
+  await run(async () => { await (await caches.open('someone-elses')).put('file', new Response(new Blob([new Uint8Array(20 * 1048576)]))); });
+  const used = async () => parseFloat(await page.locator('.hint.used').textContent());
+  await go('#/sites');
+  await page.waitForFunction(() => parseFloat(document.querySelector('.hint.used')?.textContent) > 1);
+  assert.ok(await used() < 15, `${await used()} MB`);
+  page.on('dialog', (d) => d.accept());
+  await page.locator('.btn.danger', { hasText: 'Delete offline data' }).click();
+  await page.waitForFunction(() => parseFloat(document.querySelector('.hint.used')?.textContent) === 0);
+  assert.equal((await articles()).length, 0);
+  assert.deepEqual(await run(async () => (await caches.keys()).filter((n) => /^(op-(images|media)|someone)/.test(n))), ['someone-elses']);
+  assert.ok((await run(() => OPDB.getSettings())).sites.includes('morning'), 'the choices stay');
+  await page.waitForTimeout(1500);
+  assert.equal(await used(), 0);
+});

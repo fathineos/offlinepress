@@ -1833,7 +1833,15 @@ function countsText(s) {
   const here = mine.filter((a) => a.fetchedAt > Date.now() - settings.keepDays * 86400e3).length; // not the starred ones from before
   return ' · ' + t.n(Math.max(n, here), 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: here });
 }
-addEventListener('op-sizes', async () => { if (route().name === 'sites') { taken = await OPDB.getMeta('siteBytes', {}); stored = await OPDB.listArticles(); showNeeds(); } });
+/** What this app takes on the device. Its own articles and files only: the browser's figure is for the
+ *  whole address, with any other app on it, and falls late after deleting. */
+function showUsed(el = document.querySelector('.hint.used'), kept = el?.dataset.kept) {
+  if (!el) return;
+  if (kept) el.dataset.kept = '1';
+  const bytes = Object.values(taken).reduce((sum, n) => sum + n, 0);
+  el.textContent = t('{size} MB used on this device', { size: (bytes / 1048576).toFixed(1) }) + (kept ? ' · ' + t('protected from automatic cleanup') : '');
+}
+addEventListener('op-sizes', async () => { if (route().name === 'sites') { taken = await OPDB.getMeta('siteBytes', {}); stored = await OPDB.listArticles(); showNeeds(); showUsed(); } });
 async function loadNeeds() {
   const ask = ++needsAsk, days = settings.keepDays;
   try {
@@ -1929,12 +1937,9 @@ async function renderSites() {
     else toast(n ? t.n(n, 'Removed {n} older episode', 'Removed {n} older episodes') : t('Press sync to download the older episodes'));
   };
 
-  let usage = '';
-  if (navigator.storage?.estimate) {
-    const { usage: u = 0 } = await navigator.storage.estimate();
-    const persisted = await navigator.storage.persisted?.();
-    usage = t('{size} MB used on this device', { size: (u / 1048576).toFixed(1) }) + (persisted ? ' · ' + t('protected from automatic cleanup') : '');
-  }
+  const persisted = await navigator.storage?.persisted?.();
+  const used = h('p', { class: 'hint used' });
+  showUsed(used, persisted);
 
   if (leftPage('sites')) return;
   const conn = OPSync.connection();
@@ -1991,13 +1996,15 @@ async function renderSites() {
       h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, t("What's new"), h('small', {}, t('Version {version} · what changed in each version', { version: APP_VERSION }))), h('span', { 'aria-hidden': 'true' }, '›'))),
 
     h('h2', { class: 'section-title' }, t('Storage')),
-    h('p', { class: 'hint' }, usage),
+    used,
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')),
       h('button', {
         class: 'btn danger', type: 'button',
         onclick: async () => {
           if (!confirm(t('Delete all downloaded articles, images and videos from this device? Your site choices are kept.'))) return;
+          const job = syncing;
+          if (job) { OPSync.stop(); await job.done.catch(() => {}); } // it would bring them back
           await OPDB.clearAll();
           await OPSync.clearFiles();
           toast(t('Offline data deleted'));
