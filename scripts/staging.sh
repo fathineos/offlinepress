@@ -44,7 +44,7 @@ docker build -q -t "$IMAGE" . >/dev/null
 # stamp), so phones that have beta open see "A new version is available" and reload into
 # the new code, as after a release. The live image is left as it is.
 BUILD=$(date -u +%Y%m%d%H%M%S)
-printf 'FROM %s\nUSER root\nRUN sed -i "s/const SHELL_CACHE = '"'"'op-shell-v\\([^'"'"']*\\)'"'"'/const SHELL_CACHE = '"'"'op-shell-v\\1-beta.%s'"'"'/" /app/public/sw.js && grep -q "beta.%s" /app/public/sw.js\nUSER node\n' "$IMAGE" "$BUILD" "$BUILD" \
+printf 'FROM %s\nUSER root\nRUN sed -i -E "s/(SHELL_CACHE ?= ?.op-shell-v[0-9.]+)/\\1-beta.%s/" /app/public/sw.js && grep -q "beta.%s" /app/public/sw.js\nUSER node\n' "$IMAGE" "$BUILD" "$BUILD" \
   | docker build -q -t "$IMAGE" - >/dev/null
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 if ! docker volume inspect "$VOLUME" >/dev/null 2>&1; then
@@ -90,5 +90,5 @@ docker run -d --restart unless-stopped --name "$NAME" \
   "$IMAGE" >/dev/null
 
 sleep 4
-v=$(curl -s "http://127.0.0.1:$PORT$BASE/js/app.js" | grep -o "APP_VERSION = '[^']*'" || true)
+v=$(curl -s "http://127.0.0.1:$PORT$BASE/js/app.js" | grep -oE "APP_VERSION ?= ?['\"][^'\"]*['\"]" || true)
 echo "staging running on 127.0.0.1:$PORT$BASE — ${v:-not answering yet}"

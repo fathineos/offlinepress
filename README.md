@@ -474,6 +474,12 @@ port turns Funnel off):
 tailscale funnel --bg --set-path=/newsbeta http://127.0.0.1:8081/newsbeta
 ```
 
+## App files
+
+`public/` is plain JavaScript and CSS, served as it is by `npm run dev`. The Docker image gets the same
+files without comments and spare spaces (`scripts/minify.mjs`, while it is built). `js/admin.js`, the admin
+area's tabs, is downloaded only when an admin opens them.
+
 ## Tests
 
 `npm test` tries the app in Chromium and Firefox, as it is in the working folder. It needs only

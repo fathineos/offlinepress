@@ -1,3 +1,12 @@
+# The app's files, made smaller (scripts/minify.mjs). What that needs stays out of the image.
+FROM node:24-slim AS public
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY scripts/minify.mjs ./scripts/
+COPY public ./public
+RUN node scripts/minify.mjs public
+
 FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data YTDLP=/opt/yt-dlp/yt-dlp CHROMIUM=/usr/bin/chromium-headless-shell
@@ -18,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && rm -rf /root/.npm
 COPY server ./server
-COPY public ./public
+COPY --from=public /build/public ./public
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 8080

@@ -26,5 +26,8 @@
     "playwright-core": "^1.66.1",
     "rss-parser": "^3.13.0",
     "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }
