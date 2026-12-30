@@ -188,6 +188,7 @@ internal val GREEK: Map<String, String> = mapOf(
     "Sync finished" to "Ο συγχρονισμός ολοκληρώθηκε",
     "Sync now" to "Συγχρονισμός τώρα",
     "Sync stopped" to "Ο συγχρονισμός σταμάτησε",
+    "Sync {name}" to "Συγχρονισμός: {name}",
     "Synced {mine} of {n} article" to "Συγχρονίστηκε {mine} από {n} άρθρο",
     "Synced {mine} of {n} articles" to "Συγχρονίστηκαν {mine} από {n} άρθρα",
     "Synced {mine} of {n} episode" to "Συγχρονίστηκε {mine} από {n} επεισόδιο",

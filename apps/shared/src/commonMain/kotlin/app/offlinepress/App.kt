@@ -184,7 +184,16 @@ class App(val platform: Platform) {
     /* ---- syncing: only when asked ---- */
 
     private var job: Job? = null
-    private val waiting = LinkedHashSet<String>()
+    private val waiting = mutableStateSetOf<String>()
+    /** What the sync under way is for; null: all. */
+    private var only by mutableStateOf<Set<String>?>(null)
+    private var underWay by mutableStateOf(false)
+    /** This source is syncing, or waits to. */
+    fun isSyncing(id: String) = id in waiting || underWay && (only?.contains(id) ?: true)
+    /** Its own sync button: at once, or when the sync under way ends. */
+    fun syncOne(id: String) {
+        if (job?.isActive == true) waiting += id else startSync(setOf(id))
+    }
 
     fun stopSync() { waiting.clear(); job?.cancel() }
     /** The notification's Stop: whatever is downloading. */
@@ -196,6 +205,7 @@ class App(val platform: Platform) {
     private fun startSync(only: Set<String>?) {
         if (settings.sites.isEmpty()) { go(Screen.Options); return }
         if (platform.connection() == Connection.OFFLINE) { say(t("You are offline. Saved articles are still readable.")); return }
+        this.only = only; underWay = true
         job = scope.launch {
             launch { votes.send(user != null); votes.refresh() }
             try {
@@ -216,6 +226,7 @@ class App(val platform: Platform) {
             } catch (e: CancellationException) { say(t("Sync stopped")); throw e }
             catch (e: Exception) { ended(t("Sync failed: {error}", "error" to (e.message ?: "?"))) }
             finally {
+                underWay = false
                 settings = store.settings(); catalog = store.catalog()
             }
             // Sources added meanwhile.

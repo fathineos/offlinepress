@@ -1,0 +1,39 @@
+import { feature, assert } from '../lib.mjs';
+
+const sitesOf = (list) => [...new Set(list.map((a) => a.site))].sort();
+/** As if nothing had been synced yet. */
+const empty = (run) => run(async () => { await OPDB.deleteWhere(() => true); for (const id of ['morning', 'evening', 'talks']) await OPDB.setMeta('cursor:' + id, 0); await OPDB.setMeta('lastSync', { at: 1 }); });
+
+feature('settings: a source has its own sync button', { sources: ['morning', 'evening'] }, async ({ page, go, note, articles, eval: run, shot }) => {
+  await empty(run);
+  await go('#/sites');
+  const btn = (id) => page.locator(`.row-sync[data-site=${id}]`);
+  assert.equal(await btn('talks').isVisible(), false, 'none on a source that is off');
+  await btn('morning').scrollIntoViewIfNeeded();
+  await btn('morning').click();
+  await note().waitFor();
+  assert.match(await note().innerText(), /Morning Paper is synced/);
+  assert.deepEqual(sitesOf(await articles()), ['morning']);
+  assert.equal(await run(async () => (await OPDB.getMeta('lastSync')).at), 1, 'not a sync of everything');
+  assert.ok((await run(() => OPDB.getSettings())).sites.includes('morning'), 'its switch stays on');
+  await page.waitForFunction(() => !document.querySelector('.row-sync.busy'));
+  await page.waitForFunction(() => /Synced 6 of 6/.test(document.querySelector('.counts[data-site=morning]').textContent));
+  await shot('sync-one');
+
+  // Pressed during another's: waits for it, then comes too.
+  await empty(run);
+  await page.route('**/api/articles/batch', async (r) => { await new Promise((ok) => setTimeout(ok, 700)); await r.continue(); });
+  await btn('morning').click();
+  await btn('evening').click();
+  assert.equal(await page.locator('.row-sync.busy').count(), 2);
+  await shot('sync-one-busy');
+  await page.waitForFunction(() => !document.querySelector('.row-sync.busy'));
+  assert.deepEqual(sitesOf(await articles()), ['evening', 'morning']);
+
+  // Turned on: the button comes with it; off: it goes.
+  const toggle = page.locator('label.row', { hasText: 'Test Talks' }).locator('.switch');
+  await toggle.check();
+  await btn('talks').waitFor();
+  await toggle.uncheck();
+  await btn('talks').waitFor({ state: 'hidden' });
+});

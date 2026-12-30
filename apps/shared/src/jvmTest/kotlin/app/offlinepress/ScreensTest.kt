@@ -125,6 +125,18 @@ class ScreensTest {
         app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
     }
 
+    @Test fun oneSourceByItself() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "evening", "talks"), true)
+        until("synced") { app.note?.stays == true && app.progress == null }; app.note = null
+        // Both emptied: only the one asked for comes back, then the one that waited for it.
+        suspend fun empty() { delay(200); app.store.delete(app.store.items().map { it.id }); app.note = null; for (id in listOf("morning", "evening", "talks")) app.store.setMeta("cursor:$id", null); until("empty") { app.items.isEmpty() } }
+        empty(); val last = app.lastSync; app.syncOne("morning"); assertTrue(app.isSyncing("morning")); assertFalse(app.isSyncing("evening"))
+        until("it came") { app.note != null && app.progress == null }; assertEquals("Morning Paper is synced", app.note!!.text); assertFalse(app.isSyncing("morning"))
+        until("listed") { app.items.isNotEmpty() }; assertEquals(setOf("morning"), app.items.map { it.article.siteId }.toSet()); assertEquals(last, app.lastSync, "not a sync of everything"); shot("37-one-synced")
+        empty(); app.go(Screen.Options); delay(100); app.syncOne("morning"); app.syncOne("evening"); assertTrue(app.isSyncing("evening")); shot("36-one-syncing", 1, 16)
+        until("both") { app.items.map { it.article.siteId }.toSet() == setOf("morning", "evening") && app.progress == null && !app.isSyncing("evening") }
+    }
+
     @Test fun imagesWhenAskedFor() = test {
         until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.save(app.settings.copy(downloadImages = false)); delay(200)
         shot("32-images-off"); app.turn(listOf("morning"), true); until("synced") { app.note?.stays == true && app.progress == null }

@@ -376,6 +376,26 @@ function syncAdded() {
   addQueue.clear();
   if (only.length) sync({ only });
 }
+/** A source's own sync button, in Settings: only for one that's on; turning while it syncs or waits to. */
+const SYNC = 'M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3v4.5H14M5.5 21v-4.5H10';
+const syncOne = (s) => h('button', {
+  class: 'icon-btn row-sync', type: 'button', 'data-site': s.id, 'aria-label': t('Sync {name}', { name: s.name }), title: t('Sync {name}', { name: s.name }),
+  onclick: (e) => {
+    e.preventDefault(); // it's in the switch's label
+    if (!navigator.onLine) { toast(t('You are offline. Saved articles are still readable.')); return; }
+    addQueue.add(s.id);
+    paintRowSync();
+    syncAdded(); // at once, or when the sync under way ends
+  },
+}, svg(SYNC));
+function paintRowSync(root = document) {
+  for (const b of root.querySelectorAll('.row-sync')) {
+    const id = b.dataset.site, busy = addQueue.has(id) || !!syncing && (!syncing.only || syncing.only.includes(id));
+    b.hidden = !settings.sites.includes(id) || !!site(id)?.importing;
+    b.disabled = busy;
+    b.classList.toggle('busy', busy);
+  }
+}
 /** A source was turned off: not downloaded any more. */
 async function unqueue(id) {
   addQueue.delete(id); importWait.delete(id);
@@ -419,6 +439,7 @@ async function sync({ manual = false, only = null } = {}) {
     // Added sources: they show as soon as their articles are in.
     let first = !!only || !(await OPDB.listArticles()).length;
     const job = syncing = { only };
+    paintRowSync();
     job.done = OPSync.run({
       only,
       onProgress: (p) => {
@@ -463,6 +484,7 @@ async function sync({ manual = false, only = null } = {}) {
     // After added sources only the list has news: a redraw would cut off typing or ticking elsewhere.
     if (only ? route().name === 'home' : route().name !== 'article') render();
     syncAdded();
+    paintRowSync();
   }
 }
 
@@ -1836,7 +1858,7 @@ async function renderSites() {
     const own = () => JSON.stringify(catalog.filter((s) => s.custom)), before = own();
     refreshCatalog().then((changed) => {
       if (!changed || !sections.isConnected) return;
-      sections.replaceChildren(...siteSections());
+      drawSections();
       if (own() !== before && !document.activeElement?.closest?.('.account form')) drawAccount();
       watchImports();
     });
@@ -1861,7 +1883,8 @@ async function renderSites() {
       h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
         s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
         s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, sub, all),
-      h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) }));
+      h('span', { class: 'row-side' }, syncOne(s),
+        h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) })));
   };
   const SECTIONS = {
     news: [t('Articles'), t('Articles from the sites you turn on are downloaded to this device with their images.')],
@@ -1886,6 +1909,8 @@ async function renderSites() {
     ])
     : [h('h2', { class: 'section-title' }, t('Sites')),
       h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.'))))]);
+
+  const drawSections = () => { sections.replaceChildren(...siteSections()); paintRowSync(sections); };
 
   const toggle = (key, label, hint, after) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
@@ -1917,7 +1942,7 @@ async function renderSites() {
   const conn = OPSync.connection();
   let imagesInside, imagesLow; // of no use without images
   const imageRows = () => { imagesInside.hidden = imagesLow.hidden = settings.downloadImages === false; };
-  sections.replaceChildren(...siteSections());
+  drawSections();
   loadNeeds();
   $view.replaceChildren(
     isSecureContext ? '' : h('div', { class: 'notice' },
@@ -1991,6 +2016,7 @@ async function toggleSite(id, on) {
   const sites = on ? [...new Set([...settings.sites, id])] : settings.sites.filter((s) => s !== id);
   settings = await OPDB.saveSettings({ sites });
   showNeeds();
+  paintRowSync();
   if (on) {
     // Ask the browser not to evict our data under storage pressure.
     navigator.storage?.persist?.();

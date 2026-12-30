@@ -1,5 +1,6 @@
 package app.offlinepress.ui
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,7 +56,7 @@ import kotlinx.coroutines.launch
                             if (x.importing) Importing(x) else if (x.lastError != null) Hint(t("Server could not fetch this site recently"), color = c.accent, size = 12.sp)
                             else app.about(x, mine[x.id] ?: emptyList()).let { if (it.isNotEmpty()) Hint(it, size = 12.sp) }
                             if (x.isShow) Link(if (kind == "video") t("All videos ›") else t("All episodes ›"), size = 13.sp) { app.go(Screen.Show(x.id)) }
-                        }) { Toggle(x.id in s.sites) { app.turn(listOf(x.id), it) } }
+                        }) { Column(horizontalAlignment = Alignment.CenterHorizontally) { if (x.id in s.sites && !x.importing) SyncOne(app, x); Toggle(x.id in s.sites) { app.turn(listOf(x.id), it) } } }
                     }
                 }
             }
@@ -107,6 +109,13 @@ import kotlinx.coroutines.launch
         Column(Modifier.weight(1f)) { Text(label, lineHeight = 21.sp); hint?.let { Hint(it, size = 13.sp) }; below() }
         control()
     }
+
+/** Syncs only this source; turns while it does, or waits to. */
+@Composable private fun SyncOne(app: App, x: Site) {
+    val on = app.isSyncing(x.id)
+    val angle = if (on) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing))).value else 0f
+    IconButton({ if (!on) app.syncOne(x.id) }, Modifier.size(40.dp)) { Icon(Icons.sync, t("Sync {name}", "name" to x.name), Modifier.size(20.dp).rotate(angle), tint = if (on) c.accent else c.muted) }
+}
 
 @Composable private fun Switched(label: String, hint: String?, on: Boolean, last: Boolean = false, set: (Boolean) -> Unit) { Option(label, hint, { set(!on) }) { Toggle(on, change = set) }; if (!last) Line() }
 
