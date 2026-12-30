@@ -18,7 +18,8 @@ ENV NODE_ENV=production DATA_DIR=/data YTDLP=/opt/yt-dlp/yt-dlp CHROMIUM=/usr/bi
 # icons, keyboards (about 200 MB; nothing here loads them).
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl chromium-headless-shell \
  && mkdir -p /opt/yt-dlp \
- && curl -fsSL -o /opt/yt-dlp/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
+ && case "$(dpkg --print-architecture)" in arm64) ytdlp=yt-dlp_linux_aarch64 ;; *) ytdlp=yt-dlp_linux ;; esac \
+ && curl -fsSL -o /opt/yt-dlp/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$ytdlp" \
  && chmod 755 /opt/yt-dlp/yt-dlp && chown -R node:node /opt/yt-dlp \
  && apt-get purge -y curl && apt-get autoremove -y \
  && dpkg --purge --force-depends libgl1-mesa-dri libllvm15 libz3-4 adwaita-icon-theme hicolor-icon-theme xkb-data shared-mime-info \
