@@ -75,7 +75,7 @@ news sites directly (CORS blocks it).
   saved something from each source (`source_downloads`). `GET /api/stats` returns the numbers
   (to the admin, or with `Authorization: Bearer <ADMIN_TOKEN>`, as the deploy check does; 403 otherwise).
 - **Home:** chips for Unread, Starred, Recommended, Articles, Podcasts and Video, and under them a row
-  with a round icon per source (its initials without one), each with its unread count. The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
+  with a round icon per source (two letters of its name without one), each with its unread count. The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read
   (it leaves the list, with Undo, unless read items are included).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item marks it read;
@@ -532,7 +532,7 @@ npm run staging -- --stop        # stop it (its data volume stays)
 ```
 
 Sources' round icons on the home page are the server's data (`logos/<source id>.webp` in the data
-folder), not part of this repo; a source without one shows its initials. `npm run logos -- <folder>
+folder), not part of this repo; a source without one shows two letters of its name. `npm run logos -- <folder>
 [container]` copies a folder of them to a server (the staging one, unless named).
 
 It listens on `127.0.0.1:8081` under `/newsbeta`, with its own volume (`offlinepress-staging-data`) and the same

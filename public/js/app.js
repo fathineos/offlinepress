@@ -551,12 +551,13 @@ const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 const isChip = (f) => ['unread', 'starred', 'recommended'].includes(f) || f.startsWith('kind:');
 /** Home's row of sources, under the chips: how far it is scrolled, kept when the list is drawn again. */
 let sourcesScroll = 0;
-/** A source's circle, without an icon: its initials ("The Daily News" → DN), in a colour that stays its own. */
+/** A source's circle, without an icon: two letters ("The Daily News" → DN, "Zebra" → ZE), in a colour that stays its own. */
 const sourceColor = (id) => 'c' + ([...id].reduce((n, c) => (n * 31 + c.codePointAt(0)) >>> 0, 7) % 10); // .c0 to .c9 in styles.css
 const initials = (name) => {
   const words = name.match(/[\p{L}\p{N}]+/gu) || [name];
   const main = words.length > 1 ? words.filter((w) => !/^(the|a|an|ο|η|το|οι|τα|των|του|της)$/i.test(w)) : words;
-  return (main.length ? main : words).slice(0, 2).map((w) => [...w][0]).join('').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+  const from = main.length ? main : words; // one word: its first two letters
+  return (from.length > 1 ? from.slice(0, 2).map((w) => [...w][0]) : [...from[0]].slice(0, 2)).join('').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 };
 /** Its icon, over its initials: they stay if it has none, or it can't be loaded. */
 const sourceFace = (id) => h('span', { class: `source-face ${sourceColor(id)}`, 'aria-hidden': 'true' }, initials(siteShort(id)),
