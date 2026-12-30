@@ -684,7 +684,8 @@ async function serveImage(req, res, h, quality) {
 const staticCache = new Map(); // file + prefix -> { stamp, etag, type, raw, br, gzip }
 
 function serveStatic(req, res, pathname, prefix) {
-  let rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  let rel;
+  try { rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, ''); } catch { return send(req, res, 400, 'bad request', { 'content-type': 'text/plain' }); } // "%E0%A4%A"
   // The beta app (under a path ending in "beta") has icons of its own, at the same paths.
   if (/beta$/.test(prefix) && /^icons\/[\w.-]+$/.test(rel)) rel = rel.replace(/^icons\//, 'icons/beta/');
   const file = path.resolve(config.publicDir, rel);
@@ -734,7 +735,8 @@ function loadStatic(file, rel, prefix, stamp) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { return send(req, res, 400, 'bad request', { 'content-type': 'text/plain' }); } // "//": no address
   let prefix = '';
   const base = config.basePath;
   if (base && (url.pathname === base || url.pathname.startsWith(base + '/'))) {
