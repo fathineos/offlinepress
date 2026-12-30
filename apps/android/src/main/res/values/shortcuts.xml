@@ -1,0 +1,5 @@
+<resources>
+    <string name="sync">Sync now</string>
+    <string name="search">Search</string>
+    <string name="starred">Starred</string>
+</resources>

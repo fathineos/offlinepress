@@ -1,0 +1,5 @@
+<resources>
+    <string name="sync">Συγχρονισμός</string>
+    <string name="search">Αναζήτηση</string>
+    <string name="starred">Με αστέρι</string>
+</resources>

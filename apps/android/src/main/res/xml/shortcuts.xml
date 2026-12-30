@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="sync" android:icon="@drawable/shortcut_sync" android:shortcutShortLabel="@string/sync">
+        <intent android:action="app.offlinepress.sync" android:targetPackage="app.offlinepress" android:targetClass="app.offlinepress.android.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="search" android:icon="@drawable/shortcut_search" android:shortcutShortLabel="@string/search">
+        <intent android:action="app.offlinepress.search" android:targetPackage="app.offlinepress" android:targetClass="app.offlinepress.android.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="starred" android:icon="@drawable/shortcut_starred" android:shortcutShortLabel="@string/starred">
+        <intent android:action="app.offlinepress.starred" android:targetPackage="app.offlinepress" android:targetClass="app.offlinepress.android.MainActivity" />
+    </shortcut>
+</shortcuts>

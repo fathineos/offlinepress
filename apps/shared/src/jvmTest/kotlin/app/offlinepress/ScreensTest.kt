@@ -1,0 +1,175 @@
+package app.offlinepress
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.Density
+import app.offlinepress.ui.OfflinePress
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.flowOf
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.*
+
+private fun id(end: String) = end.padStart(24, '0')
+
+/** The app itself, from its first opening, drawn without a phone. The pictures (shared/build/screens) are for looking at. */
+class ScreensTest {
+    private val dir = Files.createTempDirectory("op").toFile().toOkioPath()
+    private val desk = Desk(dir)
+    private val shots = File(System.getenv("OP_SHOTS")).apply { mkdirs() }
+    private lateinit var app: App
+    private lateinit var scene: ImageComposeScene
+    private suspend fun shot(name: String, frames: Int = 12, each: Long = 45) {
+        repeat(frames) { scene.render(System.nanoTime()); delay(each) }
+        File(shots, "$name.png").writeBytes(scene.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+    }
+    private suspend fun until(what: String, ok: () -> Boolean) { repeat(400) { if (ok()) return; scene.render(System.nanoTime()); delay(25) }; fail(what) }
+    private fun test(run: suspend () -> Unit) = runBlocking(Dispatchers.Main) {
+        withTimeout(60_000) {
+            app = App(desk); scene = ImageComposeScene(1080, 2220, Density(2.75f)) { OfflinePress(app) }
+            run()
+            scene.close(); FileSystem.SYSTEM.deleteRecursively(dir); language = "en"
+        }
+    }
+
+    @Test fun fromTheFirstOpening() = test {
+        until("ready") { app.ready }; shot("1-welcome")
+        assertNotNull(app.connect("127.0.0.1:1")); assertNull(app.server)
+        assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); shot("2-settings")
+        app.turn(listOf("morning", "evening"), true); app.turn(listOf("talks", "clips"), true)
+        until("synced") { app.note?.stays == true && app.progress == null }
+        app.back(); shot("3-home")
+        assertTrue(app.items.map { it.article.siteId }.toSet().containsAll(listOf("morning", "evening", "talks", "clips")))
+        assertNotNull(app.lastSync, "every source was in it: a full sync")
+        assertEquals(listOf("4 sources are synced"), desk.said)
+        app.note = null
+        // Pulled down with a finger: a sync.
+        scene.sendPointerEvent(PointerEventType.Press, Offset(500f, 900f), type = PointerType.Touch)
+        for (y in 1..20) { scene.sendPointerEvent(PointerEventType.Move, Offset(500f, 900f + y * 40), type = PointerType.Touch); scene.render(System.nanoTime()); delay(16) }
+        shot("9-pulled")
+        scene.sendPointerEvent(PointerEventType.Release, Offset(500f, 1700f), type = PointerType.Touch)
+        until("the pull synced") { desk.said.size == 2 && app.progress == null }
+        assertEquals("Already up to date", desk.said.last())
+        // An episode an earlier sync didn't get to.
+        val left = app.items.first { it.article.siteId == "talks" }; FileSystem.SYSTEM.delete(app.store.file(left.article.media!!.url!!))
+        app.syncNow(); until("the episode came") { desk.said.size == 3 && app.progress == null }
+        assertEquals("1 episode saved for offline", desk.said.last())
+        app.note = null
+        val first = app.items.first { it.article.siteId == "morning" }
+        app.go(Screen.Read(first.id)); shot("4-article")
+        // Back with the gesture: let go halfway it stays, finished it goes.
+        val finger = Channel<BackSwipe>(Channel.UNLIMITED); finger.send(BackSwipe(.8f, true))
+        backGesture.value = finger.consumeAsFlow(); shot("10-going-back"); assertEquals<Screen>(Screen.Read(first.id), app.stack.last())
+        finger.cancel(CancellationException("let go")); shot("11-stayed"); assertEquals<Screen>(Screen.Read(first.id), app.stack.last())
+        backGesture.value = flowOf(BackSwipe(.5f, true), BackSwipe(.9f, true)); until("went back") { app.stack.last() == Screen.Home }
+        backGesture.value = null; app.go(Screen.Read(first.id))
+        app.setStarred(first.id, true); app.doneAndNext(first.id)
+        until("on to the next") { app.items.first { it.id == first.id }.let { it.read && it.starred } }
+        assertNotEquals<Screen>(Screen.Read(first.id), app.stack.last())
+        app.back(); app.note = null
+        val talk = app.items.first { it.article.siteId == "talks" }
+        app.go(Screen.Read(talk.id)); app.play(talk); shot("5-episode")
+        // Downloaded by hand: how far it is shows in the pop-up bar, on other pages too.
+        val file = app.store.file(talk.article.media!!.url!!); FileSystem.SYSTEM.delete(file)
+        app.fetch(talk); assertEquals(setOf(talk.id), app.fetching.keys.toSet()); shot("12-downloading"); app.back()
+        until("downloaded") { app.fetching.isEmpty() }
+        assertTrue(FileSystem.SYSTEM.exists(file)); assertEquals("Saved — it now plays offline", app.note?.text); app.note = null
+        app.go(Screen.Search); shot("6-search"); app.back()
+        // The icon's shortcuts, from wherever the app was.
+        app.go(Screen.Options); app.open("search").join(); assertEquals(listOf(Screen.Home, Screen.Search), app.stack.toList())
+        app.open("starred").join(); assertEquals(listOf<Screen>(Screen.Home), app.stack.toList()); assertEquals("starred", app.chip);
+        // Under Starred too: its own sources, and one of them shows its starred ones.
+        app.setStarred(talk.id, true); shot("13-starred-sources"); app.source = "talks"; assertEquals(listOf(talk.id), app.shown().map { it.id })
+        app.source = "morning"; assertEquals(listOf(first.id), app.shown().map { it.id }); shot("14-starred-one-source")
+        app.setStarred(talk.id, false); app.source = null; app.chip = "podcast"; shot("15-podcast-sources"); app.chip = "unread"
+        // The app's language, from the system's settings and back to them.
+        desk.chosenLanguage = "el"; app.languageFromSystem(); assertEquals("el", language)
+        app.save(app.settings.copy(language = "en")); assertEquals("en", desk.chosenLanguage); desk.chosenLanguage = null
+        app.save(app.settings.copy(theme = "dark", language = "el")); shot("7-dark-greek"); app.go(Screen.Options); shot("8-settings-greek")
+        app.turn(listOf("evening"), false); until("its articles went") { app.items.none { it.article.siteId == "evening" } }
+        app.leaveServer().join(); until("clean") { app.items.isEmpty() && app.server == null }
+    }
+
+    @Test fun votesEpisodesAndOwnSources() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "talks"), true)
+        until("synced") { app.note?.stays == true && app.progress == null && app.items.map { it.article.siteId }.toSet().size == 2 }
+        app.home(); app.note = null; val first = app.items.first { it.article.siteId == "morning" }
+        // From page to page: the new one comes in from the right, and leaves the same way.
+        app.go(Screen.Read(first.id)); shot("16-page-in", 7, 16); shot("17-page-there"); app.back(); shot("18-page-out", 7, 16); shot("19-page-gone")
+        // 👍 at the end of an article: it's under Recommended.
+        app.vote(first.id, 1).join(); assertEquals(1, app.votes.of(first.id)); until("recommended") { first.id in app.votes.recommended }
+        app.go(Screen.Read(first.id)); shot("20-before-the-end")
+        for (n in 1..12) { scene.sendPointerEvent(PointerEventType.Scroll, Offset(500f, 1200f), scrollDelta = Offset(0f, 40f)); scene.render(System.nanoTime()); delay(16) }
+        shot("21-end-of-article"); app.back()
+        app.chip = "recommended"; app.withRead = true; assertEquals(listOf(first.id), app.shown().map { it.id }); shot("22-recommended"); app.withRead = false; app.chip = "unread"
+        // Every episode of a show; one asked for that the server can't get.
+        app.go(Screen.Show("talks")); delay(300); shot("23-episodes")
+        app.picks.pick(listOf(id("a00"))); until("the server tries") { app.picks.states.isNotEmpty() }; shot("24-episode-asked"); app.picks.stop()
+        // One the server has: the list hears of its file, though the article was here already.
+        val talk = app.items.first { it.article.siteId == "talks" }; val url = talk.article.media!!.url!!; FileSystem.SYSTEM.delete(app.store.file(url)); delay(200)
+        app.picks.pick(listOf(talk.id)).join(); until("it came") { app.picks.states[talk.id] == null && app.store.has(url) }; val before = app.files; until("the list hears of it") { app.files > before || app.items.first { it.id == talk.id }.picked }
+        app.go(Screen.Read(id("a02"))); delay(300); shot("25-episode-not-here"); app.back(); app.back()
+        // Sizes, and sources of one's own.
+        app.note = null; assertNull(app.login("owner@example.com")); until("signed in") { app.user != null && app.requests.isNotEmpty() && app.site("c000000a0") != null }
+        assertTrue("soon" in app.settings.sites, "what the admin added is turned on"); assertTrue(app.note!!.text.startsWith("You asked for paper.example/listed. Added: Coming Soon."), app.note!!.text)
+        app.go(Screen.Options); until("sizes") { app.takes.isNotEmpty() && app.needs.isNotEmpty() }; shot("26-own-sources"); app.note!!.closed()
+        assertTrue(app.sizeOf("morning").startsWith(" · Uses "), app.sizeOf("morning")); app.turn(listOf("soon"), false)
+        assertEquals("That does not look like a web address.", app.addSource("nonsense").text)
+        app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
+    }
+
+    /** A stand-in for the site that lets its article be read whole: the test server itself reads nothing from outside. */
+    private fun standIn(whole: () -> String): com.sun.net.httpserver.HttpServer {
+        val real = System.getenv("OP_TEST_SERVER").trimEnd('/')
+        return com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = java.util.concurrent.Executors.newCachedThreadPool()
+            createContext("/") { x ->
+                val got = x.requestBody.readBytes()
+                val (status, type, body) = if (x.requestURI.path == "/api/article/full") { Thread.sleep(2500); Triple(200, "application/json", whole().toByteArray()) } else {
+                    val u = java.net.URI(real + x.requestURI).toURL().openConnection() as java.net.HttpURLConnection
+                    u.requestMethod = x.requestMethod
+                    for (h in listOf("Content-Type", "Cookie", "x-op-device")) x.requestHeaders.getFirst(h)?.let { u.setRequestProperty(h, it) }
+                    if (got.isNotEmpty()) { u.doOutput = true; u.outputStream.use { it.write(got) } }
+                    val answer = (if (u.responseCode < 400) u.inputStream else u.errorStream)?.readBytes() ?: ByteArray(0)
+                    u.headerFields.filterKeys { it.equals("set-cookie", true) }.values.flatten().forEach { x.responseHeaders.add("Set-Cookie", it) }
+                    Triple(u.responseCode, u.contentType, answer)
+                }
+                type?.let { x.responseHeaders.add("Content-Type", it) }
+                x.sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong()); x.responseBody.use { if (body.isNotEmpty()) it.write(body) }
+            }
+            start()
+        }
+    }
+    @Test fun limitedArticlesWhole() = test {
+        val art = "c".repeat(24); var asked = 0; var state = "blocked"
+        val site = standIn { asked++; if (state == "full") """{"state":"full","article":{"id":"$art","siteId":"c000000c0","title":"The week in gardens","content":"<p>Short.</p><p>And the whole of the rest.</p>","url":"https://weekly.example/c","publishedAt":${now()},"fetchedAt":${now()}}}""" else """{"state":"$state"}""" }
+        until("ready") { app.ready }; assertNull(app.connect("http://127.0.0.1:${site.address.port}")); assertNull(app.login("third@example.com"))
+        until("signed in") { app.site("c000000c0") != null }; app.turn(listOf("c000000c0"), true); until("synced") { app.items.any { it.id == art } && app.progress == null }
+        // Blocked: the start stays, and it isn't asked for again at once.
+        app.home(); app.note = null; app.go(Screen.Read(art)); until("tried") { app.items.first { it.id == art }.wholeTried > 0 }; shot("27-limited")
+        app.back(); shot("home"); app.go(Screen.Read(art)); shot("home"); assertEquals(1, asked); app.back(); shot("home")
+        // Hours later, the site lets it be read.
+        state = "full"; app.store.setWholeTried(art, 0); until("known") { app.items.first { it.id == art }.wholeTried == 0L }
+        app.note = null; app.go(Screen.Read(art)); until("loading") { app.loadingWhole[art] == true }; shot("28-loading-whole", 6)
+        until("it came") { app.note?.text == "The whole article is here." }; assertTrue(app.loadingWhole.isEmpty()); shot("29-whole-is-here")
+        app.note!!.run(); app.note = null; shot("30-whole"); assertTrue("whole of the rest" in app.store.item(art)!!.article.content!!)
+        app.back(); shot("home"); app.go(Screen.Read(art)); shot("home"); assertEquals(2, asked, "it's here: not asked for again")
+        site.stop(0); File(shots, "home.png").delete()
+    }
+
+    /** Read and starred while the list is being read again: what's shown is what's stored. */
+    @Test fun marksDuringARead() = test {
+        until("ready") { app.ready }; delay(100)
+        val ids = (1..300).map { "$it".padEnd(24, 'e') }; app.store.add(ids.mapIndexed { i, id -> Article(id, "morning", "T$i", publishedAt = now() - i) }); until("here") { app.items.size == 300 }
+        for (i in 0 until 120) { if (i % 3 == 0) app.store.changes.value++; app.setRead(listOf(ids[i]), true); if (i % 5 == 0) app.setStarred(ids[i], true); delay((i % 7) * 10L) }
+        delay(600); val stored = app.store.items()
+        assertEquals(120, stored.count { it.read }); assertEquals(24, stored.count { it.starred }); assertEquals(stored, app.items)
+    }
+}

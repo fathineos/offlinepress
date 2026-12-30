@@ -1,0 +1,92 @@
+package app.offlinepress
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = true }
+
+/** A source, as GET /api/sites lists it. */
+@Serializable
+data class Site(
+    val id: String, val name: String, val short: String? = null, val description: String? = null,
+    val country: String? = null, val url: String = "", val lang: String? = null, val keepDays: Int? = null,
+    val kind: String = "news", val articles: Int = 0, val listed: Int = 0, val logo: String? = null,
+    val custom: Boolean = false, val limited: Boolean = false, val importing: Boolean = false, val lastError: String? = null,
+) {
+    val isShow get() = kind == "podcast" || kind == "video"
+    val label get() = short ?: name
+}
+
+@Serializable
+data class Media(
+    val url: String? = null, val type: String = "", val bytes: Long? = null, val sizes: Map<String, Long>? = null,
+    val duration: Double? = null, val streamUrl: String? = null,
+) {
+    val isVideo get() = type.startsWith("video")
+    fun size(quality: String): Long = sizes?.get(quality)?.takeIf { quality != "high" } ?: bytes ?: 0
+}
+
+/** An article or episode as the server sends it. */
+@Serializable
+data class Article(
+    val id: String, val siteId: String, val title: String = "", val slug: String? = null, val url: String? = null,
+    val byline: String? = null, val excerpt: String? = null, val content: String? = null, val image: String? = null,
+    val lang: String? = null, val wordCount: Int? = null, val publishedAt: Long = 0, val fetchedAt: Long = 0, val media: Media? = null,
+) {
+    val kind get() = when { media == null -> "news"; media.isVideo -> "video"; else -> "podcast" }
+    val minutes get() = maxOf(1, ((wordCount ?: 0) + 100) / 200)
+}
+
+/** What this device knows about a stored article. */
+data class Item(
+    val article: Article, val read: Boolean = false, val starred: Boolean = false, val finished: Boolean = false,
+    /** Its file was deleted once finished: syncs don't bring it again. */
+    val fileDeleted: Boolean = false, val position: Double = 0.0,
+    /** Chosen from its show's list: it stays until removed by hand. */
+    val picked: Boolean = false,
+    /** From a source with limited access: its whole text is here, and when it was last tried. */
+    val whole: Boolean = false, val wholeTried: Long = 0,
+) { val id get() = article.id }
+
+@Serializable
+data class Settings(
+    val sites: List<String> = emptyList(),
+    val wifiOnly: Boolean = true, val downloadMedia: Boolean = true, val lowImagesOnCellular: Boolean = true,
+    val keepDays: Int = 7, val keepEpisodes: Int = 2, val keepVideos: Int = 2, val deleteFinished: Boolean = false,
+    val quality: String = "high", val inlineImageDays: Int = 2,
+    val fontScale: Float = 1f, val theme: String = "auto", val language: String = "auto",
+) { fun keepOf(kind: String) = if (kind == "video") keepVideos else keepEpisodes }
+
+@Serializable data class SitesAnswer(val sites: List<Site> = emptyList(), val moved: Map<String, String> = emptyMap())
+@Serializable data class BatchPage(val articles: List<Article> = emptyList(), val more: Boolean = false, val cursor: Long = 0, val error: String? = null)
+@Serializable data class BatchAnswer(val sites: Map<String, BatchPage> = emptyMap())
+@Serializable data class TurnAnswer(val state: String = "", val position: Int = 0, val waitSeconds: Int? = null)
+@Serializable data class SearchAnswer(val sites: List<String> = emptyList(), val articles: List<Article> = emptyList(), val episodes: List<Article> = emptyList())
+@Serializable data class ArticleAnswer(val article: Article)
+@Serializable data class User(val id: String, val admin: Boolean = false)
+@Serializable data class MeAnswer(val signIn: Boolean = false, val user: User? = null, val requests: List<Request> = emptyList(), val sourceMax: Int? = null)
+/** A link someone asked for, that the server couldn't add by itself: "pending", "added" or "declined". */
+@Serializable data class Request(val id: String, val input: String = "", val status: String = "", @SerialName("source_id") val source: String? = null, val name: String? = null, val note: String? = null)
+/** What became of a link: the source it is now, or an error (and the request that waits for the admin). */
+@Serializable data class AddAnswer(val source: String? = null, val name: String = "", val builtin: Boolean = false, val limited: Boolean = false, val error: String? = null, val request: String? = null, val max: Int = 0)
+
+/** 1 for 👍, -1 for 👎, 0 taken back (until the server knows). */
+@Serializable data class Vote(val vote: Int, val at: Long = 0, val sent: Boolean = false)
+@Serializable data class VotesAnswer(val user: String, val votes: Map<String, Int> = emptyMap())
+@Serializable data class Recommended(val id: String, val up: Int = 0, val down: Int = 0)
+@Serializable data class RecommendedAnswer(val items: List<Recommended> = emptyList())
+
+/** The whole of a limited-access article: "full" (with it), "blocked", "later" (a limit) or "no". */
+@Serializable data class WholeAnswer(val state: String = "", val article: Article? = null)
+
+/** An episode in a show's whole list. */
+@Serializable data class Episode(val id: String, val title: String = "", val publishedAt: Long? = null, val duration: Double? = null, val bytes: Long? = null, val stored: Boolean = false)
+@Serializable data class EpisodesAnswer(val episodes: List<Episode> = emptyList(), val listing: Boolean = false)
+/** "ready" (with the article), "preparing", "failed" or "unknown". */
+@Serializable data class Prepared(val state: String = "", val position: Int = 0, val article: Article? = null, val error: String? = null)
+@Serializable data class PrepareAnswer(val states: Map<String, Prepared> = emptyMap())
+@Serializable data class StorageAnswer(val sizes: Map<String, Long> = emptyMap())
+@Serializable data class LoginAnswer(val ok: Boolean = false, val id: String? = null, val error: String? = null, val retryAfter: Int? = null, val triesLeft: Int? = null)
+/** A code is on its way to this address. */
+@Serializable data class PendingLogin(val id: String, val email: String, val at: Long)

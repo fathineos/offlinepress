@@ -1,0 +1,12 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <background android:drawable="@color/icon" />
+    <foreground>
+        <inset android:inset="33%">
+            <aapt:attr name="android:drawable">
+                <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+                    <path android:pathData="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0 -13M15.5 15.5L20.5 20.5" android:strokeColor="#F6F1E7" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+                </vector>
+            </aapt:attr>
+        </inset>
+    </foreground>
+</adaptive-icon>

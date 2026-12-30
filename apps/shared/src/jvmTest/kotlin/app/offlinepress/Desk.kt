@@ -1,0 +1,28 @@
+package app.offlinepress
+
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.flow.MutableStateFlow
+import okio.Path
+
+/** This computer, as the "phone" of the tests. */
+class Desk(override val dataDir: Path) : Platform {
+    var net = Connection.WIFI
+    override val engine = OkHttp
+    override var language = "en"
+    override val player = object : Player {
+        override val state = MutableStateFlow(Playing())
+        override fun play(item: Item, source: String, artwork: String?, siteName: String, from: Double) { state.value = Playing(item.id, true, 65.0, item.article.media?.duration ?: 100.0) }
+        override fun toggle() {}
+        override fun seek(to: Double) {}
+        override fun stop() {}
+    }
+    override fun connection() = net
+    override var chosenLanguage: String? = null
+    override fun chooseLanguage(language: String) { if (chosenLanguage != null) chosenLanguage = language }
+    val said = mutableListOf<String>()
+    override fun syncing(text: String?, part: Float?) {}
+    override fun synced(text: String) { said += text }
+    override fun share(title: String, url: String) {}
+    override fun open(url: String) {}
+    override fun date(ms: Long, language: String, dayOnly: Boolean) = java.text.SimpleDateFormat(if (dayOnly) "EEEE d MMMM" else "d MMM yyyy, HH:mm", java.util.Locale.forLanguageTag(language)).format(ms)
+}

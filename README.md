@@ -676,6 +676,27 @@ To add a language: add its dictionary and its name (in that language) to `i18n.j
 (`-- --keys` prints them all). New UI strings need an entry in every dictionary, or the check
 fails.
 
+## Native app (Android, in progress)
+
+`apps/` holds a native app made with Kotlin Multiplatform and Compose. It uses the API below, like the web
+app, and asks for the server's address when first opened.
+
+- `apps/shared`: everything both phones share: storage (SQLite and files), sync, the texts and the screens.
+- `apps/android`: Android's own part. Syncs and playback go on with the app closed or the screen off.
+- iPhone: the shared code compiles for it; the player, the background work and the Xcode project aren't written yet.
+
+It does what the web app does: sources (also your own) with the storage each needs, sync, reading, stars, 👍/👎 and
+Recommended, search, podcasts and videos, picking episodes from a show's whole list, limited-access articles
+tried whole when opened, and signing in. The admin area stays on the web.
+
+Build it with Java 21 and the Android SDK (`ANDROID_HOME`): `cd apps && ./gradlew :android:assembleDebug`.
+`apps/test.sh` runs its tests, without a phone, and draws every screen to `apps/shared/build/screens/`.
+
+Its Greek texts come from the web app's dictionary, plus `apps/greek.json` for those only it has: after changing a
+text, run `node apps/strings.mjs`.
+
+Phones update on their own time, so the API must keep serving older apps: add to its answers, don't rename or remove.
+
 ## API
 
 - `GET /api/sites`: the catalog, with article counts and the last fetch error
@@ -712,6 +733,4 @@ fails.
 
 ## Later
 
-- Wrap it as a native Android app with Capacitor. This would also give reliable background
-  sync and true Wi-Fi detection.
 - Full-text search across saved articles.
