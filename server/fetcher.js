@@ -334,7 +334,7 @@ export function fetchNews() {
     await mapLimit([...byHost.values()], config.siteConcurrency, async (group) => {
       for (const site of group) await runSite(site);
     });
-    const changes = await pruneShared(all);
+    const changes = await pruneShared(loadSites()); // as they are now: one added meanwhile keeps its articles
     log(`news: done in ${((Date.now() - t0) / 1000).toFixed(0)}s${changes ? `, removed ${changes} articles of dropped sites` : ''}`);
   })().finally(() => { news = null; });
   return news;
@@ -357,7 +357,7 @@ export function fetchMedia() {
     // Podcasts and video channels keep their newest N episodes instead of days.
     let changes = 0;
     for (const site of sites) changes += q.pruneEpisodes.run(site.id, site.maxItems || config.episodesPerShow, Date.now() - 30 * day).changes;
-    changes += await pruneShared(all);
+    changes += await pruneShared(loadSites()); // as they are now: one added meanwhile keeps its episodes
     pruneMedia();
     log(`media: done in ${((Date.now() - t0) / 60e3).toFixed(0)} min, pruned ${changes} old episodes`);
   })().finally(() => { media = null; });
