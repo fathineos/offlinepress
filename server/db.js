@@ -64,6 +64,18 @@ db.exec(`
     day     TEXT NOT NULL,
     PRIMARY KEY (site_id, device)
   ) WITHOUT ROWID;
+  -- Requests by day (Greek time) and kind, in a sync or not (traffic.js): how many, how many a
+  -- limit would have refused, how many from bots and scripts, and the most from one address.
+  CREATE TABLE IF NOT EXISTS traffic (
+    day      TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    sync     INTEGER NOT NULL,
+    requests INTEGER NOT NULL,
+    over     INTEGER NOT NULL,
+    bots     INTEGER NOT NULL,
+    peak     INTEGER NOT NULL,
+    PRIMARY KEY (day, kind, sync)
+  ) WITHOUT ROWID;
   -- "Should more people read this?": one vote per voter and article, 1 or -1. The voter
   -- (in device) is 'user:<account>', shared by all its devices, or a device not signed in.
   -- 0: an account's vote taken back, kept so its other devices hear of it.
@@ -368,6 +380,17 @@ export const q = {
   addDownload: db.prepare(`INSERT INTO source_downloads (site_id, device, day)
     SELECT site_id, ?1, ?2 FROM articles WHERE id = ?3
     ON CONFLICT(site_id, device) DO UPDATE SET day = excluded.day WHERE excluded.day > day`), // one write a day
+  addTraffic: db.prepare(`INSERT INTO traffic (day, kind, sync, requests, over, bots, peak) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(day, kind, sync) DO UPDATE SET requests = requests + excluded.requests, over = over + excluded.over,
+    bots = bots + excluded.bots, peak = max(peak, excluded.peak)`),
+  pruneTraffic: db.prepare('DELETE FROM traffic WHERE day < ?'),
+  trafficSums: db.prepare(`SELECT
+    SUM(requests) FILTER (WHERE day >= ?1) AS all_today, SUM(requests) FILTER (WHERE day >= ?2) AS all_week, SUM(requests) FILTER (WHERE day >= ?3) AS all_month,
+    SUM(bots) FILTER (WHERE day >= ?1) AS bots_today, SUM(bots) FILTER (WHERE day >= ?2) AS bots_week, SUM(bots) FILTER (WHERE day >= ?3) AS bots_month,
+    SUM(requests) FILTER (WHERE day >= ?1 AND sync = 1) AS sync_today, SUM(requests) FILTER (WHERE day >= ?2 AND sync = 1) AS sync_week, SUM(requests) FILTER (WHERE day >= ?3 AND sync = 1) AS sync_month,
+    SUM(over) FILTER (WHERE day >= ?1 AND sync = 1) AS sync_over_today, SUM(over) FILTER (WHERE day >= ?2 AND sync = 1) AS sync_over_week, SUM(over) FILTER (WHERE day >= ?3 AND sync = 1) AS sync_over_month FROM traffic`),
+  // Outside syncs, by kind, since a day.
+  trafficKinds: db.prepare('SELECT kind, max(peak) AS peak, sum(over) AS over FROM traffic WHERE sync = 0 AND day >= ? GROUP BY kind'),
   setVote: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)
     SELECT ?1, id, site_id, ?3, ?4 FROM articles WHERE id = ?2
     ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at

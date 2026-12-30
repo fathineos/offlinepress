@@ -330,6 +330,7 @@ async function statsTab(box) {
       ...activitySection(s.activity),
       ...peopleSection(s, d, tile),
       ...votesSection(s.votes),
+      ...trafficSection(s.traffic, num),
       adminTitle(t('Downloads')),
       h('p', { class: 'hint' }, t('People who downloaded from each source. “All” counts each person once.')),
       ...sections.flat().filter(Boolean),
@@ -337,6 +338,25 @@ async function statsTab(box) {
   };
   await draw();
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
+}
+
+/** Requests to the server, and what limits per address would have refused (they only count, for now). */
+function trafficSection(s, num) {
+  if (!s) return [];
+  const row = (label, x) => h('tr', {}, h('td', {}, label), ['today', 'week', 'month'].map((f) => h('td', {}, num(x[f]))));
+  const LIMIT = { general: t('Pages, articles and pictures, a minute'), search: t('Searches, a minute'), work: t('Episodes and whole articles asked for, a minute'), media: t('Audio and video downloads at once') };
+  return [
+    adminTitle(t('Requests')),
+    h('div', { class: 'panel' }, h('table', { class: 'stats traffic' },
+      h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, t('Today')), h('th', {}, t('7 days')), h('th', {}, t('30 days')))),
+      h('tbody', {}, row(t('All'), s.all), row(t('From syncs'), s.sync), row(t('From bots and scripts that say so'), s.bots)))),
+    h('h3', { class: 'stats-sub' }, t('Limits on trial')),
+    h('p', { class: 'hint' }, t('Nothing is refused: this counts what limits per address would refuse outside syncs, in 30 days.')),
+    h('div', { class: 'panel' }, h('table', { class: 'stats limits' },
+      h('thead', {}, h('tr', {}, h('th', {}), h('th', {}, t('Limit')), h('th', {}, t('Highest')), h('th', {}, t('Over it')))),
+      h('tbody', {}, s.limits.map((l) => h('tr', {}, h('td', {}, LIMIT[l.kind] || l.kind), h('td', {}, num(l.limit)), h('td', {}, num(l.peak)), h('td', {}, num(l.over))))))),
+    h('p', { class: 'hint small' }, t('Syncs would have no limits. With them, {n} of their requests would have been over.', { n: s.syncOver.month.toLocaleString(OPI18N.locale) })),
+  ];
 }
 
 /** A log line in words: "Downloaded: <title>", "Run: 3 new articles", "Download failed: <title>". */

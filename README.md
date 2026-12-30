@@ -453,6 +453,12 @@ People have limits too: 10 sign-in emails an hour to an address and from an IP, 
 (see *Accounts*); 10 sources each, and 20 tries an hour to add one (see *Sources of your own*). One device
 syncs at a time.
 
+**Requests to this server** aren't limited, only counted (`server/traffic.js`), to see whether limits are needed:
+*Admin area → Overview → Requests* shows how many came, from syncs and from bots that say so, and how many a limit per
+address would have refused (600 requests a minute, 60 searches, 60 requests that make the server fetch something, 4 media
+downloads at once). Syncs are counted apart, as they would have no limits. The database keeps only daily totals, for 90 days
+(`traffic`); addresses stay in memory. Every answer says `X-Robots-Tag: noindex`.
+
 ## Circuit breaker
 
 When a site refuses us, asking again and again only makes it worse. So podcast and video downloads, and

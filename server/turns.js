@@ -106,6 +106,12 @@ export function streaming(device, res) {
   });
 }
 
+/** Is it this device's turn now? */
+export function holdsTurn(device, now = Date.now()) {
+  tidy(now);
+  return holder?.device === device;
+}
+
 export function queueState(now = Date.now()) {
   tidy(now);
   return {

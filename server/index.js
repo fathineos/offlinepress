@@ -15,6 +15,7 @@ import { prepare, requestQueue } from './episodes.js';
 import { episodePreview as podcastPreview, listPodcastSite, storeProgress } from './podcast.js';
 import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
 import { mediaBreaker, mediaHeld } from './throttle.js';
+import { count, trafficStats } from './traffic.js';
 import { mediaDue, parseHours } from './night.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
@@ -465,6 +466,7 @@ function apiStats(req, res) {
       q.groupStats.get(...days, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
     // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
+    traffic: trafficStats(days),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
 }
@@ -653,7 +655,9 @@ const server = http.createServer(async (req, res) => {
     prefix = base;
     url.pathname = url.pathname.slice(base.length);
   }
+  res.setHeader('x-robots-tag', 'noindex'); // search engines: list nothing from here
   try {
+    count(req, res, url.pathname);
     if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
