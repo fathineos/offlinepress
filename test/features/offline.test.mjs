@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, APP } from '../lib.mjs';
 
 feature('offline: the list, an article and its picture', { sources: ['morning'] }, async ({ page, context }) => {
   await context.setOffline(true);
@@ -30,3 +30,9 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     await shot(kind);
   });
 }
+
+feature('a picture the server cannot get is "not found", also when asked for again', async () => {
+  const url = new URL('img/' + 'e'.repeat(24), APP);
+  const first = await fetch(url), again = await fetch(url);
+  assert.equal(first.status, 404); assert.equal(again.status, 404);
+});

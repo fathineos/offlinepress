@@ -122,8 +122,11 @@ let preparing = 0;
 // Pictures of sources people added, which may go online under NO_EXTERNAL (staging):
 // the queue and a phone asking later run outside the work that found them.
 const mayGo = new Set();
-const prepared = (h) => (mayGo.has(h) ? online.run(true, () => ensureVariants(h)) : ensureVariants(h))
-  .then((ok) => { if (ok) mayGo.delete(h); return ok; });
+async function prepared(h) {
+  const ok = await (mayGo.has(h) ? online.run(true, () => ensureVariants(h)) : ensureVariants(h));
+  if (ok) mayGo.delete(h);
+  return ok;
+}
 
 /** Queue images (hashes) to be downloaded and converted now. */
 export function prepareImages(hashes) {
