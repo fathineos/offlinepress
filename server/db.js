@@ -210,13 +210,33 @@ if (db.prepare('PRAGMA user_version').get().user_version < 1) db.exec(`BEGIN;
   DELETE FROM votes WHERE device IN (SELECT id FROM devices WHERE user_id IS NOT NULL);
   PRAGMA user_version = 1;
 COMMIT`);
+/**
+ * A search index: only the index (content=''), as a match gives the row and the rest is
+ * read from its own table. One from before that kept the text too: copied over without it.
+ */
+function searchIndex(name, table) {
+  const old = db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(name);
+  const create = (as) => `CREATE VIRTUAL TABLE ${as} USING fts5(text, tokenize = 'unicode61', content = '', contentless_delete = 1)`;
+  if (!old) db.exec(create(name));
+  else if (!old.sql.includes('contentless_delete')) {
+    db.exec('BEGIN');
+    try {
+      db.exec(`DROP TRIGGER IF EXISTS ${name}_delete;
+        ${create(`${name}_new`)};
+        INSERT INTO ${name}_new (rowid, text) SELECT rowid, text FROM ${name};
+        DROP TABLE ${name};
+        ALTER TABLE ${name}_new RENAME TO ${name};
+        COMMIT`);
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS ${name}_delete AFTER DELETE ON ${table} BEGIN
+    DELETE FROM ${name} WHERE rowid = old.rowid;
+  END`);
+  return !old; // new: to be filled
+}
 // Title search: the folded title plus its Latin slug, so "λιμνες", "Λίμνες"
 // and "limnes" all find "Λίμνες". Rows share the article's rowid.
-const ftsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'articles_fts'").get();
-db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(text, tokenize = 'unicode61');
-  CREATE TRIGGER IF NOT EXISTS articles_fts_delete AFTER DELETE ON articles BEGIN
-    DELETE FROM articles_fts WHERE rowid = old.rowid;
-  END`);
+const ftsNew = searchIndex('articles_fts', 'articles');
 // The share link's name: <site>-<date>-<title>, e.g. mysite-2026-12-24-the-title-…
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug);
   CREATE INDEX IF NOT EXISTS idx_articles_noslug ON articles(id) WHERE slug IS NULL`);
@@ -437,11 +457,7 @@ export function searchArticles(text, limit = 50) {
 export const contentOf = (r) => r.archived && r.content_z ? zlib.brotliDecompressSync(r.content_z).toString() : r.content;
 
 // Every episode podcasts list (stored on the server or not), by title, the same way.
-const epFtsNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'episodes_fts'").get();
-db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS episodes_fts USING fts5(text, tokenize = 'unicode61');
-  CREATE TRIGGER IF NOT EXISTS episodes_fts_delete AFTER DELETE ON episodes BEGIN
-    DELETE FROM episodes_fts WHERE rowid = old.rowid;
-  END`);
+const epFtsNew = searchIndex('episodes_fts', 'episodes');
 const indexEpisode = db.prepare(`INSERT OR REPLACE INTO episodes_fts (rowid, text)
   SELECT rowid, ? FROM episodes WHERE id = ?`);
 const episodeText = (title) => `${fold(title)} ${slugify(title, 200).replaceAll('-', ' ')}`;
