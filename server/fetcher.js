@@ -83,7 +83,7 @@ async function fetchSite(site, why = 'run') {
       return !f || f.attempts < RETRY_LIMIT;
     });
 
-  let added = 0;
+  let added = 0, failed = 0;
   await mapLimit(items, config.concurrency, async (it) => {
     if (site.limited) {
       const a = teaserOf(it);
@@ -111,14 +111,16 @@ async function fetchSite(site, why = 'run') {
       fillSlugs();
       added++;
     } catch (e) {
+      failed++;
       q.putFailure.run(it.link, Date.now());
       log(`  [${site.id}] skip ${it.link}: ${e.message}`);
       sourceLog(site.id, false, 'skipped', { title: cleanTitle(it.title) || it.link, detail: e.message, why });
     }
   });
 
-  // Remembered only now, so a run cut short asks for the whole feed again.
-  if (etag || modified) q.putFeedCache.run(site.feed, etag, modified);
+  // Remembered only now, so a run cut short asks for the whole feed again; and not
+  // while an article failed, so the next run tries it again (up to RETRY_LIMIT times).
+  if ((etag || modified) && !failed) q.putFeedCache.run(site.feed, etag, modified);
   return added;
 }
 
