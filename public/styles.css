@@ -509,14 +509,17 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .admin .row-actions .linkbtn { font-size: .82rem; padding: 2px 0; }
 /* Admin, Sources: add a default source, above the list. */
 .admin .admin-add { margin: 0 0 18px; }
-.icon-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; }
-.icon-choose { display: inline-flex; align-items: center; gap: 12px; min-height: 50px; padding: 0; border: 0; background: none; font-size: .9rem; cursor: pointer; }
+.icon-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 10px; }
+.icon-choose { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; font-size: .8rem; cursor: pointer; }
+.icon-choose:disabled { cursor: default; }
 .icon-choose:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
-.icon-face { display: grid; place-items: center; flex: none; width: 50px; height: 50px; border: 1.5px dashed var(--muted); border-radius: 50%; color: var(--muted); }
+.icon-face { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 1.5px dashed var(--muted); border-radius: 50%; color: var(--muted); }
 .icon-face.chosen { border: 0; box-shadow: 0 0 0 1px var(--faint); }
 .icon-face canvas { width: 100%; height: 100%; border-radius: 50%; }
 .icon-face svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.icon-pick .linkbtn { font-size: .85rem; }
+.icon-pick .btn { padding: 8px 10px; font-size: .8rem; white-space: nowrap; }
+.icon-pick .icon-or { font-size: .8rem; color: var(--muted); }
+.icon-pick .linkbtn { font-size: .8rem; }
 .icon-pick .err { flex-basis: 100%; }
 .icon-pick .err:empty { display: none; }
 /* A section's title with a link at its end (Select all). */

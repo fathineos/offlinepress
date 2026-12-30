@@ -373,6 +373,89 @@ async function makeSite({ url, feed, kind }) {
   return limited ? { ...base, limited } : base;
 }
 
+/* ---------- a picture for its icon ---------- */
+
+const ICONS = 4; // at most this many to choose from
+const ICON_MIN = 64; // smaller ones would be a blur
+
+/** A picture as a PNG for the admin to look at, or null: not one, too small, or refused. */
+async function iconPicture(url, squareOnly) {
+  try {
+    if (!/^https?:$/.test(new URL(url).protocol)) return null;
+    const res = await fetchWithTimeout(url, { headers: { accept: 'image/*' } });
+    if (!res.ok) { res.body?.cancel().catch(() => {}); return null; }
+    const chunks = [];
+    let size = 0;
+    for await (const c of res.body || []) {
+      if ((size += c.length) > 8 * 1024 * 1024) { res.body.cancel().catch(() => {}); return null; }
+      chunks.push(c);
+    }
+    const buf = Buffer.concat(chunks), { default: sharp } = await import('sharp');
+    const m = await sharp(buf, { limitInputPixels: 6000 * 6000 }).metadata();
+    if (!['png', 'jpeg', 'webp', 'gif', 'svg'].includes(m.format)) return null;
+    if (m.format !== 'svg' && Math.min(m.width, m.height) < ICON_MIN) return null;
+    if (squareOnly && Math.abs(m.width / m.height - 1) > 0.25) return null;
+    const png = await sharp(buf, { limitInputPixels: 6000 * 6000, ...(m.format === 'svg' ? { density: 300 } : {}) })
+      .rotate().resize(384, 384, { fit: 'inside' }).png().toBuffer();
+    return png.toString('base64');
+  } catch { return null; }
+}
+
+/** The icons a page names, the biggest first (Apple's touch icon counts as 180). */
+function pageIcons(html, base) {
+  const out = [];
+  for (const tag of html.slice(0, 300000).match(/<link\b[^>]*>/gi) || []) {
+    const attr = (n) => new RegExp(`\\b${n}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(2).find((v) => v != null) || '';
+    const touch = /apple-touch-icon/i.test(attr('rel'));
+    if (!touch && !/(^|\s)icon(\s|$)/i.test(attr('rel'))) continue;
+    const size = Number(/(\d+)x\d+/i.exec(attr('sizes'))?.[1]) || (/svg/i.test(attr('type') + attr('href')) ? 170 : touch ? 180 : ICON_MIN); // no size given: seen once it's here
+    try { out.push({ size, url: new URL(attr('href').replace(/&amp;/g, '&'), base).href }); } catch { /* bad link */ }
+  }
+  return out.filter((i) => i.size >= ICON_MIN).sort((a, b) => b.size - a.size).map((i) => i.url);
+}
+
+/**
+ * POST /api/admin/icon {url} or {source}: pictures the publisher uses for it, for the admin
+ * to pick one as its icon: a show's cover or a channel's picture first; for a site, its own
+ * icon. {images: [PNG in base64]}. Nothing is kept.
+ */
+export function findIcons(body) {
+  return online.run(true, () => importing.run({}, async () => {
+    try {
+      if (!mayGoOnline()) return [400, { error: 'off' }];
+      const known = body?.source && loadSites().find((s) => s.id === body.source);
+      const u = known ? toUrl(known.feed) : toUrl(body?.url);
+      if (!u) return [400, { error: 'url' }];
+      robotsCache.clear();
+      let found = null;
+      try { found = await (known ? tryFeed(known.feed) : findFeed(u)); } catch (e) { if (!(e instanceof ImportError)) throw e; }
+      const feed = found?.feed, video = known ? known.type === 'youtube' : found?.kind === 'youtube';
+      const cover = [feed?.itunes?.image, feed?.image?.url].filter((x) => typeof x === 'string');
+      const home = (video && youtubePage(known?.feed || found.url)) || known?.url || feed?.link || u.origin;
+      const site = [];
+      try {
+        const { res, text } = await get(home);
+        const base = res.url || home;
+        if (video) {
+          const og = /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i.exec(text)?.[1];
+          if (og) site.push(og.replace(/&amp;/g, '&'));
+        } else site.push(...pageIcons(text, base), new URL('/apple-touch-icon.png', base).href);
+      } catch (e) { if (!(e instanceof ImportError)) throw e; } // the page is closed to us: the feed's picture, if any
+      const show = known ? known.type === 'podcast' : feed?.items?.slice(0, 10).some(isAudio);
+      const images = [];
+      for (const url of new Set(show ? [...cover, ...site] : [...site, ...cover])) {
+        const png = await iconPicture(url, video);
+        if (png && !images.includes(png)) images.push(png);
+        if (images.length >= ICONS) break;
+      }
+      return images.length ? [200, { images }] : [404, { error: 'noicon' }];
+    } catch (e) {
+      log(`sources: no icon for ${JSON.stringify(body?.source || body?.url)}: ${e.message}`);
+      return [500, { error: 'failed' }];
+    }
+  }));
+}
+
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 /** One feed however it's written: http or https, with or without www and a last slash. */
 const feedKey = (url) => { try { const x = new URL(url); return hostOf(url) + x.pathname.replace(/\/+$/, '') + x.search; } catch { return url; } };

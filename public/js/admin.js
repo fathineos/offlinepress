@@ -78,15 +78,25 @@ async function adminRequestsTab(box, list, failures) {
     const note = h('input', { type: 'text', maxlength: 500 });
     // One added already (perhaps from another link than theirs), or a link to add now.
     const offered = app.catalog.filter((s) => !s.custom).sort((x, y) => x.name.localeCompare(y.name));
-    const have = h('select', { onchange: () => { link.disabled = !!have.value; } }, h('option', { value: '' }, t('None: add the link below')),
+    const have = h('select', { onchange: () => { link.disabled = !!have.value; icon.check(); } }, h('option', { value: '' }, t('None: add the link below')),
       offered.map((s) => h('option', { value: s.id }, s.name)));
+    const icon = iconPicker(() => (have.value ? { source: have.value } : /\S+\.\S+/.test(link.value.trim()) ? { url: link.value.trim() } : null));
+    icon.check();
+    link.addEventListener('input', icon.check);
     const act = async (body, btn) => {
       btn.disabled = true; msg.className = 'hint'; msg.textContent = body.action === 'add' ? t('Looking for its feed…') : '';
       let out;
       try { out = await (await fetch(`api/admin/requests/${r.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); }
       catch { out = { error: 'failed' }; }
       btn.disabled = false;
-      if (out.status === 'added' || out.status === 'declined') { toast(out.status === 'added' ? t('Added {name}', { name: out.name }) : t('Declined')); if (body.everyone) await refreshCatalog(); render(); return; }
+      if (out.status === 'added' || out.status === 'declined') {
+        const drawn = out.status === 'added' && icon.picked();
+        const kept = !drawn || await saveIcon(out.source, drawn);
+        toast(!kept ? t('{name} was added, but its icon could not be saved. Add its link again with the icon.', { name: out.name })
+          : out.status === 'added' ? t('Added {name}', { name: out.name }) : t('Declined'));
+        if (body.everyone || drawn) await refreshCatalog(); // it's in everyone's list now
+        render(); return;
+      }
       msg.className = 'err';
       msg.textContent = `${t('Not added')}: ${out.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: out.max }) : t(SOURCE_ERROR_LABEL[out.error] || SOURCE_ERROR_LABEL.failed)}`;
     };
@@ -104,6 +114,7 @@ async function adminRequestsTab(box, list, failures) {
         h('li', {}, `${when(x.at)} · ${x.input} · ${x.error || t('added')}${x.detail ? ` · ${x.detail}` : ''}`)))) : null,
       h('label', { class: 'field' }, h('span', {}, t('A source already here')), have),
       h('label', { class: 'field' }, h('span', {}, t('Link or feed to add')), link),
+      icon.el,
       h('label', { class: 'field' }, h('span', {}, t('Message to them (optional)')), note),
       h('div', { class: 'actions' }, add, decline), msg);
   };
@@ -212,13 +223,14 @@ async function adminSourcesTab(box, data) {
  * (not in anyone's own list, no limits). One people added already becomes the default.
  */
 function addDefaultSource() {
-  const icon = iconPicker();
+  const icon = iconPicker(() => (ok() ? { url: link.value.trim() } : null));
   const msg = h('p', { class: 'err', role: 'alert' });
   const link = h('input', { type: 'text', name: 'default-source', inputmode: 'url', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
     placeholder: t('Paste a link'), 'aria-label': t('Link of the source') });
   const go = h('button', { class: 'icon-btn send', type: 'submit', disabled: true, title: t('Add source'), 'aria-label': t('Add source') }, svg(PLUS));
   const ok = () => /\S+\.\S+/.test(link.value.trim()) && !/\s/.test(link.value.trim());
-  link.addEventListener('input', () => { go.disabled = !ok(); if (msg.classList.contains('warn')) msg.replaceChildren(); });
+  icon.check();
+  link.addEventListener('input', () => { go.disabled = !ok(); icon.check(); if (msg.classList.contains('warn')) msg.replaceChildren(); });
   const send = async (ignoreRobots = false) => {
     if (!ok()) return;
     go.disabled = link.disabled = true;
@@ -239,8 +251,7 @@ function addDefaultSource() {
     if (!r.source) { msg.textContent = t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed); return; }
     let iconFailed = false;
     if (icon.picked()) {
-      try { iconFailed = !(await fetch(`api/admin/sources/${encodeURIComponent(r.source)}/logo`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: icon.picked() })).ok; }
-      catch { iconFailed = true; }
+      iconFailed = !await saveIcon(r.source, icon.picked());
       if (!iconFailed) await refreshCatalog(); // home's circles show it at once
     }
     msg.textContent = '';
@@ -256,32 +267,69 @@ function addDefaultSource() {
     icon.el, msg);
 }
 
-/** A source's icon, chosen from this device: shown round, as it will be. picked() is the picture to send, or null. */
-function iconPicker() {
+/** Send a picked icon to the server, for a default source. */
+async function saveIcon(source, picture) {
+  try { return (await fetch(`api/admin/sources/${encodeURIComponent(source)}/logo`, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: picture })).ok; } catch { return false; }
+}
+
+/**
+ * A source's icon, chosen from this device or made from the publisher's own picture: shown
+ * round, as it will be. picked() is the picture to send, or null. `target()`: what to make it
+ * for ({url} or {source}), or null when there's no link yet.
+ */
+function iconPicker(target) {
   let blob = null;
   const face = h('span', { class: 'icon-face', 'aria-hidden': 'true' }, svg(PICTURE));
   const err = h('small', { class: 'err', role: 'alert' });
-  const label = h('span', {}, t('Choose an icon (optional)'));
+  const label = h('span', {}, t('Choose an icon'));
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, tabindex: '-1' });
   const remove = h('button', { class: 'linkbtn', type: 'button', hidden: true }, t('Remove'));
+  const or = h('span', { class: 'icon-or' }, t('or'));
+  const choose = h('button', { class: 'icon-choose', type: 'button', onclick: () => file.click() }, face, label);
   const show = (canvas) => {
     face.replaceChildren(canvas || svg(PICTURE)); face.classList.toggle('chosen', !!canvas);
-    label.textContent = canvas ? t('Change icon') : t('Choose an icon (optional)'); remove.hidden = !canvas;
+    // Picked: only the picture and Remove; removed, another can be chosen.
+    make.hidden = label.hidden = or.hidden = choose.disabled = !!canvas; remove.hidden = !canvas;
   };
   remove.onclick = () => { blob = null; err.textContent = ''; show(null); };
+  const use = async (f) => {
+    const canvas = await roundIcon(f);
+    blob = await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
+    show(canvas);
+  };
+  // The publisher's pictures for it, one at a time: removed and pressed again, the next.
+  let made = { for: null, images: [], next: 0 };
+  const make = h('button', { class: 'btn secondary', type: 'button' }, t('Generate icon'));
+  const check = () => { // on only with a link to make it for
+    make.disabled = !target();
+    make.textContent = t('Generate icon');
+  };
+  make.onclick = async () => {
+    const what = target(), key = JSON.stringify(what);
+    err.textContent = '';
+    if (!what) return;
+    make.disabled = true;
+    try {
+      if (made.for !== key) {
+        make.textContent = t('Looking for a picture…');
+        const r = await fetch('api/admin/icon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: key });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        made = { for: key, images: (await r.json()).images, next: 0 };
+      }
+      const bytes = Uint8Array.from(atob(made.images[made.next++ % made.images.length]), (c) => c.charCodeAt(0));
+      await use(new Blob([bytes], { type: 'image/png' }));
+    } catch { err.textContent = t('No picture found for it. Choose one yourself.'); }
+    check();
+  };
   file.onchange = async () => {
     const f = file.files[0];
     file.value = ''; // the same file can be chosen again
     if (!f) return;
     err.textContent = '';
-    try {
-      const canvas = await roundIcon(f);
-      blob = await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
-      show(canvas);
-    } catch { err.textContent = t('That file can’t be read as a picture. Try a PNG or JPG.'); }
+    try { await use(f); } catch { err.textContent = t('That file can’t be read as a picture. Try a PNG or JPG.'); }
   };
-  const el = h('div', { class: 'icon-pick' }, h('button', { class: 'icon-choose', type: 'button', onclick: () => file.click() }, face, label), remove, file, err);
-  return { el, picked: () => blob };
+  const el = h('div', { class: 'icon-pick' }, make, or, choose, remove, file, err);
+  return { el, check, picked: () => blob };
 }
 
 /**

@@ -252,6 +252,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   why, the server's detail, their last tries. *Add* takes the pasted link or another one (the
   feed you found) and adds it for them through the same checks; or picks *A source already here*, for one you added as
   a default, perhaps from another link. For a link, *Add* asks who it's for: only that person, or everyone (it becomes a default). *Decline* refuses it. A message is optional with each, and they see it.
+  The same icon picker is there; without an icon, a source shows two letters of its name.
   Below, *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
   limits, typos), with the reason (`source_imports`).
 - *Sources*: every source the server fetches: its last good sync, the last failure (if the
@@ -262,7 +263,8 @@ else gets 403 from `/api/admin/*`. Three tabs:
   says what and at which step. *Add a default source*, at the top, takes any link people may
   add (the same checks, robots.txt's *Add anyway* too) and offers it to everyone, with no
   limits and no request when it fails; a link someone already added becomes the default. A picture chosen
-  there becomes the source's round icon (for one that's a default already, paste its link again with the picture).
+  there, or made with *Generate icon* from the publisher's own (a show's cover, a channel's picture, the site's icon; remove it and press
+  again for the next; `POST /api/admin/icon`), becomes the source's round icon (for one that's a default already, paste its link again with the picture).
   A site that is resting (see [*Circuit breaker*](#circuit-breaker)) says until when.
   A source people added has *Make default*: offered to everyone
   from then on under the same id (phones keep what they have), out of everyone's own list and

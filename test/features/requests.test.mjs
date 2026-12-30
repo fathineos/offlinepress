@@ -39,12 +39,29 @@ feature('requests: answered with a source already here, and a message', { source
   await card.locator('.err', { hasText: 'Not added' }).waitFor();
   await have.selectOption({ label: 'Test Talks' });
   assert.ok(await link.isDisabled(), 'a source here needs no link');
-  await card.locator('input').nth(1).fill('Its page has no feed, so we used the show\u2019s own.');
+  // Its icon: made from the publisher's picture (the test server is offline, so the test gives one).
+  const make = card.getByRole('button', { name: 'Generate icon' });
+  await have.selectOption('');
+  await link.fill('');
+  assert.ok(await make.isDisabled(), 'nothing to make it for');
+  await have.selectOption({ label: 'Test Talks' });
+  await make.click();
+  await card.getByText('No picture found for it').waitFor();
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#0a7'; x.fillRect(0, 0, 200, 200); return c.toDataURL('image/png').split(',')[1]; });
+  let wanted = null;
+  await page.route('**/api/admin/icon', (r) => { wanted = r.request().postDataJSON(); return r.fulfill({ json: { images: [png, png] } }); });
+  await make.click();
+  await card.locator('.icon-face.chosen canvas').waitFor();
+  assert.deepEqual(wanted, { source: 'talks' });
+  assert.equal(await make.isVisible(), false, 'it has a picture');
+  await card.getByLabel('Message to them (optional)').fill('Its page has no feed, so we used the show\u2019s own.');
+  await card.locator('.actions').scrollIntoViewIfNeeded();
   await shot('request-answer');
   await add.click(); // not asked: everyone has it
   await card.waitFor({ state: 'detached' });
   assert.match(await page.locator('.admin .panel .row', { hasText: 'paper.example' }).innerText(), /Added · Test Talks/);
   assert.equal(await bar.count(), 0, 'nothing for the admin');
+  assert.match(await page.evaluate(async () => (await (await fetch('api/sites')).json()).sites.find((s) => s.id === 'talks').logo), /^logo\/talks\.webp/);
   await signOut(app);
 
   await signIn(app, 'reader@example.com');
@@ -66,5 +83,37 @@ feature('requests: answered with a source already here, and a message', { source
   await page.waitForSelector('#view > *');
   await page.waitForTimeout(1200);
   assert.equal(await bar.count(), 0, 'told once');
+  await signOut(app);
+});
+
+// Generate icon, "or" and the picker share a line, in Greek too (its words are longer).
+feature('requests: the icon row fits on one line', { locale: 'el-GR' }, async (app) => {
+  const { page, go, shot } = app;
+  await signIn(app, 'test@example.com');
+  await page.setViewportSize({ width: 360, height: 780 });
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 200; c.getContext('2d').fillRect(0, 0, 200, 200); return c.toDataURL('image/png').split(',')[1]; });
+  await page.route('**/api/admin/icon', (r) => r.fulfill({ json: { images: [png, png] } }));
+  for (const tab of ['requests', 'sources']) {
+    await go('#/admin/' + tab);
+    const row = page.locator('.icon-pick').first();
+    await row.waitFor();
+    const oneLine = async (parts) => {
+      const mids = await row.evaluate((el) => [...el.children].filter((c) => c.offsetHeight).map((c) => { const b = c.getBoundingClientRect(); return b.top + b.height / 2; }));
+      assert.ok(mids.length === parts && Math.max(...mids) - Math.min(...mids) < 4, `${tab}: one line (${mids})`);
+    };
+    await oneLine(3);
+    await row.scrollIntoViewIfNeeded();
+    await shot('icon-row-' + tab);
+    if (tab === 'sources') await page.fill('input[name=default-source]', 'https://new.example/feed');
+    await row.locator('.btn').click();
+    await row.locator('.icon-face.chosen').waitFor();
+    await oneLine(2); // the picture and Remove
+    await shot('icon-row-chosen-' + tab);
+    assert.equal(await row.getByText('Επιλογή').isVisible(), false);
+    await row.getByRole('button', { name: 'Αφαίρεση' }).click();
+    assert.ok(await row.getByRole('button', { name: 'Επιλογή' }).isEnabled(), 'removed: another can be chosen');
+    assert.ok(await row.getByRole('button', { name: 'Δημιουργία εικονιδίου' }).isEnabled(), 'or made');
+    await oneLine(3);
+  }
   await signOut(app);
 });

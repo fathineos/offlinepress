@@ -19,6 +19,14 @@ feature('account: sign in, the admin pages, sign out', async ({ page, go, shot }
     await shot('admin' + tab.replace('/', '-'));
   }
   assert.equal(asked.length, 1);
+  // On Sources: an icon can be generated only once there's a link.
+  const make = page.getByRole('button', { name: 'Generate icon' });
+  assert.ok(await make.isDisabled());
+  await page.fill('input[name=default-source]', 'https://new.example/feed');
+  assert.ok(await make.isEnabled());
+  await shot('admin-add-default');
+  await page.fill('input[name=default-source]', '');
+  assert.ok(await make.isDisabled());
   await go('#/sites');
   await page.locator('.account .linkbtn').first().click();
   await email.waitFor();

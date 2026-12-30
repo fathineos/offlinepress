@@ -69,3 +69,4 @@ for (const [i, at] of [now, dayStart(now, 6) + MIN, dayStart(now, 6) - MIN, dayS
 const email_hash = crypto.createHmac('sha256', fs.readFileSync('/data/account-key')).update('reader@example.com').digest('hex');
 db.prepare('INSERT INTO users (id, email_hash, created_at, last_seen) VALUES (?, ?, ?, ?)').run('reader', email_hash, now, now);
 db.prepare("INSERT INTO source_requests (id, user_id, input, error, status, created_at) VALUES ('r00000000000a', 'reader', 'https://www.paper.example/podcasts/test-talks/', 'nofeed', 'pending', ?)").run(now);
+db.prepare("INSERT INTO source_requests (id, user_id, input, error, status, created_at) VALUES ('r00000000000b', 'reader', 'https://www.paper.example/hills/', 'nofeed', 'pending', ?)").run(now - 1000);

@@ -20,7 +20,7 @@ import { mediaDue, parseHours } from './night.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { logoOf, readLogo, saveLogo } from './logos.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves, findIcons } from './sources.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -71,7 +71,7 @@ function apiSites(req, res) {
   const listed = Object.fromEntries(q.listedBySite.all().map((r) => [r.site_id, r.n]));
   const importing = importingIds();
   const sites = visibleSites(req).map((s) => ({
-    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, logo: (!s.custom && logoOf(s.id)) || undefined, // icons are for the defaults
+    id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, logo: logoOf(s.id) || undefined,
     description: s.description || null,
     // Where it's from (ISO 3166 code, for its flag): set in its entry, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
@@ -714,10 +714,14 @@ const server = http.createServer(async (req, res) => {
         const [status, body] = await addDefault(userOf(req), await readJson(req, 4096));
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
+      if (url.pathname === '/api/admin/icon' && req.method === 'POST') {
+        const [status, body] = await findIcons(await readJson(req, 4096));
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
       // A source's icon: the picture is the body.
       const li = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/logo$/);
       if (li && req.method === 'PUT') {
-        if (!loadSites().some((x) => x.id === li[1] && !x.custom)) return send(req, res, 404, { error: 'notfound' }, { 'cache-control': 'no-store' });
+        if (!loadSites().some((x) => x.id === li[1])) return send(req, res, 404, { error: 'notfound' }, { 'cache-control': 'no-store' });
         const buf = await readBody(req, LOGO_MAX_BYTES);
         if (!buf) return send(req, res, 413, { error: 'big' }, { 'cache-control': 'no-store' });
         if (!await saveLogo(li[1], buf)) return send(req, res, 400, { error: 'image' }, { 'cache-control': 'no-store' });
