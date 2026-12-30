@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.66.2",
+    "date": "2026-12-30",
+    "changes": [
+      "Fixed: with many articles, tapping a filter or source was slow. The list now appears almost at once."
+    ],
+    "el": [
+      "Διορθώθηκε: με πολλά άρθρα, το πάτημα σε φίλτρο ή πηγή αργούσε. Η λίστα εμφανίζεται πλέον σχεδόν αμέσως."
+    ]
+  },
+  {
     "version": "0.66.1",
     "date": "2026-12-30",
     "changes": [
