@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.69.0",
+    "date": "2026-12-30",
+    "changes": [
+      "Small improvements."
+    ],
+    "el": [
+      "Μικρές βελτιώσεις."
+    ]
+  },
+  {
     "version": "0.68.0",
     "date": "2026-12-30",
     "changes": [
