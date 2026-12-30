@@ -1163,11 +1163,14 @@ function offlineStatus(a) {
     btn.addEventListener('click', async () => {
       if (!navigator.onLine) { toast(t('Connect to the internet to download')); return; }
       btn.disabled = true;
+      const note = progressNote('download-' + a.id);
       try {
-        await OPSync.downloadMedia(a, (bytes, total) => { btn.textContent = t('Downloading… {got}', { got: t('{got} of {size}', { got: mb(bytes), size: total ? mb(total) : size }) }); });
+        await OPSync.downloadMedia(a, (bytes, total) => { note.set(t('Downloading… {got}', { got: t('{got} of {size}', { got: mb(bytes), size: total ? mb(total) : size }) })); });
         await OPDB.updateArticle(a.id, OPSync.KEEP_AGAIN);
+        note.done();
         toast(t('Saved — it now plays offline'));
       } catch (e) {
+        note.done();
         toast(t('Download failed: {error}', { error: e.message }), 6000);
       }
       show();
@@ -1403,8 +1406,12 @@ async function renderEpisode(id) {
   const isVideo = a.media?.type?.startsWith('video');
   const size = a.preview ? a.media.bytes : OPSync.mediaSize(a, settings);
   const box = h('div', { class: 'offline-status' });
+  let note = null; // how far its download is, while this page is open
+  const noteOver = () => { note?.done(); note = null; };
+  addEventListener('hashchange', noteOver, { once: true });
   const paint = () => {
     const st = OPSync.pickState.get(id);
+    if (!st || st.state === 'failed') noteOver();
     if (!st) {
       const btn = h('button', { class: 'btn', type: 'button' }, size ? t('Download for offline ({size})', { size: mb(size) }) : t('Download for offline'));
       btn.addEventListener('click', () => {
@@ -1420,7 +1427,8 @@ async function renderEpisode(id) {
       const what = st.state === 'preparing'
         ? (st.position > 1 ? t('The server is getting it ({n} ahead)…', { n: st.position - 1 }) : t('The server is getting it…'))
         : t('Downloading… {got}', { got: st.size ? t('{got} of {size}', { got: mb(st.bytes || 0), size: mb(st.size) }) : mb(st.bytes || 0) });
-      box.replaceChildren(h('span', {}, what, ' '), h('button', { class: 'btn secondary', type: 'button', onclick: () => OPSync.unpick([id]) }, t('Cancel')));
+      (note ||= progressNote('download')).set(what);
+      box.replaceChildren(h('button', { class: 'btn secondary', type: 'button', onclick: () => OPSync.unpick([id]) }, t('Cancel')));
     }
   };
   episodeListener = async () => {
@@ -2398,6 +2406,21 @@ function waitNote(kind) {
     if (after) timer = setTimeout(open, after); else open();
   };
   return { show, done };
+}
+
+/** An info bar that follows a download, on other pages too: set(text) as it goes on, done() at its end. Closed by hand, it stays closed. */
+function progressNote(kind) {
+  let bar = null, over = false;
+  const line = h('span', { 'aria-live': 'off' }); // said once, not at every step
+  return {
+    set(text) {
+      line.textContent = text;
+      if (bar || over) return;
+      bar = showNote(kind, [h('span', { class: 'spin', 'aria-hidden': 'true' }), line], null, () => { over = true; });
+      bar.classList.add('waiting');
+    },
+    done() { over = true; bar?.remove(); },
+  };
 }
 
 /** The first sync: its articles are here; the rest goes on in the background. */

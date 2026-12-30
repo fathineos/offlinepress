@@ -46,7 +46,19 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     await open();
     await page.getByText('Deleted from this device after you finished it').waitFor();
     await shot(`finished-${kind}`);
+    // How far it is goes in the pop-up bar, which stays on other pages until it's done.
+    await page.evaluate(() => { const was = OPSync.downloadMedia; OPSync.downloadMedia = async (a, on) => { on(1048576, 4 * 1048576); await new Promise((r) => { window.letGo = r; }); OPSync.downloadMedia = was; return was(a, on); }; });
     await page.locator('.offline-status button').click();
+    const bar = page.locator('.note-bar.waiting');
+    await bar.getByText(/Downloading… 1(\.0)? MB of 4(\.0)? MB/).waitFor();
+    assert.match(await page.locator('.offline-status').innerText(), /Download for offline/, 'the button keeps its text');
+    await shot(`downloading-${kind}`);
+    await go('#/sites');
+    assert.ok(await bar.isVisible(), 'on another page too');
+    await page.evaluate(() => window.letGo());
+    await page.getByText('Saved — it now plays offline').waitFor();
+    assert.equal(await bar.count(), 0);
+    await open();
     await page.locator('.offline-status.ok').waitFor();
     await play(40);
     await go('#/sites');
@@ -59,3 +71,23 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     await page.waitForFunction(async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length);
   });
 }
+
+feature('an episode from search: how far its download is, in the pop-up bar', { sources: ['morning'] }, async ({ page, go, shot }) => {
+  const id = await page.evaluate(async () => (await (await fetch('api/articles?site=talks&since=0')).json()).articles[0].id);
+  await go('#/e/' + id);
+  const box = page.locator('.offline-status'), bar = page.locator('.note-bar.waiting');
+  await box.getByRole('button', { name: /Download for offline/ }).waitFor();
+  const at = (state) => page.evaluate(([id, state]) => { if (state) OPSync.pickState.set(id, state); else OPSync.pickState.delete(id); dispatchEvent(new Event('op-picks')); }, [id, state]);
+  await at({ state: 'preparing', position: 1 });
+  await bar.getByText('The server is getting it…').waitFor();
+  await at({ state: 'downloading', bytes: 20 * 1048576, size: 40 * 1048576 });
+  await bar.getByText('Downloading… 20 MB of 40 MB').waitFor();
+  assert.equal((await box.innerText()).trim(), 'Cancel', 'only the button stays on the page');
+  await shot('downloading-from-search');
+  // Closed by hand: it doesn't come back at the next step.
+  await bar.getByRole('button', { name: 'Dismiss' }).click();
+  await at({ state: 'downloading', bytes: 30 * 1048576, size: 40 * 1048576 });
+  assert.equal(await bar.count(), 0);
+  await at(null);
+  await box.getByRole('button', { name: /Download for offline/ }).waitFor();
+});
