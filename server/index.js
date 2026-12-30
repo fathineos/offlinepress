@@ -9,7 +9,7 @@ import { crawlBreaker, fetchAll, fetchFull, fetchMedia, startCrawl, fetchNews, f
 import { browserPermitted, setBrowserPermit } from './browser.js';
 import { convertOriginals, getImage, imageSize, prepareOwnSourceImages, prepareStoredImages, pruneOrphanImages } from './images.js';
 import { MEDIA_VARIANTS, variantName, mediaDir } from './youtube.js';
-import { fold, log } from './util.js';
+import { dayStart, fold, log, ymd } from './util.js';
 import { turn, touch, streaming, queueState } from './turns.js';
 import { prepare, requestQueue } from './episodes.js';
 import { episodePreview as podcastPreview, listPodcastSite, storeProgress } from './podcast.js';
@@ -429,24 +429,25 @@ async function apiDownloads(req, res) {
   if (!d) return send(req, res, 400, { error: 'device id missing' });
   const ids = (await readJson(req))?.ids;
   if (!Array.isArray(ids)) return send(req, res, 400, { error: 'ids missing' });
-  const now = Date.now();
+  const today = ymd(Date.now());
   db.exec('BEGIN');
-  try { for (const id of ids.slice(0, 2000)) if (typeof id === 'string') q.addDownload.run(d, now, id); db.exec('COMMIT'); }
+  try { for (const id of ids.slice(0, 2000)) if (typeof id === 'string') q.addDownload.run(d, today, id); db.exec('COMMIT'); }
   catch (e) { db.exec('ROLLBACK'); throw e; }
   send(req, res, 204, '');
 }
 
-/** GET ?today=<ms of the viewer's midnight>: devices syncing now, and downloads per source. */
 /** The admin's (signed in), or a deploy script's with ADMIN_TOKEN (waiting for syncingNow = 0). */
 const mayReadStats = (req) => isAdmin(userOf(req))
   || Boolean(process.env.ADMIN_TOKEN && req.headers.authorization === `Bearer ${process.env.ADMIN_TOKEN}`);
 
-function apiStats(req, res, url) {
+/** Today, the last 7 days and the last 30, today included: when each began (whole days, Greek time). */
+const periods = (now) => [dayStart(now), dayStart(now, 6), dayStart(now, 29)];
+
+/** Devices syncing now, and people, downloads per source and reactions by period. */
+function apiStats(req, res) {
   if (!mayReadStats(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
   const now = Date.now();
-  let today = Number(url.searchParams.get('today'));
-  if (!(today > now - 2 * 86400e3 && today <= now)) today = now - (now % 86400e3); // UTC midnight
-  const week = now - 7 * 86400e3, month = now - 30 * 86400e3;
+  const [today, week, month] = periods(now), days = [today, week, month].map(ymd);
   for (const [d, t] of lastRequest) if (now - t > SYNCING_MS) lastRequest.delete(d);
   const qs = queueState(now);
   send(req, res, 200, {
@@ -459,9 +460,9 @@ function apiStats(req, res, url) {
     people: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { users: r[`users_${p}`], anon: r[`anon_${p}`] }])))(q.peopleStats.get(today, week, month)),
     accounts: countUsers.get().n,
     // Per source: how many people downloaded from it (an account once); per kind, each once.
-    sites: q.downloadStats.all(today, week, month).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
+    sites: q.downloadStats.all(...days).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
     kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
-      q.groupStats.get(today, week, month, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
+      q.groupStats.get(...days, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
     // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     serverTime: now,
@@ -503,9 +504,9 @@ function adminActivity() {
 }
 
 function adminSources() {
-  const now = Date.now(), day = 86400e3;
+  const now = Date.now();
   const status = new Map(q.allStatus.all().map((r) => [r.site_id, r]));
-  const people = new Map(q.downloadStats.all(now - day, now - 7 * day, now - 30 * day).map((r) => [r.site_id, r]));
+  const people = new Map(q.downloadStats.all(...periods(now).map(ymd)).map((r) => [r.site_id, r]));
   const stored = new Map(q.countBySite.all().map((r) => [r.site_id, r.n]));
   const listed = new Map(q.listedBySite.all().map((r) => [r.site_id, r.n]));
   const accounts = new Map(accountsBySite.all().map((r) => [r.source_id, r.n]));
@@ -773,7 +774,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/article') return apiArticle(req, res, url);
     if (url.pathname === '/api/episode') return apiEpisode(req, res, url);
-    if (url.pathname === '/api/stats') return apiStats(req, res, url);
+    if (url.pathname === '/api/stats') return apiStats(req, res);
     if (url.pathname === '/api/health') return send(req, res, 200, { ok: true }, CORS);
     const mm = url.pathname.match(/^\/media\/([a-f0-9]{24}\.(?:mp4|m4a|mp3))$/);
     if (mm && dev) streaming(dev, res); // a long download keeps the device's sync turn

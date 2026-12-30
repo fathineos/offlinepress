@@ -38,6 +38,13 @@ export const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}
 /** A day as YYYY-MM-DD in Greek time. */
 export const ymd = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Athens' });
 
+/** When the day of `ms` began in Greek time, or the day `back` days before it (whole calendar days, whatever the clocks did). */
+export function dayStart(ms, back = 0) {
+  const utc = Date.parse(ymd(ms)) - back * 86400e3; // that date's midnight in UTC: Greece is 2 or 3 hours ahead
+  const summer = utc - 3 * 3600e3;
+  return ymd(summer) === new Date(utc).toISOString().slice(0, 10) ? summer : utc - 2 * 3600e3;
+}
+
 export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 
 export async function fetchWithTimeout(url, opts = {}) {

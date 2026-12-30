@@ -60,10 +60,11 @@ news sites directly (CORS blocks it).
   show their place and an estimated start, from the median of recent sync times. A device that
   goes quiet for 2 minutes loses its turn (a download still streaming to it keeps it).
 - *Admin area → Overview* (admin only) shows how many devices are syncing now (a sync request in the last
-  90 s), how many synced today / in 7 and 30 days, and how many people downloaded from each
+  90 s), how many synced today / in the last 7 and 30 days (whole calendar days in Greek time, today included), and how many people downloaded from each
   source (and from all Articles / Podcasts / Video, each once): an account counts once however
   many devices it's on, a device not signed in counts as one. The app sends a random device id (`x-op-device`) with sync requests and
-  reports the items it saved to `POST /api/downloads`; `GET /api/stats` returns the numbers
+  reports the items it saved to `POST /api/downloads`. Of those the server keeps only the last day each device
+  saved something from each source (`source_downloads`). `GET /api/stats` returns the numbers
   (to the admin, or with `Authorization: Bearer <ADMIN_TOKEN>`, as the deploy check does; 403 otherwise).
 - The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read

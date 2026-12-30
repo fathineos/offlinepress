@@ -24,11 +24,10 @@ const gone = {
   episodes: d.prepare(`DELETE FROM episodes WHERE NOT ${inKeep('site_id')}`).run().changes,
   site_status: d.prepare(`DELETE FROM site_status WHERE NOT ${inKeep('site_id')}`).run().changes,
   // Stats start empty: phones that use staging register here on their own.
-  downloads: d.prepare('DELETE FROM downloads').run().changes,
   devices: d.prepare('DELETE FROM devices').run().changes,
 };
-// Votes too (the table exists once a server with votes has run on the live data).
-if (d.prepare("SELECT 1 FROM sqlite_master WHERE name = 'votes'").get()) d.exec('DELETE FROM votes');
+// Downloads and votes too (which tables there are depends on the version that ran on the live data).
+for (const t of ['downloads', 'source_downloads', 'votes']) if (d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(t)) d.exec(`DELETE FROM ${t}`);
 // And accounts: live's people and their sign-ins don't carry over (beta signs in on its own).
 for (const t of ['logins', 'sessions', 'users', 'user_sources', 'source_imports', 'source_requests']) if (d.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(t)) d.exec(`DELETE FROM ${t}`);
 // Of the sources, only the kept defaults.

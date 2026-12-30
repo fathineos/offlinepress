@@ -1909,8 +1909,7 @@ async function statsTab(box) {
   const draw = async () => {
     let s;
     try {
-      const midnight = new Date().setHours(0, 0, 0, 0);
-      const [r, w] = await Promise.all([fetch(`api/stats?today=${midnight}`, { cache: 'no-store' }),
+      const [r, w] = await Promise.all([fetch('api/stats', { cache: 'no-store' }),
         fetch('api/admin/activity', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       s = await r.json();

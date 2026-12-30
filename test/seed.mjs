@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { db, q } from '/app/server/db.js';
+import { dayStart, ymd } from '/app/server/util.js';
 
 const sharp = createRequire('/app/package.json')('sharp');
 
@@ -54,3 +55,10 @@ for (let i = 0; i < 12; i++) for (const site of ['talks', 'soon']) {
     .run(id(0xa00 + i * 2 + (site === 'soon')), site, `Older episode ${i + 1}`, now - (i + 5) * 24 * HOUR, 1800, 14e6, '{}', now);
 }
 db.exec('COMMIT');
+
+// Five phones that last saved something from "soon": today, on the first of the last 7 days,
+// just before it, on the first of the last 30, and before that.
+const MIN = 60e3;
+for (const [i, at] of [now, dayStart(now, 6) + MIN, dayStart(now, 6) - MIN, dayStart(now, 29) + MIN, dayStart(now, 29) - MIN].entries()) {
+  db.prepare('INSERT INTO source_downloads (site_id, device, day) VALUES (?, ?, ?)').run('soon', `phone-${i}`, ymd(at));
+}

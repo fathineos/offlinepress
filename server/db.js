@@ -47,7 +47,8 @@ db.exec(`
     last_run   INTEGER,
     last_ok    INTEGER,
     last_error TEXT,
-    added      INTEGER
+    added      INTEGER,
+    added_total INTEGER NOT NULL DEFAULT 0
   );
   -- Usage stats. A device is a random id the app makes; nothing else about it is kept.
   CREATE TABLE IF NOT EXISTS devices (
@@ -55,15 +56,14 @@ db.exec(`
     first_seen INTEGER NOT NULL,
     last_seen  INTEGER NOT NULL
   );
-  -- One row per item a device saved, kept after the article itself is pruned.
-  CREATE TABLE IF NOT EXISTS downloads (
-    device     TEXT NOT NULL,
-    article_id TEXT NOT NULL,
-    site_id    TEXT NOT NULL,
-    at         INTEGER NOT NULL,
-    PRIMARY KEY (device, article_id)
-  );
-  CREATE INDEX IF NOT EXISTS idx_downloads_site_at ON downloads(site_id, at);
+  -- Who downloads from each source: the last day each device saved something of it
+  -- (in Greek time, 2026-12-28).
+  CREATE TABLE IF NOT EXISTS source_downloads (
+    site_id TEXT NOT NULL,
+    device  TEXT NOT NULL,
+    day     TEXT NOT NULL,
+    PRIMARY KEY (site_id, device)
+  ) WITHOUT ROWID;
   -- "Should more people read this?": one vote per voter and article, 1 or -1. The voter
   -- (in device) is 'user:<account>', shared by all its devices, or a device not signed in.
   -- 0: an account's vote taken back, kept so its other devices hear of it.
@@ -180,6 +180,16 @@ if (!haveStatus.has('added_total')) {
     UPDATE site_status SET added_total = (SELECT count(*) FROM
       (SELECT id FROM articles WHERE site_id = site_status.site_id UNION SELECT article_id FROM downloads WHERE site_id = site_status.site_id))`);
 }
+// Once: from when every downloaded item had a row of its own (after the count above, which reads them).
+if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'downloads'").get()) {
+  db.exec('BEGIN');
+  try {
+    const put = db.prepare(`INSERT INTO source_downloads (site_id, device, day) VALUES (?, ?, ?)
+      ON CONFLICT(site_id, device) DO UPDATE SET day = max(day, excluded.day)`);
+    for (const r of db.prepare('SELECT site_id, device, max(at) AS at FROM downloads GROUP BY site_id, device').all()) put.run(r.site_id, r.device, ymd(r.at));
+    db.exec('DROP TABLE downloads; COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
 // The defaults (offered to everyone, in nobody's own list: from sources.json, or made
 // one by the admin), and sources folded into a default with the same feed
 // (old id -> new, so phones switch their choice over).
@@ -244,9 +254,9 @@ db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_slug ON articles(slug);
 // Who a download counts for: the account its device is signed in to, once however many
 // devices it's on, or the device itself when it isn't signed in.
 const PERSON = "COALESCE('user:' || v.user_id, d.device)";
-const PEOPLE_COUNTS = `COUNT(DISTINCT ${PERSON}) AS total, COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.at >= ?1) AS today,
-    COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.at >= ?2) AS week, COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.at >= ?3) AS month
-    FROM downloads d LEFT JOIN devices v ON v.id = d.device`;
+const PEOPLE_COUNTS = `COUNT(DISTINCT ${PERSON}) AS total, COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.day >= ?1) AS today,
+    COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.day >= ?2) AS week, COUNT(DISTINCT ${PERSON}) FILTER (WHERE d.day >= ?3) AS month
+    FROM source_downloads d LEFT JOIN devices v ON v.id = d.device`;
 
 export const q = {
   hasArticle: db.prepare('SELECT 1 FROM articles WHERE id = ?'),
@@ -316,7 +326,7 @@ export const q = {
   dropSiteArticles: db.prepare('DELETE FROM articles WHERE site_id = ?'),
   dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
   dropSiteStatus: db.prepare('DELETE FROM site_status WHERE site_id = ?'),
-  dropSiteDownloads: db.prepare('DELETE FROM downloads WHERE site_id = ?'),
+  dropSiteDownloads: db.prepare('DELETE FROM source_downloads WHERE site_id = ?'),
   dropSiteVotes: db.prepare('DELETE FROM votes WHERE site_id = ?'),
   dropFeedCache: db.prepare('DELETE FROM feed_cache WHERE url = ?'),
   deleteImage: db.prepare('DELETE FROM images WHERE hash = ?'),
@@ -355,8 +365,9 @@ export const q = {
   pruneFeedCache: db.prepare('DELETE FROM feed_cache WHERE url NOT IN (SELECT value FROM json_each(?))'),
   touchDevice: db.prepare(`INSERT INTO devices (id, first_seen, last_seen, user_id) VALUES (?1, ?2, ?2, ?3)
     ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, user_id = excluded.user_id`),
-  addDownload: db.prepare(`INSERT OR IGNORE INTO downloads (device, article_id, site_id, at)
-    SELECT ?1, id, site_id, ?2 FROM articles WHERE id = ?3`),
+  addDownload: db.prepare(`INSERT INTO source_downloads (site_id, device, day)
+    SELECT site_id, ?1, ?2 FROM articles WHERE id = ?3
+    ON CONFLICT(site_id, device) DO UPDATE SET day = excluded.day WHERE excluded.day > day`), // one write a day
   setVote: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)
     SELECT ?1, id, site_id, ?3, ?4 FROM articles WHERE id = ?2
     ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at
