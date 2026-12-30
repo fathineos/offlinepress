@@ -1669,7 +1669,7 @@ async function renderAdmin(tab) {
     // Its code comes only now: hardly anyone opens this page.
     adminCode ||= await import(`./admin.js?v=${APP_VERSION}`);
     if (box.isConnected) await adminCode.drawTab(tab, box, {
-      h, t, svg, toast, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL,
+      h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL,
       get catalog() { return catalog; },
     });
   } catch (e) {

@@ -17,20 +17,27 @@ feature('backup: back up now, and choose one to restore', async ({ page, go, sho
   await list(3);
   await go('#/admin');
   await page.getByRole('tab', { name: 'Backup' }).click();
-  const box = page.locator('.backup');
+  const box = page.locator('.backup'), bar = page.locator('.note-bar[data-kind=backup]');
   const now = box.getByRole('button', { name: 'Back up now' }), restore = box.getByRole('button', { name: 'Restore…' });
   await box.getByText(/Last backup: .* · 1\.5 GB · 3 backups kept/).waitFor();
 
   await now.click();
   const job = await next('backup');
   assert.ok(await now.isDisabled() && await restore.isDisabled(), 'one thing at a time');
+  assert.ok(await now.evaluate((e) => Number(getComputedStyle(e).opacity)) < 0.6, 'and looks it');
   await say(job.id, { step: 'saving' });
-  await box.getByText('Backing up…').waitFor();
+  await bar.getByText('Backing up…').waitFor();
   assert.ok(await page.getByRole('tab', { name: 'Backup' }).evaluate((e) => e.getBoundingClientRect().right <= innerWidth), 'its tab is in sight');
   await shot('backup');
+  await go('#/sites');
+  assert.equal(await bar.count(), 1, 'also on other pages');
   await say(job.id, { state: 'done' });
-  await box.getByText('Backed up.').waitFor();
+  await bar.getByText('Backed up.').waitFor();
 
+  await shot('backup-done');
+  await bar.getByLabel('Dismiss').click();
+  await go('#/admin/backup');
+  assert.equal(await bar.count(), 0, 'said once');
   await restore.click();
   const sheet = page.getByRole('dialog', { name: 'Restore a backup' });
   assert.equal(await sheet.locator('option').count(), 3);
@@ -45,8 +52,38 @@ feature('backup: back up now, and choose one to restore', async ({ page, go, sho
   const back = await next('restore');
   assert.equal(back.snapshot, id('b'));
   await say(back.id, { step: 'fetching' });
-  await box.getByText('Bringing the backup…').waitFor();
+  await bar.getByText('Bringing the backup…').waitFor();
+  for (const b of [now, restore]) assert.ok(await b.isDisabled() && await b.evaluate((e) => Number(getComputedStyle(e).opacity)) < 0.6, 'off while restoring');
   await say(back.id, { state: 'failed', error: 'the NAS is off' });
-  await box.getByText('Nothing was restored: the NAS is off').waitFor();
+  await bar.getByText('Nothing was restored: the NAS is off').waitFor();
   assert.ok(await now.isEnabled());
+});
+
+// A restore restarts the server, which the test's can't do: its answers are played here.
+feature('backup: a restore, through the restart', async ({ page, go, shot }) => {
+  await go('#/sites');
+  await page.fill('input[type=email]', 'test@example.com');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('input[name=source]');
+  const at = Date.now() - 5 * HOUR, snapshots = [{ id: id('a'), at, bytes: 2 ** 30, before: false }];
+  const base = { helper: true, list: { at, snapshots }, job: null, restored: null };
+  const job = { id: 'x', kind: 'restore', snapshot: id('a'), of: at, state: 'running', step: 'fetching' };
+  let answer = base;
+  await page.route('**/api/admin/backup', (r) => (answer ? r.fulfill({ json: answer }) : r.abort()));
+  await go('#/admin/backup');
+  const bar = page.locator('.note-bar[data-kind=backup]'), box = page.locator('.backup');
+  answer = { ...base, job };
+  await box.getByRole('button', { name: 'Restore…' }).click();
+  await page.getByRole('button', { name: 'Restore this backup' }).click();
+  await bar.getByText('Bringing the backup…').waitFor();
+  await shot('backup-restoring');
+  answer = null;
+  await bar.getByText('The server is restarting…').waitFor();
+  answer = { ...base, helper: false, list: null, restored: { of: at, at: Date.now() } };
+  await bar.getByText('Restored.').waitFor();
+  assert.equal(await bar.locator('.spin').count(), 0);
+  assert.equal(await box.getByText('isn’t running').count(), 0, 'the helper is on its way back');
+  answer = { ...base, restored: { of: at, at: Date.now() } };
+  await page.waitForFunction(() => !document.querySelector('.backup .btn').disabled);
+  await shot('backup-restored');
 });

@@ -499,7 +499,7 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .admin .request .detail { font-family: ui-monospace, monospace; font-size: .75rem; }
 .admin .request .field { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
 .admin .request input, .admin .request select { min-width: 0; max-width: 100%; font: inherit; font-size: 1rem; color: var(--ink); background: var(--paper); border: 1px solid var(--faint); border-radius: 10px; padding: 10px 12px; }
-.admin .request .btn:disabled { opacity: .4; cursor: default; }
+.admin .btn:disabled { opacity: .4; cursor: default; }
 .admin .request input:disabled { opacity: .45; }
 .admin .request .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
 .admin .request .tip:empty { display: none; }
