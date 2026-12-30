@@ -660,6 +660,9 @@ With `{ line: true }` the app is reached over a line that can be slowed, cut, si
 network (`test/line.mjs`): `connection.test.mjs` tries syncs and downloads that way. Android has the same
 in `ConnectionTest.kt`.
 
+`npm run test-server` tries the server alone, without a browser (`test/server/<what>.test.mjs`): the same
+image, with made-up sites on the same machine (`test/server/lib.mjs`) and no way out to the internet.
+
 **Each new feature gets a test**, in `test/features/<feature>.test.mjs`:
 
 ```js
