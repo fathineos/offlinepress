@@ -52,7 +52,7 @@ import kotlinx.coroutines.delay
     val here = remember(app.items, app.files) { app.items.filter { i -> i.article.siteId == id && i.article.media?.url?.let { app.store.has(it) } == true }.mapTo(HashSet()) { it.id } }
     var asking by remember { mutableStateOf<List<Episode>?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopBar(app, s?.name ?: id)
+        TopBar(app, s?.flagged ?: id)
         val all = list
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 110.dp)) {
             s?.description?.let { item { Hint(it, Modifier.padding(bottom = 10.dp)) } }

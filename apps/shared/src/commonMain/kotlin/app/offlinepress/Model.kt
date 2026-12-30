@@ -16,6 +16,10 @@ data class Site(
 ) {
     val isShow get() = kind == "podcast" || kind == "video"
     val label get() = short ?: name
+    /** "🇬🇷 The name": its country's flag first, when known. */
+    val flagged get() = (country?.uppercase()?.takeIf { it.length == 2 && it.all { l -> l in 'A'..'Z' } }?.let { it.map { l -> "\uD83C" + ('\uDDE6' + (l - 'A')) }.joinToString("") + " " } ?: "") + name
+    /** "example.com" */
+    val host get() = url.substringAfter("://").substringBefore('/').removePrefix("www.")
 }
 
 @Serializable

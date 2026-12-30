@@ -208,6 +208,11 @@ class SyncTest {
         store.clear(); same(); assertEquals(emptyMap(), store.bytesOfSites())
     }
 
+    @Test fun flags() {
+        assertEquals("🇬🇷 Τα νέα της γειτονιάς", Site("a", "Τα νέα της γειτονιάς", country = "GR").flagged); assertEquals("🇬🇧 B", Site("b", "B", country = "gb").flagged)
+        assertEquals("C", Site("c", "C").flagged); assertEquals("c.example", Site("c", "C", url = "https://www.c.example/x/y").host)
+    }
+
     /** An episode whose smaller files aren't ready must not stop everything else. */
     @Test fun sizesNotReady() {
         val a = json.decodeFromString<Article>("""{"id":"1","siteId":"s","media":{"url":"media/1.mp3","type":"audio/mpeg","bytes":900,"sizes":{"medium":null,"low":300},"duration":null}}""")

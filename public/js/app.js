@@ -1885,7 +1885,8 @@ async function renderSites() {
     const sub = s.importing ? importingNote(s)
       : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
       : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('span', { class: 'counts', 'data-site': s.id }, countsText(s)), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
-    return h('label', { class: 'row' },
+    return h('label', { class: 'row site-row' },
+      sourceFace(s.id),
       h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
         s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
         s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, sub, all),

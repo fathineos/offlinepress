@@ -50,11 +50,11 @@ import kotlinx.coroutines.launch
                 Panel {
                     list.forEachIndexed { i, x ->
                         if (i > 0) Line()
-                        Option(x.name, null, onClick = { app.turn(listOf(x.id), x.id !in s.sites) }, face = { Face(app, x.id) }, below = {
+                        Option(x.flagged, null, onClick = { app.turn(listOf(x.id), x.id !in s.sites) }, face = { Face(app, x.id) }, below = {
                             x.description?.let { Hint(it, size = 13.sp) }
                             if (x.custom || x.limited) Hint(listOfNotNull(if (x.custom) t("Your source") else null, if (x.limited) t("Limited access") else null).joinToString(" · "), color = c.accent, size = 12.sp)
                             if (x.importing) Importing(x) else if (x.lastError != null) Hint(t("Server could not fetch this site recently"), color = c.accent, size = 12.sp)
-                            else app.about(x, mine[x.id] ?: emptyList()).let { if (it.isNotEmpty()) Hint(it, size = 12.sp) }
+                            else Hint(listOf(x.host, app.about(x, mine[x.id] ?: emptyList())).filter { it.isNotEmpty() }.joinToString(" · "), size = 12.sp)
                             if (x.isShow) Link(if (kind == "video") t("All videos ›") else t("All episodes ›"), size = 13.sp) { app.go(Screen.Show(x.id)) }
                         }) { Column(horizontalAlignment = Alignment.CenterHorizontally) { if (x.id in s.sites && !x.importing) SyncOne(app, x); Toggle(x.id in s.sites) { app.turn(listOf(x.id), it) } } }
                     }

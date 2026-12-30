@@ -9,6 +9,9 @@ feature('settings: a source has its own sync button', { sources: ['morning', 'ev
   await go('#/sites');
   const btn = (id) => page.locator(`.row-sync[data-site=${id}]`);
   assert.equal(await btn('talks').isVisible(), false, 'none on a source that is off');
+  const morning = page.locator('.site-row', { hasText: 'Morning Paper' });
+  assert.equal(await morning.locator('.source-face').count(), 1, 'its icon');
+  assert.equal(await morning.locator('.flag').textContent(), '🇬🇧');
   await btn('morning').scrollIntoViewIfNeeded();
   await btn('morning').click();
   await note().waitFor();

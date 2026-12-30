@@ -116,7 +116,8 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 .source-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 button.source-open { cursor: pointer; }
 .source-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
-.source-open .source-face { flex: none; width: 36px; height: 36px; margin: 0; font-size: .85rem; }
+.source-open .source-face, .site-row .source-face { flex: none; width: 36px; height: 36px; margin: 0; font-size: .85rem; }
+.site-row .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* "Include read", under the sources: a small switch at the right */
 .include-read { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: -4px 0 6px; font-size: .8125rem; color: var(--muted); cursor: pointer; }
 .include-read .switch { transform: scale(.8); transform-origin: right center; }
