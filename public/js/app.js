@@ -83,14 +83,12 @@ const lengthLabel = (a) => (a.media ? `${a.media.type.startsWith('video') ? '▶
 
 const readMins = (a) => Math.max(1, Math.round((a.wordCount || 0) / WORDS_PER_MIN));
 
-/** A short message at the bottom; `action` adds a button such as Undo. */
+/** A short message, in a pop-up bar that goes by itself; `action` ({label, run}) adds a button such as Undo. */
 function toast(msg, ms = 3000, action) {
-  document.querySelector('.toast')?.remove();
-  const t = h('div', { class: 'toast', role: 'status' }, msg,
-    action ? h('button', { class: 'toast-action', type: 'button', onclick: () => { t.remove(); action.run(); } }, action.label) : null);
-  document.body.append(t);
-  setTimeout(() => t.remove(), ms);
+  const bar = showNote('brief', msg, action && { label: action.label, onclick: action.run });
+  setTimeout(() => bar.remove(), ms);
 }
+const dropToast = () => document.querySelector('.note-bar[data-kind=brief]')?.remove();
 
 const TICK = 'M5 12.5l4.5 4.5L19 7.5';
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z';
@@ -355,13 +353,13 @@ async function syncedNote(ids) {
   if (!mine.length) return;
   const have = new Set((await OPDB.listArticles()).map((a) => a.siteId)), on = mine.filter((id) => have.has(id));
   if (!on.length) { // the server has nothing of theirs yet
-    document.querySelector('.toast')?.remove();
+    dropToast();
     showNote('synced', mine.length === 1 ? t('{name} has nothing to download yet', { name: siteName(mine[0]) }) : t('Nothing to download from them yet'));
     return;
   }
   const one = on.length === 1 ? on[0] : null;
   const here = route().name === 'home' && one && sessionStorage.getItem('filter') === one;
-  document.querySelector('.toast')?.remove(); // "downloading", on a quick one
+  dropToast(); // "downloading", on a quick one
   showNote('synced', one ? t('{name} is synced', { name: siteName(one) }) : t('{n} sources are synced', { n: on.length }),
     here ? null : { label: t('Show'), onclick: () => goToSource(one) });
 }
@@ -1924,7 +1922,7 @@ async function toggleSite(id, on) {
     ticked.delete(id);
     await unqueue(id);
     const n = await OPSync.removeSite(id);
-    if (n) toast(t.n(n, 'Removed {n} article from {source}', 'Removed {n} articles from {source}', { source: siteName(id) }));
+    if (n) toast(t.n(n, 'Removed {n} article from {source}', 'Removed {n} articles from {source}', { source: siteName(id) }), 5000);
   }
 }
 
@@ -2362,6 +2360,13 @@ function reloadApp() {
   location.reload();
 }
 
+/** Where the pop-up bars go: at the bottom, the newest lowest, none over another. */
+function noteStack() {
+  let el = document.querySelector('.note-stack');
+  if (!el) document.body.append(el = h('div', { class: 'note-stack' }));
+  return el;
+}
+
 /**
  * A notice in an info bar at the bottom, as for updates: text, × and an optional
  * action ({label, href} or {label, onclick}). `kind` names it: one of each kind at a time.
@@ -2378,7 +2383,7 @@ function showNote(kind, text, action, onClose) {
     h('div', { class: 'update-head' },
       h('div', { class: 'note-line' }, h('span', {}, text), act),
       h('button', { class: 'update-close', type: 'button', 'aria-label': t('Dismiss'), onclick: close }, '×')));
-  document.body.append(bar);
+  noteStack().append(bar);
   return bar;
 }
 
@@ -2404,18 +2409,17 @@ function showSyncNote() {
 
 /** "A new version is available", what's new in it, and Reload: until reloaded or dismissed. */
 function showUpdate() {
-  if (document.querySelector('.update-bar')) return;
+  if (document.querySelector('.update-bar[data-kind=update]')) return;
   // What's new shows after the reload (the "Updated to version X" note), not here.
-  const bar = h('div', { class: 'update-bar', role: 'status' },
+  const bar = h('div', { class: 'update-bar', role: 'status', 'data-kind': 'update' },
     h('div', { class: 'update-head' },
       h('span', {}, t('A new version is available.')),
       h('button', { class: 'toast-action', type: 'button', onclick: reloadApp }, t('Reload')),
       h('button', {
         class: 'update-close', type: 'button', 'aria-label': t('Dismiss'),
-        onclick: () => { bar.remove(); document.body.classList.remove('has-update'); },
+        onclick: () => bar.remove(),
       }, '×')));
-  document.body.append(bar);
-  document.body.classList.add('has-update');
+  noteStack().prepend(bar);
 }
 
 /* ---------- boot ---------- */

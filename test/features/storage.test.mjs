@@ -43,5 +43,7 @@ feature('storage: what a synced source really takes', { sources: ['clips', 'morn
   await page.locator('label.row', { has: page.locator('.needs[data-site=clips]') }).locator('input').click();
   await page.waitForFunction(() => /Needs ~/.test(document.querySelector('.needs[data-site=clips]')?.textContent));
   await page.waitForFunction(async () => !(await OPDB.getMeta('siteBytes')).clips);
+  await page.locator('.note-bar[data-kind=brief]', { hasText: 'Removed 1 article from Test Clips' }).waitFor();
+  await shot('source-removed');
   assert.match(await text('morning'), /Uses /);
 });

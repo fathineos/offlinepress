@@ -52,7 +52,7 @@ export function feature(name, options, run) {
         // The end of a sync draws the page once more: wait for that too.
         await page.waitForFunction(() => !OPSync.running && !document.querySelector('#sync-btn.spinning'));
         await page.waitForTimeout(400);
-        await page.evaluate(() => document.querySelectorAll('.note-bar, .toast').forEach((e) => e.remove()));
+        await page.evaluate(() => document.querySelectorAll('.note-bar').forEach((e) => e.remove()));
       }
       await run(app);
       assert.deepEqual(problems, []);

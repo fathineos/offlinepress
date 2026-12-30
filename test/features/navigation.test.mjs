@@ -25,3 +25,28 @@ feature('navigation: a slow page never covers the one opened after it', { source
   await leave(`#/a/${first.id}`, `#/a/${second.id}`);
   assert.equal(await page.locator('.reader h1').innerText(), second.title);
 });
+
+feature('navigation: short messages come in the pop-up bar, and go by themselves', { sources: ['morning'] }, async ({ page, go, shot }) => {
+  const bars = page.locator('.note-bar'), brief = page.locator('.note-bar[data-kind=brief]');
+  await page.locator('.item a').first().click();
+  await page.locator('.star-btn').first().click();
+  await brief.getByText('Starred').waitFor();
+  await shot('message');
+  await brief.waitFor({ state: 'detached' });
+
+  // One that stays, and a short one: one above the other.
+  await go('#/sites');
+  await page.locator('label.row', { has: page.locator('.needs[data-site=talks]') }).locator('input').click();
+  await page.locator('.note-bar[data-kind=synced]').waitFor();
+  await page.waitForFunction(() => !OPSync.running && !document.querySelector('.note-bar[data-kind=brief]'));
+  await go('#/');
+  await page.locator('.item a').first().click();
+  await page.locator('.star-btn').first().click();
+  await brief.waitFor();
+  assert.equal(await bars.count(), 2);
+  const [a, b] = await bars.evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  assert.ok(a[1] <= b[0], 'neither over the other');
+  assert.ok(b[1] < 844, 'on the screen');
+  await shot('messages');
+  assert.equal(await page.locator('.toast').count(), 0);
+});
