@@ -490,7 +490,7 @@ function route() {
   if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
   if ((m = hash.match(/^\/sites(?:\?login=([\w-]+))?$/))) return { name: 'sites', login: m[1] || null }; // ?login: back from the email's link
   if (hash === '/stats') return { name: 'admin', tab: 'overview' }; // stats are the admin area's first tab now
-  if ((m = hash.match(/^\/admin(?:\/(requests|sources))?$/))) return { name: 'admin', tab: m[1] || 'overview' };
+  if ((m = hash.match(/^\/admin(?:\/(requests|sources|backup))?$/))) return { name: 'admin', tab: m[1] || 'overview' };
   if (hash === '/search') return { name: 'search' };
   if (hash === '/whatsnew') return { name: 'whatsnew' };
   if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
@@ -1653,7 +1653,7 @@ async function renderShow(siteId) {
 /* ---------- admin area (ADMIN_EMAILS only; the server checks): the tabs are in admin.js ---------- */
 
 let adminCode = null;
-const ADMIN_TAB_LABEL = { overview: 'Overview', requests: 'Requested sources', sources: 'Sources' };
+const ADMIN_TAB_LABEL = { overview: 'Overview', requests: 'Requested sources', sources: 'Sources', backup: 'Backup' };
 
 async function renderAdmin(tab) {
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back to settings'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
@@ -1661,6 +1661,8 @@ async function renderAdmin(tab) {
     h('a', { class: 'chip', role: 'tab', href: id === 'overview' ? '#/admin' : `#/admin/${id}`, 'aria-pressed': String(tab === id), 'aria-selected': String(tab === id) }, t(label))));
   const box = h('div', { class: 'admin' }, h('p', { class: 'hint' }, t('Loading…')));
   $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Admin area'))), tabs, box);
+  const on = tabs.querySelector('[aria-pressed=true]');
+  tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2; // the open tab in sight, on a narrow screen
   if (!account?.user?.admin) { box.replaceChildren(h('p', { class: 'hint' }, t('Only the admin can open this.'))); return; } // the server checks too
   if (!navigator.onLine) { box.replaceChildren(h('p', { class: 'hint' }, t('The admin area needs a connection.'))); return; }
   try {

@@ -278,6 +278,8 @@ else gets 403 from `/api/admin/*`. Three tabs:
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
 
+- *Backup*: when the last backup was, *Back up now*, and *Restore* (see [*Backup*](#backup)).
+
 The same for requests from the server's command line, for you or your Claude:
 `docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link or default source's id> [<message>]] | decline <id> [<message>]`.
 
@@ -313,6 +315,32 @@ RestartSec=30
 [Install]
 WantedBy=default.target
 ```
+
+### Backup
+
+`scripts/backup.sh` backs up the database (a clean copy, made while the server runs), account key, icons, pictures
+and `.env` with [restic](https://restic.net): encrypted, only what changed, older versions kept (all of
+the last 3 days, then 7 daily, 4 weekly, 6 monthly). Videos and podcasts are left out: the server downloads the
+newest again. It runs outside the container. In `~/.config/offlinepress-backup/`:
+
+- `config`: `NAS_USER`, `NAS_HOST`, `NAS_PATH` and `SSH_KEY` for SFTP (`NAS_PORT` if not 22), or `RESTIC_REPOSITORY` for
+  [anything else restic takes](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html); `CONTAINER` if not `offlinepress`;
+  `EXTRA=(…)` for more files.
+- `password`: encrypts the backup. **Keep a copy elsewhere: without it nothing can be restored.**
+- `known_hosts`: `ssh-keyscan <host> > known_hosts`, for SFTP.
+
+Then `scripts/backup.sh init` once, `scripts/backup.sh run` from a nightly timer, and `npm run backup-helper` as a
+service (as for [*Check with Claude*](#suggested-feeds)) for the admin area's buttons. The server can't reach the backups
+itself: the helper waits for a press (`POST /api/helper/backup/next`, with `ADMIN_TOKEN`) and only ever hears "back up",
+"list" or "restore this one".
+
+*Restore* first backs up what is there now, then brings the chosen backup to `DATA_DIR/restore` (with the pictures the server
+no longer has) and checks the database. Once nobody is syncing, the server stops, and Docker's `--restart` starts it again; before opening
+the database it puts the files in place (`server/restore.js`), the old ones going to `DATA_DIR/before-restore`. If it can't
+start with them, the next start puts the old ones back. `.env` isn't changed.
+
+On a new computer: install restic, put back `config`, `password` and the key, start the server once, then restore from the admin
+area, or with `scripts/backup.sh restore latest --target <folder>` (`.env` is there as `env`).
 
 ### Sources of your own
 

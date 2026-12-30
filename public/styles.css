@@ -412,7 +412,9 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
   background: var(--card); color: var(--ink); width: 100%; max-width: 520px; border-radius: 16px 16px 0 0;
   padding: 20px 20px calc(16px + env(safe-area-inset-bottom)); line-height: 1.45;
 }
-.sheet-choices { display: grid; gap: 8px; margin-top: 14px; }
+.sheet-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; }
+.sheet-choices select { font: inherit; padding: 10px 12px; margin-bottom: 6px; max-width: 100%; border-radius: 10px; border: 1px solid var(--faint); background: var(--paper); color: var(--ink); }
+.backup [role=status] { margin-top: 12px; }
 .sheet-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* What's new */

@@ -16,6 +16,7 @@
     "test": "sh scripts/test.sh",
     "staging": "sh scripts/staging.sh",
     "claude-helper": "node scripts/claude-helper.mjs",
+    "backup-helper": "node scripts/backup-helper.mjs",
     "icons": "node scripts/icons.mjs",
     "logos": "sh scripts/logos.sh"
   },

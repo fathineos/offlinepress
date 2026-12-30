@@ -1,3 +1,4 @@
+import { restoreWorked } from './restore.js'; // first: it may swap the database, before anything opens it
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,6 +22,7 @@ const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site,
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { logoOf, readLogo, saveLogo } from './logos.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves, helperThere, suggestionFor, findIcons } from './sources.js';
+import { askBackup, backupSaid, backupState, nextBackupJob } from './backups.js';
 import { askAppleForWaiting, askClaude, claudeSaid, nextForHelper } from './suggest.js';
 
 const TYPES = {
@@ -781,6 +783,12 @@ const server = http.createServer(async (req, res) => {
     // The helper that runs Claude for the admin (scripts/claude-helper.mjs), with ADMIN_TOKEN.
     if (url.pathname.startsWith('/api/helper/') && req.method === 'POST') {
       if (!hasToken(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
+      if (url.pathname === '/api/helper/backup/next') { // scripts/backup-helper.mjs
+        const job = await nextBackupJob(res);
+        return res.destroyed ? undefined : job ? send(req, res, 200, job, { 'cache-control': 'no-store' }) : res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      }
+      const bk = url.pathname.match(/^\/api\/helper\/backup\/(\w+)$/);
+      if (bk) { const [status, body] = backupSaid(bk[1], await readJson(req)); return send(req, res, status, body, { 'cache-control': 'no-store' }); }
       if (url.pathname === '/api/helper/next') {
         const job = await nextForHelper(res);
         return res.destroyed ? undefined : job ? send(req, res, 200, job, { 'cache-control': 'no-store' }) : res.writeHead(204, { 'cache-control': 'no-store' }).end();
@@ -794,6 +802,8 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/admin/requests' && req.method === 'GET') {
         return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures(), helper: helperThere() }, { 'cache-control': 'no-store' });
       }
+      if (url.pathname === '/api/admin/backup' && req.method === 'GET') return send(req, res, 200, backupState(), { 'cache-control': 'no-store' });
+      if (url.pathname === '/api/admin/backup' && req.method === 'POST') { const [status, body] = askBackup(await readJson(req, 4096)); return send(req, res, status, body, { 'cache-control': 'no-store' }); }
       const sl = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/log$/);
       if (sl && req.method === 'GET') {
         const lines = q.siteLog.all(sl[1], 200).map((r) => ({ at: r.at, ok: r.ok == null ? null : !!r.ok, why: r.why, event: r.event, title: r.title, detail: r.detail, bytes: r.bytes, seconds: r.seconds }));
@@ -909,6 +919,11 @@ q.countDownloadDay.run(ymd(Date.now())); // the graphs have today from the start
 countPeople(Date.now());
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
+  if (restoreWorked()) { // backups have no videos and podcasts: forget those whose file is gone, so the newest are downloaded again
+    const gone = db.prepare('SELECT id, media_url FROM articles WHERE media_url IS NOT NULL').all().filter((r) => !fs.existsSync(path.join(mediaDir, path.basename(r.media_url))));
+    for (const r of gone) q.deleteArticle.run(r.id);
+    log(`restore: done; ${gone.length} episodes to download again`);
+  }
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
   try { prepareOwnSourceImages(); } catch (e) { log('pictures of sources people added', e); }
   try { const n = fillSlugs(); if (n) log(`slugs: named ${n} articles`); } catch (e) { log('slug error', e); }
