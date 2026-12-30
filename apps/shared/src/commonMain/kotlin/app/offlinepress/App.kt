@@ -69,6 +69,7 @@ class App(val platform: Platform) {
             val seen = store.changes.value; catalog = store.catalog(); items = store.items()
             lastSync = store.meta("lastSync")?.toLong()
             email = store.meta("email"); votes.load()
+            store.meta("inTime")?.let { runCatching { json.decodeFromString<Pair<Int, Map<String, Int>>>(it) }.getOrNull() }?.let { inTime = it }
             store.meta("account")?.let { runCatching { json.decodeFromString<MeAnswer>(it) }.getOrNull() }?.let(::know)
             pendingLogin = store.meta("login")?.let { runCatching { json.decodeFromString<PendingLogin>(it) }.getOrNull() }?.takeIf { now() - it.at < 2 * 3600_000 }
             server = store.meta("server")?.also { api.base = it }
@@ -274,11 +275,26 @@ class App(val platform: Platform) {
     }
     /** What the sources take and need, for the settings page. Without a connection: the last known. */
     suspend fun measure() { takes = store.bytesOfSites() }
-    suspend fun askNeeds() = quietly { needs = api.storage(settings, catalog.filter { settings.downloadMedia || !it.isShow }.map { it.id }) }
-    /** " · Uses 12 MB" for a source on this device, " · Needs ~30 MB" for one that isn't. */
-    fun sizeOf(id: String): String {
+    suspend fun askNeeds() = quietly {
+        val days = settings.keepDays; val r = api.storage(settings, catalog.filter { settings.downloadMedia || !it.isShow }.map { it.id })
+        needs = r.sizes; if (r.articles.isNotEmpty()) { inTime = days to r.articles; store.setMeta("inTime", json.encodeToString(inTime)) }
+    }
+    /** How many articles the server has within the days they are kept (and those days), by source. */
+    private var inTime by mutableStateOf<Pair<Int, Map<String, Int>>>(0 to emptyMap())
+    /** "Synced 2 of 5 articles · Uses 12 MB"; for a source that's off only what it needs. [mine]: its articles on this device. */
+    fun about(x: Site, mine: List<Item>): String {
+        val n = inTime.second[x.id].takeIf { inTime.first == settings.keepDays }
+        // Not the starred ones from before.
+        val here = if (x.isShow || n == null) mine.size else mine.count { it.article.fetchedAt > now() - settings.keepDays * DAY }
+        val synced = when { x.id !in settings.sites -> null
+            x.isShow -> tn(x.articles, "Synced {mine} of {n} episode", "Synced {mine} of {n} episodes", "mine" to here)
+            else -> tn(if (n == null) x.articles else maxOf(n, here), "Synced {mine} of {n} article", "Synced {mine} of {n} articles", "mine" to here) }
+        return listOfNotNull(synced, sizeOf(x.id)).joinToString(" · ")
+    }
+    /** "Uses 12 MB" for a source on this device, "Needs ~30 MB" for one that isn't. */
+    private fun sizeOf(id: String): String? {
         val used = takes[id]?.takeIf { it > 0 && id in settings.sites }; val need = needs[id]?.takeIf { it > 0 }
-        return if (used != null) " · " + t("Uses {size}", "size" to mb(maxOf(used, 104_858))) else if (need != null) " · " + t("Needs ~{size}", "size" to mb(maxOf(need, 1_048_576))) else ""
+        return if (used != null) t("Uses {size}", "size" to mb(maxOf(used, 104_858))) else if (need != null) t("Needs ~{size}", "size" to mb(maxOf(need, 1_048_576))) else null
     }
 
     /* ---- sources of one's own ---- */
@@ -360,7 +376,7 @@ class App(val platform: Platform) {
         job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); votes.forget()
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
-        user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
+        user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
         stack.clear(); stack.add(Screen.Home); server = null
     }
 

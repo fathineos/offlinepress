@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 96.dp)) {
             Title(t("Account")); Account(app)
             if (app.user != null) { Title(t("Your sources")); OwnSources(app) }
-            val mine = remember(app.items) { app.items.groupingBy { it.article.siteId }.eachCount() }
+            val mine = remember(app.items) { app.items.groupBy { it.article.siteId } }
             for ((kind, label) in KINDS) {
                 val list = app.catalog.filter { it.kind == kind && (it.articles > 0 || it.listed > 0 || it.importing || it.id in s.sites) }
                 if (list.isEmpty()) continue
@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
                             x.description?.let { Hint(it, size = 13.sp) }
                             if (x.custom || x.limited) Hint(listOfNotNull(if (x.custom) t("Your source") else null, if (x.limited) t("Limited access") else null).joinToString(" · "), color = c.accent, size = 12.sp)
                             if (x.importing) Importing(x) else if (x.lastError != null) Hint(t("Server could not fetch this site recently"), color = c.accent, size = 12.sp)
-                            else Hint((if (kind == "news") tn(x.articles, "Synced {mine} of {n} article", "Synced {mine} of {n} articles", "mine" to (mine[x.id] ?: 0)) else tn(x.articles, "Synced {mine} of {n} episode", "Synced {mine} of {n} episodes", "mine" to (mine[x.id] ?: 0))) + app.sizeOf(x.id), size = 12.sp)
+                            else app.about(x, mine[x.id] ?: emptyList()).let { if (it.isNotEmpty()) Hint(it, size = 12.sp) }
                             if (x.isShow) Link(if (kind == "video") t("All videos ›") else t("All episodes ›"), size = 13.sp) { app.go(Screen.Show(x.id)) }
                         }) { Toggle(x.id in s.sites) { app.turn(listOf(x.id), it) } }
                     }

@@ -1747,18 +1747,34 @@ let needs = {}, needsAsk = 0;
 let taken = {}; // what the sources on this device really take: id -> bytes (see OPSync's measure)
 const needsText = (id) => (settings.sites.includes(id) && taken[id] ? ' · ' + t('Uses {size}', { size: mb(Math.max(taken[id], 1e5)) })
   : needs[id] ? ' · ' + t('Needs ~{size}', { size: mb(Math.max(needs[id], 1e6)) }) : '');
-const showNeeds = () => { for (const el of document.querySelectorAll('.needs')) el.textContent = needsText(el.dataset.site); };
-addEventListener('op-sizes', async () => { if (route().name === 'sites') { taken = await OPDB.getMeta('siteBytes', {}); showNeeds(); } });
+const showNeeds = () => {
+  for (const el of document.querySelectorAll('.needs')) el.textContent = needsText(el.dataset.site);
+  for (const el of document.querySelectorAll('.counts')) el.textContent = countsText(catalog.find((s) => s.id === el.dataset.site));
+};
+let stored = []; // the articles on this device
+let inTime = { days: 0, articles: {} }; // how many the server has within the days articles are kept: id -> number
+/** " · Synced 2 of 5 episodes": on this device / on the server; articles only within the days they are kept. Nothing for a source that's off. */
+function countsText(s) {
+  if (!s || !settings.sites.includes(s.id)) return '';
+  const mine = stored.filter((a) => a.siteId === s.id);
+  if ((s.kind || 'news') !== 'news') return ' · ' + t.n(s.articles ?? 0, 'Synced {mine} of {n} episode', 'Synced {mine} of {n} episodes', { mine: mine.length });
+  const n = inTime.days === settings.keepDays ? inTime.articles[s.id] : null;
+  if (n == null) return ' · ' + t.n(s.articles ?? 0, 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: mine.length }); // an older server, or not known yet
+  const here = mine.filter((a) => a.fetchedAt > Date.now() - settings.keepDays * 86400e3).length; // not the starred ones from before
+  return ' · ' + t.n(Math.max(n, here), 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: here });
+}
+addEventListener('op-sizes', async () => { if (route().name === 'sites') { taken = await OPDB.getMeta('siteBytes', {}); stored = await OPDB.listArticles(); showNeeds(); } });
 async function loadNeeds() {
-  const ask = ++needsAsk;
+  const ask = ++needsAsk, days = settings.keepDays;
   try {
     const r = await fetch('api/storage', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout?.(20000),
       body: JSON.stringify({ sites: catalog.filter((s) => settings.downloadMedia || (s.kind || 'news') === 'news').map((s) => s.id), quality: OPSync.quality(settings),
         inlineImageDays: settings.inlineImageDays ?? 2, keepDays: settings.keepDays, keepEpisodes: settings.keepEpisodes, keepVideos: settings.keepVideos ?? settings.keepEpisodes }) });
     if (!r.ok || ask !== needsAsk) return;
-    const { sizes } = await r.json();
+    const { sizes, articles } = await r.json();
     if (ask !== needsAsk) return; // a setting changed meanwhile: that answer is on its way
     needs = sizes;
+    if (articles) { inTime = { days, articles }; await OPDB.setMeta('inTime', inTime); }
     showNeeds();
   } catch { /* offline: the last ones, if any */ }
 }
@@ -1781,22 +1797,16 @@ async function renderSites() {
   const sized = await OPDB.getMeta('siteBytes', null);
   taken = sized || {};
   if (!sized && all.length) OPSync.measureSoon(); // synced before the app kept sizes
-  const localCount = (id) => all.filter((a) => a.siteId === id).length;
+  stored = all;
+  inTime = await OPDB.getMeta('inTime', inTime);
 
-  // "Synced 2 of 5 episodes": on this device / on the server (articles for news sites).
-  const counts = (s) => {
-    const server = s.articles ?? 0;
-    return (s.kind || 'news') === 'news'
-      ? t.n(server, 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: localCount(s.id) })
-      : t.n(server, 'Synced {mine} of {n} episode', 'Synced {mine} of {n} episodes', { mine: localCount(s.id) });
-  };
   const siteRow = (s) => {
     const checked = settings.sites.includes(s.id);
     const desc = about(s) ? h('small', { class: 'about', lang: s.lang }, about(s)) : null;
     const all = s.kind === 'podcast' || s.kind === 'video' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, s.kind === 'video' ? t('All videos ›') : t('All episodes ›')) : null;
     const sub = s.importing ? importingNote(s)
       : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
-      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), ' · ', counts(s), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
+      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('span', { class: 'counts', 'data-site': s.id }, countsText(s)), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
     return h('label', { class: 'row' },
       h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
         s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
@@ -1926,6 +1936,7 @@ const ticked = new Set();
 async function toggleSite(id, on) {
   const sites = on ? [...new Set([...settings.sites, id])] : settings.sites.filter((s) => s !== id);
   settings = await OPDB.saveSettings({ sites });
+  showNeeds();
   if (on) {
     // Ask the browser not to evict our data under storage pressure.
     navigator.storage?.persist?.();

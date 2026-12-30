@@ -36,6 +36,8 @@ const EN = 'The quick brown fox reads the paper on the train, where there is no 
 const EL = 'Η γρήγορη αλεπού διαβάζει την εφημερίδα στο τρένο, όπου δεν υπάρχει σήμα, και γυρίζει σελίδα. ';
 let n = 0;
 db.exec('BEGIN');
+// One from before the days articles are kept: syncs leave it out, and so does "Synced 5 of 5".
+q.insertArticle.run('f'.repeat(24), 'morning', 'https://morning.example/old', 'Lighthouse for sale', 'A. Writer', EN, `<p>${EN}</p>`, null, 'en', 300, now - 10 * 86400e3, now - 10 * 86400e3);
 for (const [site, lang, titles] of [
   ['morning', 'en', ['Harbour bridge reopens', 'A quiet week for markets', 'Library stays open late', 'New tram line announced', 'The garden that feeds a street', 'A long headline that needs more than two lines on a small phone, to see how it wraps']],
   ['evening', 'el', ['Σεισμός χωρίς ζημιές', 'Οι λίμνες του βορρά', 'Νέο ωράριο στα μουσεία', 'Το τελευταίο καΐκι']],

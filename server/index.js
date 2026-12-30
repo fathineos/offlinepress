@@ -306,7 +306,8 @@ async function apiSyncPlan(req, res) {
 /**
  * POST /api/storage {sites: [id], quality, inlineImageDays, keepDays, keepEpisodes, keepVideos}:
  * about how many bytes a device's first sync of each source brings with these settings
- * ({ sizes: { id: bytes } }, without those not known yet). News: the articles of the days
+ * ({ sizes: { id: bytes }, articles: { id: how many } }, sizes without those not known yet;
+ * articles for news only). News: the articles of the days
  * kept, with the pictures that sync would fetch; shows: the newest episodes' files.
  */
 const STORAGE_MS = 15 * 60e3;
@@ -318,7 +319,7 @@ async function apiStorage(req, res) {
   const quality = QUALITY_NAMES.includes(b.quality) ? b.quality : 'high';
   const whole = (v, or, max) => Math.min(max, Math.max(1, Math.round(Number(v)) || or));
   const days = Math.min(60, Math.max(0, Math.round(Number(b.inlineImageDays)) || 0)); // 0: all
-  const sites = new Map(loadSites().map((s) => [s.id, s])), sizes = {};
+  const sites = new Map(loadSites().map((s) => [s.id, s])), sizes = {}, articles = {};
   for (const id of new Set(b.sites.slice(0, 500))) {
     const site = sites.get(id);
     if (!site) continue;
@@ -327,14 +328,15 @@ async function apiStorage(req, res) {
     const key = `${id} ${quality} ${keep}${show ? '' : ' ' + days}`;
     let known = storageKnown.get(key);
     if (!known || Date.now() - known.at > STORAGE_MS) {
-      known = { at: Date.now(), bytes: show ? showStorage(id, quality, keep) : newsStorage(site, quality, keep, days) };
+      known = { at: Date.now(), ...(show ? { bytes: showStorage(id, quality, keep) } : newsStorage(site, quality, keep, days)) };
       storageKnown.delete(key); storageKnown.set(key, known);
       if (storageKnown.size > 5000) storageKnown.delete(storageKnown.keys().next().value);
       await new Promise((r) => setImmediate(r)); // others' requests go in between
     }
     if (known.bytes) sizes[id] = known.bytes;
+    if (!show) articles[id] = known.articles;
   }
-  send(req, res, 200, { sizes }, { ...CORS, 'cache-control': 'no-store' });
+  send(req, res, 200, { sizes, articles }, { ...CORS, 'cache-control': 'no-store' });
 }
 function showStorage(id, quality, n) {
   return q.newestEpisodes.all(id, n).reduce((sum, e) => sum + ((quality !== 'high' && variantSizes(e.media_url)[quality]) || e.media_bytes || 0), 0);
@@ -342,14 +344,15 @@ function showStorage(id, quality, n) {
 function newsStorage(site, quality, keepDays, days) {
   const recent = Date.now() - days * 86400e3;
   const images = new Set();
-  let text = 0;
+  let text = 0, articles = 0;
   for (const r of q.planArticles.all(site.id, Date.now() - keepDays * 86400e3)) {
+    articles++;
     text += r.len * (site.lang === 'el' ? 2 : 1); // Greek letters take two bytes
     const lead = r.image && /img\/([a-f0-9]{24})/.exec(r.image)?.[1];
     if (lead) images.add(lead);
     if (!days || r.published_at >= recent) for (const m of r.content.matchAll(IMG_RE)) images.add(m[1]);
   }
-  return Math.round(text + picturesBytes(images, quality));
+  return { articles, bytes: Math.round(text + picturesBytes(images, quality)) };
 }
 /** The files' sizes in all; those not ready yet count as the rest. */
 function picturesBytes(images, quality) {

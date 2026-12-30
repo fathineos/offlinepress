@@ -86,7 +86,7 @@ data class Settings(
 /** "ready" (with the article), "preparing", "failed" or "unknown". */
 @Serializable data class Prepared(val state: String = "", val position: Int = 0, val article: Article? = null, val error: String? = null)
 @Serializable data class PrepareAnswer(val states: Map<String, Prepared> = emptyMap())
-@Serializable data class StorageAnswer(val sizes: Map<String, Long> = emptyMap())
+@Serializable data class StorageAnswer(val sizes: Map<String, Long> = emptyMap(), /** News: how many there are within the days kept. */ val articles: Map<String, Int> = emptyMap())
 @Serializable data class LoginAnswer(val ok: Boolean = false, val id: String? = null, val error: String? = null, val retryAfter: Int? = null, val triesLeft: Int? = null)
 /** A code is on its way to this address. */
 @Serializable data class PendingLogin(val id: String, val email: String, val at: Long)

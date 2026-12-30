@@ -120,7 +120,7 @@ class ScreensTest {
         app.note = null; assertNull(app.login("owner@example.com")); until("signed in") { app.user != null && app.requests.isNotEmpty() && app.site("c000000a0") != null }
         assertTrue("soon" in app.settings.sites, "what the admin added is turned on"); assertTrue(app.note!!.text.startsWith("You asked for paper.example/listed. Added: Coming Soon."), app.note!!.text)
         app.go(Screen.Options); until("sizes") { app.takes.isNotEmpty() && app.needs.isNotEmpty() }; shot("26-own-sources"); app.note!!.closed()
-        assertTrue(app.sizeOf("morning").startsWith(" · Uses "), app.sizeOf("morning")); app.turn(listOf("soon"), false)
+        app.about(app.site("morning")!!, emptyList()).let { assertTrue("Uses " in it, it) }; app.turn(listOf("soon"), false)
         assertEquals("That does not look like a web address.", app.addSource("nonsense").text)
         app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
     }
@@ -171,5 +171,16 @@ class ScreensTest {
         for (i in 0 until 120) { if (i % 3 == 0) app.store.changes.value++; app.setRead(listOf(ids[i]), true); if (i % 5 == 0) app.setStarred(ids[i], true); delay((i % 7) * 10L) }
         delay(600); val stored = app.store.items()
         assertEquals(120, stored.count { it.read }); assertEquals(24, stored.count { it.starred }); assertEquals(stored, app.items)
+    }
+
+    /** Settings: how many are synced, only for sources that are on, out of those in the time kept. */
+    @Test fun syncedCounts() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "clips"), true); until("synced") { app.items.any { it.article.siteId == "clips" } && app.progress == null }
+        fun about(id: String) = app.about(app.site(id)!!, app.items.filter { it.article.siteId == id })
+        app.askNeeds(); app.measure(); val all = app.site("morning")!!.articles
+        assertTrue(about("morning").startsWith("Synced ${all - 1} of ${all - 1} articles · Uses"), about("morning"))
+        assertTrue(about("clips").startsWith("Synced 1 of 1 episode · Uses"), about("clips")); assertTrue(about("evening").startsWith("Needs ~"), about("evening"))
+        app.go(Screen.Options); shot("31-synced-counts")
+        app.save(app.settings.copy(keepDays = 14)); app.askNeeds(); assertTrue(about("morning").startsWith("Synced ${all - 1} of $all articles"), about("morning"))
     }
 }

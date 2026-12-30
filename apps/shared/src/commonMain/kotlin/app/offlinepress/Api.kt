@@ -72,10 +72,10 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
     }.text())
 
     /** About how much a sync of each source brings with these settings, in bytes. */
-    suspend fun storage(s: Settings, sites: List<String>): Map<String, Long> = json.decodeFromString<StorageAnswer>(post("api/storage", buildJsonObject {
+    suspend fun storage(s: Settings, sites: List<String>): StorageAnswer = json.decodeFromString(post("api/storage", buildJsonObject {
         putJsonArray("sites") { sites.forEach { add(it) } }
         put("quality", s.quality); put("inlineImageDays", s.inlineImageDays); put("keepDays", s.keepDays); put("keepEpisodes", s.keepEpisodes); put("keepVideos", s.keepVideos)
-    }, device = false)).sizes
+    }, device = false))
 
     /** Signed in, the answer has the account's votes from all its devices; else null. */
     suspend fun vote(votes: Map<String, Vote>): VotesAnswer? = post("api/votes", buildJsonObject {

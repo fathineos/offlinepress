@@ -47,3 +47,26 @@ feature('storage: what a synced source really takes', { sources: ['clips', 'morn
   await shot('source-removed');
   assert.match(await text('morning'), /Uses /);
 });
+
+feature('storage: how many are synced, only for sources that are on, out of those in the time kept', { sources: ['morning', 'clips'] }, async ({ page, go, shot }) => {
+  const counts = (id) => page.locator(`.counts[data-site=${id}]`);
+  const says = (id, re) => page.waitForFunction(([id, re]) => new RegExp(re).test(document.querySelector(`.counts[data-site=${id}]`)?.textContent), [id, re]);
+  await go('#/sites');
+  const onServer = await page.evaluate(async () => (await (await fetch('api/sites')).json()).sites.find((s) => s.id === 'morning').articles);
+  await says('morning', `Synced ${onServer - 1} of ${onServer - 1} articles`); // one is older than a week
+  assert.match(await counts('clips').textContent(), /Synced 1 of 1 episode/);
+  assert.equal(await counts('talks').textContent(), '', 'off: nothing');
+  assert.equal(await counts('evening').textContent(), '', 'off: nothing');
+  await counts('morning').scrollIntoViewIfNeeded();
+  await shot('synced-counts');
+
+  // Kept for longer: the older one counts too.
+  await page.locator('label.row', { hasText: 'Keep articles for' }).locator('select').selectOption('14');
+  await says('morning', `Synced ${onServer - 1} of ${onServer} articles`);
+
+  // Off, and on again.
+  page.on('dialog', (d) => d.accept());
+  const toggle = page.locator('label.row', { has: counts('morning') }).locator('input');
+  await toggle.click(); await says('morning', '^$');
+  await toggle.click(); await says('morning', `Synced ${onServer} of ${onServer} articles`);
+});
