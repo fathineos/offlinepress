@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.66.1",
+    "date": "2026-12-30",
+    "changes": [
+      "Fixed: Settings showed \"nullnull\" above About.",
+      "Fixed: a page that was slow to open could appear over the next one you opened.",
+      "Settings and the top bar fit better on small phones.",
+      "The app opens faster the first time."
+    ],
+    "el": [
+      "Διορθώθηκε: οι Ρυθμίσεις έδειχναν «nullnull» πάνω από το «Σχετικά».",
+      "Διορθώθηκε: μια σελίδα που αργούσε να ανοίξει μπορούσε να εμφανιστεί πάνω από την επόμενη.",
+      "Οι ρυθμίσεις και η επάνω μπάρα χωρούν καλύτερα σε μικρά κινητά.",
+      "Η εφαρμογή ανοίγει πιο γρήγορα την πρώτη φορά."
+    ]
+  },
+  {
     "version": "0.66.0",
     "date": "2026-12-29",
     "changes": [
