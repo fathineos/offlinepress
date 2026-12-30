@@ -406,7 +406,6 @@ class App(val platform: Platform) {
     }
     fun setStarred(id: String, on: Boolean) {
         edit({ if (it.id == id) it.copy(starred = on) else it }) { store.setStarred(id, on) }
-        say(if (on) t("★ Starred — kept until you unstar it") else t("Unstarred"))
     }
     /** What the chip and source chosen show. */
     fun shown(list: List<Item> = items, read: Boolean = withRead): List<Item> {

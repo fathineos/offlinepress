@@ -59,6 +59,7 @@ class ScreensTest {
         assertEquals("Already up to date", desk.said.last())
         // An episode an earlier sync didn't get to.
         val left = app.items.first { it.article.siteId == "talks" }; FileSystem.SYSTEM.delete(app.store.file(left.article.media!!.url!!))
+        delay(300) // the sync before is still finishing
         app.syncNow(); until("the episode came") { desk.said.size == 3 && app.progress == null }
         assertEquals("1 episode saved for offline", desk.said.last())
         app.note = null
@@ -70,7 +71,7 @@ class ScreensTest {
         finger.cancel(CancellationException("let go")); shot("11-stayed"); assertEquals<Screen>(Screen.Read(first.id), app.stack.last())
         backGesture.value = flowOf(BackSwipe(.5f, true), BackSwipe(.9f, true)); until("went back") { app.stack.last() == Screen.Home }
         backGesture.value = null; app.go(Screen.Read(first.id))
-        app.setStarred(first.id, true); app.doneAndNext(first.id)
+        app.note = null; app.setStarred(first.id, true); delay(100); assertNull(app.note, "the star says it"); app.doneAndNext(first.id)
         until("on to the next") { app.items.first { it.id == first.id }.let { it.read && it.starred } }
         assertNotEquals<Screen>(Screen.Read(first.id), app.stack.last())
         app.back(); app.note = null

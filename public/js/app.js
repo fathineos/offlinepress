@@ -882,8 +882,7 @@ async function renderHome(y = 0) {
   const setStar = async (a, starred) => {
     a.starred = starred;
     await OPDB.updateArticle(a.id, { starred });
-    apply([a], async () => { await OPDB.updateArticle(a.id, { starred: !starred }); redraw(); },
-      starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
+    apply([a]); // the star says it: no pop-up
   };
   const toggleRead = (a) => setRead([a], !a.read, a.read ? t('Marked as unread') : t('Marked as read'));
 
@@ -989,7 +988,6 @@ async function renderArticle(id, opened = false) {
     a.starred = !a.starred;
     await OPDB.updateArticle(id, { starred: a.starred });
     for (const x of starBtns) { x.classList.toggle('on', a.starred); x.setAttribute('aria-pressed', String(a.starred)); }
-    toast(a.starred ? t('★ Starred — kept until you unstar it') : t('Unstarred'));
   };
   const starButton = () => {
     const b = h('button', {

@@ -29,8 +29,8 @@ feature('navigation: a slow page never covers the one opened after it', { source
 feature('navigation: short messages come in the pop-up bar, and go by themselves', { sources: ['morning'] }, async ({ page, go, shot }) => {
   const bars = page.locator('.note-bar'), brief = page.locator('.note-bar[data-kind=brief]');
   await page.locator('.item a').first().click();
-  await page.locator('.star-btn').first().click();
-  await brief.getByText('Starred').waitFor();
+  await page.locator('.reader .on-tick').first().click();
+  await brief.getByText('Marked as unread').waitFor();
   await shot('message');
   await brief.waitFor({ state: 'detached' });
 
@@ -41,7 +41,7 @@ feature('navigation: short messages come in the pop-up bar, and go by themselves
   await page.waitForFunction(() => !OPSync.running && !document.querySelector('.note-bar[data-kind=brief]'));
   await go('#/');
   await page.locator('.item a').first().click();
-  await page.locator('.star-btn').first().click();
+  await page.locator('.reader .on-tick').first().click();
   await brief.waitFor();
   assert.equal(await bars.count(), 2);
   const [a, b] = await bars.evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));

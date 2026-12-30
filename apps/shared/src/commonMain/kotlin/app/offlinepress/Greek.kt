@@ -230,7 +230,6 @@ internal val GREEK: Map<String, String> = mapOf(
     "Undo" to "Αναίρεση",
     "Unread" to "Αδιάβαστα",
     "Unstar" to "Αφαίρεση αστεριού",
-    "Unstarred" to "Το αστέρι αφαιρέθηκε",
     "Use another address" to "Άλλη διεύθυνση",
     "Use another server" to "Χρήση άλλου διακομιστή",
     "Use another server? Everything saved from this one is deleted from the device." to "Χρήση άλλου διακομιστή; Ό,τι έχει αποθηκευτεί από αυτόν διαγράφεται από τη συσκευή.",
@@ -283,7 +282,6 @@ internal val GREEK: Map<String, String> = mapOf(
     "{n} weeks" to "{n} εβδομάδες",
     "{size} used on this device" to "Χρησιμοποιούνται {size} στη συσκευή",
     "{what} saved for offline" to "Αποθηκεύτηκαν για χρήση χωρίς σύνδεση: {what}",
-    "★ Starred — kept until you unstar it" to "★ Με αστέρι — μένει μέχρι να βγάλετε το αστέρι",
     "✓ On device" to "✓ Στη συσκευή",
     "✓ Saved on this device" to "✓ Αποθηκευμένο στη συσκευή",
 )
