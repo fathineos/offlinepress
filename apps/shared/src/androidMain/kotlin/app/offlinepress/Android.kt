@@ -1,5 +1,6 @@
 package app.offlinepress
 
+import android.annotation.SuppressLint
 import android.app.*
 import android.content.*
 import android.content.pm.ActivityInfo
@@ -9,18 +10,24 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.*
+import android.view.ViewGroup
+import android.webkit.*
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.net.toUri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.view.*
@@ -216,6 +223,47 @@ class AndroidPlayer(private val context: Context, private val first: () -> Unit)
         activity.addOnPictureInPictureModeChangedListener(change); onDispose { activity.removeOnPictureInPictureModeChangedListener(change) }
     }
     return small
+}
+@SuppressLint("SetJavaScriptEnabled") // the server's own page, as in a browser: nothing of the app is given to it
+@Composable actual fun ServerPage(server: String, page: String, session: String, modifier: Modifier, failed: () -> Unit) {
+    val paper = app.offlinepress.ui.c.paper.toArgb(); val fail by rememberUpdatedState(failed)
+    var chosen by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var asked by remember { mutableStateOf<Pair<String, JsResult>?>(null) }
+    asked?.let { (text, answer) -> app.offlinepress.ui.Ask(text, { asked = null; answer.cancel() }) { asked = null; answer.confirm() } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { chosen?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(it.resultCode, it.data)); chosen = null }
+    // Signed in only while it's open.
+    DisposableEffect(Unit) { onDispose { CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData() } }
+    key(page) {
+        AndroidView({ context ->
+            WebView(context).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                setBackgroundColor(paper)
+                settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = false; settings.allowContentAccess = false
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        if (request.url.toString().startsWith(server)) return false
+                        if (request.url.scheme == "https" || request.url.scheme == "http") runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                        return true
+                    }
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) fail() }
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) { if (request.isForMainFrame) fail() }
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { fail(); return true }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                        chosen?.onReceiveValue(null); chosen = done
+                        return runCatching { picker.launch(params.createIntent()) }.onFailure { chosen = null }.isSuccess
+                    }
+                    override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                        asked = message to result
+                        return true
+                    }
+                }
+                val path = server.toUri().path?.ifEmpty { null } ?: "/"
+                CookieManager.getInstance().setCookie(server, "op_session=$session; Path=$path; HttpOnly; SameSite=Lax" + if (server.startsWith("https:")) "; Secure" else "") { loadUrl(server + page) }
+            }
+        }, modifier, onRelease = { it.destroy() })
+    }
 }
 @Composable actual fun OnBackGesture(enabled: Boolean, back: suspend (Flow<BackSwipe>) -> Unit) =
     PredictiveBackHandler(enabled) { events -> back(events.map { BackSwipe(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT) }) }

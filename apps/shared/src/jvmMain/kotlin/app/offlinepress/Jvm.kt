@@ -10,6 +10,9 @@ import java.util.*
 // Only what the tests need.
 @Composable actual fun VideoSurface(player: Player, modifier: Modifier, full: Boolean, setFull: (Boolean) -> Unit) {}
 @Composable actual fun inSmallWindow() = false
+/** The page asked for, and how to say it failed. */
+var serverPage: Pair<String, () -> Unit>? = null
+@Composable actual fun ServerPage(server: String, page: String, session: String, modifier: Modifier, failed: () -> Unit) { SideEffect { serverPage = server + page to failed } }
 @Composable actual fun OnBack(enabled: Boolean, back: () -> Unit) {}
 /** The tests' finger, going back. */
 val backGesture = MutableStateFlow<Flow<BackSwipe>?>(null)

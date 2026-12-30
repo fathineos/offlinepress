@@ -74,6 +74,10 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #sync-btn .ring { animation: none; border-color: var(--accent); opacity: .5; } }
 
+/* The admin area inside the Android app, under the app's own header. */
+.in-app :is(.bar, .status, .stats-head) { display: none; }
+.in-app main { padding-top: 12px; }
+
 .status {
   max-width: 760px; margin: 0 auto; padding: 6px 16px 0;
   font-size: .8rem; color: var(--muted); min-height: 1.6em;

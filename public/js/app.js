@@ -278,10 +278,19 @@ async function articlePictures() {
   };
 }
 
+/** The admin area shown inside the Android app, which has its own header, language and theme:
+ *  here only that page, with nothing that syncs, installs or counts as another device. */
+const IN_APP = OPI18N.inApp;
+if (IN_APP) {
+  document.documentElement.classList.add('in-app');
+  document.querySelector('base')?.setAttribute('href', location.pathname + location.search); // or a link to #/… would leave ?app out
+}
+
 function applyAppearance() {
   document.documentElement.style.setProperty('--fs', settings.fontScale);
-  if (settings.theme === 'auto') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = settings.theme;
+  const theme = IN_APP?.get('theme') || settings.theme;
+  if (theme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
 }
 
 /* ---------- status line ---------- */
@@ -2041,7 +2050,7 @@ async function toggleSite(id, on) {
 /* ---------- service worker & background sync ---------- */
 
 
-if ('serviceWorker' in navigator) {
+if ('serviceWorker' in navigator && !IN_APP) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
     // Older versions registered background sync: take it back.
     .then((reg) => {
@@ -2134,7 +2143,7 @@ async function refreshAccount() {
     linkedEmail = null;
     account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since, admin: !!me.user.admin } : null,
       requests: me.requests || [], sourceMax: me.sourceMax || null };
-    await takeAnsweredRequests();
+    if (!IN_APP) await takeAnsweredRequests();
     if (JSON.stringify(account) === was) return;
     await OPDB.setMeta('account', account);
     // Redraw, unless they're typing in the form and nothing but that changed.
@@ -2570,9 +2579,10 @@ if (!catalog.length && route().name !== 'sites') {
   });
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
+if (IN_APP) await refreshAccount(); // the app signed it in: nothing is known here yet
 await render();
-refreshAccount().then(() => OPSync.sendVotes()); // who is signed in, and the votes of its other devices
-{
+if (!IN_APP) {
+  refreshAccount().then(() => OPSync.sendVotes()); // who is signed in, and the votes of its other devices
   let last = Date.now(); // back in the app after a while: the votes again
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendVotes(); } });
 }
@@ -2581,7 +2591,7 @@ renderStatus();
 
 // Just updated: offer what changed since the version this device last ran
 // (once). A first install has nothing to compare with, and sees no note.
-{
+if (!IN_APP) {
   const stored = await OPDB.getMeta('seenVersion', null);
   const seen = stored ?? APP_VERSION;
   if (compareVersions(seen, APP_VERSION) < 0) {
@@ -2592,5 +2602,5 @@ renderStatus();
   }
   if (stored !== APP_VERSION) OPDB.setMeta('seenVersion', APP_VERSION); // first install too, so its next update is noted
 }
-OPSync.runPicks(); // carry on with episodes asked for before the app was closed
+if (!IN_APP) OPSync.runPicks(); // carry on with episodes asked for before the app was closed
 setInterval(renderStatus, 60e3);

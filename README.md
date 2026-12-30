@@ -691,7 +691,8 @@ app, and asks for the server's address when first opened.
 
 It does what the web app does: sources (also your own) with the storage each needs, sync, reading, stars, 👍/👎 and
 Recommended, search, podcasts and videos, picking episodes from a show's whole list, limited-access articles
-tried whole when opened, and signing in. The admin area stays on the web.
+tried whole when opened, and signing in. The admin area is the web one,
+shown inside the app to the admin (*Settings → Admin area*), signed in only while it's open.
 
 Build it with Java 21 and the Android SDK (`ANDROID_HOME`): `cd apps && ./gradlew :android:assembleDebug`.
 `apps/test.sh` runs its tests, without a phone, and draws every screen to `apps/shared/build/screens/`.

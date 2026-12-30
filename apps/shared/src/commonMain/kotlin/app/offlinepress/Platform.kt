@@ -49,6 +49,8 @@ interface Player {
 @Composable expect fun VideoSurface(player: Player, modifier: Modifier, full: Boolean, setFull: (Boolean) -> Unit)
 /** Only the video is to be drawn: the app is a small window over others. */
 @Composable expect fun inSmallWindow(): Boolean
+/** A page of the server's website, signed in with [session]; its other links open outside. [failed]: it couldn't be loaded. */
+@Composable expect fun ServerPage(server: String, page: String, session: String, modifier: Modifier, failed: () -> Unit)
 @Composable expect fun OnBack(enabled: Boolean, back: () -> Unit)
 /** How far a back gesture is (0 to 1), and from which side of the screen. */
 data class BackSwipe(val part: Float, val fromLeft: Boolean)

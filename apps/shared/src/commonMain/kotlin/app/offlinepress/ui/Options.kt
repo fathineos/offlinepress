@@ -92,16 +92,25 @@ import kotlinx.coroutines.launch
             val clear = t("Delete all downloaded articles, images and videos from this device? Your site choices are kept.")
             Btn(t("Delete offline data"), { ask = clear to { app.clearDownloads() } }, danger = true, modifier = Modifier.padding(top = 10.dp))
 
+            if (app.user?.admin == true) {
+                Title(t("Admin area"))
+                Panel { Option(t("Admin area"), t("Usage, requested sources, and how each source syncs"), { app.go(Screen.Admin) }) { Icon(Icons.next, null, tint = c.muted) } }
+            }
+
             Title(t("Server"))
             Hint(app.server?.substringAfter("://")?.trimEnd('/') ?: "")
             val leave = t("Use another server? Everything saved from this one is deleted from the device.")
             Link(t("Use another server")) { ask = leave to { app.leaveServer() } }
             ask?.let { (text, yes) ->
-                AlertDialog({ ask = null }, { TextButton({ ask = null; yes() }) { Text(t("Continue"), color = c.accent) } }, dismissButton = { TextButton({ ask = null }) { Text(t("Cancel"), color = c.ink) } }, text = { Text(text) }, containerColor = c.card)
+                Ask(text, { ask = null }) { ask = null; yes() }
             }
         }
     }
 }
+
+/** Continue, or not? */
+@Composable fun Ask(text: String, no: () -> Unit, yes: () -> Unit) =
+    AlertDialog(no, { TextButton(yes) { Text(t("Continue"), color = c.accent) } }, dismissButton = { TextButton(no) { Text(t("Cancel"), color = c.ink) } }, text = { Text(text) }, containerColor = c.card)
 
 @Composable private fun Option(label: String, hint: String?, onClick: () -> Unit, face: (@Composable () -> Unit)? = null, below: @Composable () -> Unit = {}, control: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

@@ -13,6 +13,8 @@ sealed interface Screen {
     data object Options : Screen
     /** Every episode of a podcast or video channel. */
     data class Show(val id: String) : Screen
+    /** The web app's admin area, for the admin. */
+    data object Admin : Screen
 }
 
 /** The pop-up bar at the bottom. One that [stays] waits for its ×. */

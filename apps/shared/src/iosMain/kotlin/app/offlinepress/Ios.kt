@@ -8,6 +8,7 @@ import platform.Foundation.*
 // sharing), the video's view, and the Xcode project.
 @Composable actual fun VideoSurface(player: Player, modifier: Modifier, full: Boolean, setFull: (Boolean) -> Unit) {}
 @Composable actual fun inSmallWindow() = false
+@Composable actual fun ServerPage(server: String, page: String, session: String, modifier: Modifier, failed: () -> Unit) {}
 @Composable actual fun OnBack(enabled: Boolean, back: () -> Unit) {}
 @Composable actual fun OnBackGesture(enabled: Boolean, back: suspend (kotlinx.coroutines.flow.Flow<BackSwipe>) -> Unit) {}
 actual fun now(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()

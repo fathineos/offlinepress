@@ -115,3 +115,27 @@ feature('stats: people by whole days', async ({ page, go, shot }) => {
   await page.locator('.account .linkbtn').first().click();
   await page.locator('input[type=email]').waitFor();
 });
+
+// The Android app shows this same page under its own header.
+feature('admin area: inside the Android app', { sources: ['morning'] }, async (app) => {
+  const { page, go, shot } = app;
+  await signIn(app);
+  const root = page.url().split('#')[0];
+  const devices = () => page.evaluate(async () => (await (await fetch('api/stats')).json()).devices);
+  const before = await devices();
+  await page.goto(`${root}?app&lang=el&theme=dark#/admin`);
+  await page.locator('.admin h2, .admin h3').first().waitFor();
+  assert.equal(await page.locator('#bar').isVisible(), false);
+  assert.equal(await page.locator('.stats-head').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'el');
+  await shot('in-app');
+  await page.locator('.admin-tabs a').nth(2).click();
+  await page.waitForFunction(() => location.hash === '#/admin/sources' && document.querySelector('.admin')?.textContent.includes('Morning Paper'));
+  assert.equal(await page.locator('#bar').isVisible(), false, 'still without the header');
+  assert.deepEqual(await devices(), before, 'not another device');
+  await page.goto(`${root}#/sites`);
+  await page.locator('#bar').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en', 'only there');
+  await signOut(app);
+});

@@ -605,7 +605,9 @@
   const KEY = 'op-lang' + (self.OP_NS || '');
 
   /** 'auto' (the device's language) or a code in LANGUAGES. */
-  const choice = (() => { try { const c = localStorage.getItem(KEY); return c && LANGUAGES[c] ? c : 'auto'; } catch { return 'auto'; } })();
+  // Inside the Android app (?app&lang=el&theme=dark#/admin): its language, not this browser's.
+  const inApp = self.location && new URLSearchParams(location.search).has('app') ? new URLSearchParams(location.search) : null;
+  const choice = LANGUAGES[inApp?.get('lang')] ? inApp.get('lang') : (() => { try { const c = localStorage.getItem(KEY); return c && LANGUAGES[c] ? c : 'auto'; } catch { return 'auto'; } })();
   const fromDevice = () => {
     for (const l of navigator.languages?.length ? navigator.languages : [navigator.language || 'en']) {
       const base = String(l).toLowerCase().split('-')[0];
@@ -653,5 +655,5 @@
   const prefs = (self.navigator && (navigator.languages?.length ? navigator.languages : [navigator.language])) || [];
   const locale = prefs.find((l) => l && l.toLowerCase().split('-')[0] === lang) || lang;
 
-  self.OPI18N = { lang, choice, locale, languages: LANGUAGES, dicts, t, ordinal, applyStatic, setLanguage };
+  self.OPI18N = { inApp, lang, choice, locale, languages: LANGUAGES, dicts, t, ordinal, applyStatic, setLanguage };
 })();

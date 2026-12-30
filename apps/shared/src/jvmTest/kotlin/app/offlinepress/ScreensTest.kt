@@ -126,6 +126,14 @@ class ScreensTest {
         app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
     }
 
+    @Test fun adminArea() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER")))
+        assertNull(app.login("test@example.com")); until("signed in") { app.user?.admin == true }
+        app.save(app.settings.copy(theme = "dark", language = "el")); app.go(Screen.Admin); until("the page") { serverPage != null }; delay(400)
+        assertEquals(app.api.base + "?app&lang=el&theme=dark#/admin", serverPage!!.first)
+        serverPage!!.second(); shot("38-admin-failed"); app.save(app.settings.copy(theme = "auto", language = "en")); app.logout().join()
+    }
+
     @Test fun oneSourceByItself() = test {
         until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "evening", "talks"), true)
         until("synced") { app.note?.stays == true && app.progress == null }; app.note = null

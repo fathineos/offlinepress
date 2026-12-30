@@ -89,6 +89,7 @@ import kotlinx.coroutines.*
                                         Screen.Search -> Search(app)
                                         Screen.Options -> Options(app)
                                         is Screen.Show -> Show(app, s.id)
+                                        Screen.Admin -> Admin(app)
                                     }
                                 }
                             }
