@@ -30,7 +30,7 @@ news sites directly (CORS blocks it).
   (ETag / Last-Modified), and most answer "not modified" at once.
 - Podcasts and video channels are a separate run each night, between `MEDIA_HOURS` in Greek time
   (`server/night.js`; once a night, across restarts, and again each hour while the download
-  limits below hold some back). It never holds up news. Downloads and ffmpeg encodes are
+  limits hold some back, see [*Rate limits*](#rate-limits)). It never holds up news. Downloads and ffmpeg encodes are
   limited (`MEDIA_DOWNLOADS`, `ENCODE_CONCURRENCY`), and encodes run at low CPU priority.
 - It sanitises the HTML with DOMPurify, strips related-article and promo blocks, and stores the
   result in SQLite (`data/offlinepress.db`). This uses Node's built-in `node:sqlite`, so there is
@@ -74,12 +74,15 @@ news sites directly (CORS blocks it).
   reports the items it saved to `POST /api/downloads`. Of those the server keeps only the last day each device
   saved something from each source (`source_downloads`). `GET /api/stats` returns the numbers
   (to the admin, or with `Authorization: Bearer <ADMIN_TOKEN>`, as the deploy check does; 403 otherwise).
-- The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
+- **Home:** chips for Unread, Starred, Recommended, Articles, Podcasts and Video, and under them a row
+  with a round icon per source (its initials without one), each with its unread count. The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read
   (it leaves the list, with Undo, unless read items are included).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item marks it read;
   the reader's ✓ marks it unread again.
-- On the *Sites* screen you turn sites on. Each sync pulls only what's new for each site
+- **In an article,** swipe left (or ›) marks it read and opens the next unread one; swipe right stars it. An animated
+  arrow shows the swipe once. The row of buttons (back, text size, star, share, …) is at the top and again at the end.
+- In *Settings* you turn sources on. Turning one on downloads it at once. Each sync pulls only what's new for each site
   (using a per-site cursor) into IndexedDB, then downloads every image those articles use into
   Cache Storage.
 - The service worker serves the app shell and images from the cache, so it all works in
@@ -105,16 +108,16 @@ news sites directly (CORS blocks it).
   going to another page. Greek matches with or without accents and capitals, and in Latin letters too
   (`limnes` finds "Λίμνες"); each word also matches longer words it starts. Podcast episodes
   count too: every episode a show's feed lists, downloaded on the server or not. A result from
-  a source you haven't added asks to add it first; opening one brings that article to the
-  device. A podcast episode or video opens on its own page, where it plays online and
+  a source you haven't added has an *Add* button; opening one brings that article to the
+  device. It starts at 3 letters. A podcast episode or video opens on its own page, where it plays online and
   *Download for offline* keeps it on the device (the server fetches it first if needed).
   Offline, it searches the articles on the device.
-- **👍 / 👎:** each article ends with "Should more people read this article?". The vote is kept
+- **👍 / 👎** at the end of each article: should more people read it? The vote is kept
   on the phone and sent when online (`POST /api/votes`); tapping it again takes it back. The
   **👍 Recommended** chip lists the articles on the device that anyone gave a 👍 in the last
   week (`GET /api/recommended`), most 👍 first, then newest; at most two weeks after an
-  article's first 👍, it leaves the list. They stay on the device while listed. Stats counts the reactions per day, week,
-  month and ever.
+  article's first 👍, it leaves the list. They stay on the device while listed. The admin area counts the reactions
+  (today, 7 days, 30 days, ever).
   Signed in, votes are the account's: one per article, kept on the server and shared by its devices
   (sent and fetched on opening the app, on voting and at each sync; the latest wins).
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
@@ -138,8 +141,10 @@ news sites directly (CORS blocks it).
   progress bar while the server downloads it (and makes its smaller versions), then the share
   sheet: the link plays from your server. Episodes found in search play online before that,
   from the podcast's own host.
-- Read and unread tracking, a *Keep* star (kept articles are never deleted automatically),
-  "next unread", text size and dark mode.
+- Text size and dark mode, in the reader and in *Settings*.
+- **Notices** (the first articles are ready, a source was synced, an episode is loading) come in a bar at the
+  bottom of the screen and never change the page. Once there are articles, a card suggests installing the app, until
+  it's dismissed; on iPhone and iPad, where the browser has no install dialog, it shows the steps.
 - It asks the browser for persistent storage, so Android won't clear your offline articles
   when space runs low.
 
@@ -168,14 +173,19 @@ docker build -t offlinepress .
 docker run -d -p 8080:8080 -v offlinepress-data:/data --name offlinepress offlinepress
 ```
 
-Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn on some sites.
+The image has all it needs (ffmpeg, yt-dlp, a windowless Chromium). Add your settings with `--env-file .env`
+(see below), and `--restart unless-stopped` to keep it running. To serve it under a sub-path, set `BASE_PATH`.
+
+Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app* (on iPhone, Safari's *Share → Add to Home
+Screen*), and turn on some sources. A new server has none: see [*Adding a site*](#adding-a-site).
 
 ## Configuration (environment variables)
 
 | Variable | Default | |
 |---|---|---|
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
-| `DATA_DIR` | `./data` | SQLite database and image cache |
+| `BASE_PATH` | unset | a sub-path the app is served under too, e.g. `/news` behind a proxy that keeps the prefix |
+| `DATA_DIR` | `./data` | the database, pictures, audio and video, sources' icons and the accounts' key |
 | `FETCH_INTERVAL_MIN` | `30` | news; `0` turns off the built-in scheduler (use `npm run fetch` from cron instead) |
 | `MEDIA_HOURS` | `2-7` | podcasts and video channels: fetched overnight between these hours, Greek time; `0` turns it off |
 | `RETENTION_DAYS` | `7` | how long news articles sync to phones (then they are archived) |
@@ -192,7 +202,16 @@ Open the HTTPS URL in Chrome on Android, choose ⋮ → *Install app*, and turn 
 | `MAIL_FROM` | unset | the sender of sign-in emails, e.g. `OfflinePress <news@example.org>` |
 | `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the link in sign-in emails |
 | `ADMIN_EMAILS` | unset | sign-in addresses (comma-separated) that may open the admin area; compared as HMACs, like every address |
-| `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>`; it also reads `GET /api/stats` (else admin only) |
+| `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>`; it also reads `GET /api/stats` and `GET /api/admin/activity` (else admin only) |
+| `SIGNIN_NO_CODE` | unset | `1`: signing in takes only an address, **the admin's too**. For staging, never for a server others can use |
+| `OWN_SOURCES_ONLINE` | unset | `1`, with `NO_EXTERNAL`: adding a source, and the work for added sources, may still go online |
+| `REQUEST_TIMEOUT_MS` | `20000` | how long to wait for another server |
+| `MAX_IMAGE_BYTES` | `4194304` | the biggest picture downloaded (4 MB) |
+| `USER_AGENT` | a Chrome one ending in `OfflinePress/0.1` | what the server calls itself to other sites |
+| `YTDLP` / `CHROMIUM` | set in the image | where yt-dlp and Chromium are |
+
+How often other sites are asked has settings of its own: see [*Rate limits*](#rate-limits) and
+[*Circuit breaker*](#circuit-breaker).
 
 ## Accounts
 
@@ -215,17 +234,17 @@ signed in, it shows the address and its first letter (also offline).
   between the account's devices.
 - To turn it on, set `SMTP_URL` and `MAIL_FROM` in `.env` (and `PUBLIC_URL` if the link's
   address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the
-  server log instead, for trying it locally. Staging sends real emails too (`NO_EXTERNAL`
-  stops `fetch()`, not mail).
+  server log instead, for trying it locally. `NO_EXTERNAL` stops `fetch()`, not mail; staging
+  signs in without a code (`SIGNIN_NO_CODE`), so it sends none.
 
 ### Admin area
 
 For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/admin`). Anyone
 else gets 403 from `/api/admin/*`. Three tabs:
 
-- *Overview*: usage (devices syncing now and waiting, devices that synced today / 7 / 30 days,
-  people per source, 👍👎 reactions); what *Usage stats* in Settings was. On top, *Server is
-  working on*: each download or conversion now (title, source, why: scheduled run, first
+- *Overview*: usage (devices syncing now and waiting, people who synced today / 7 / 30 days,
+  people per source, 👍👎 reactions). *Server is
+  working on* lists each download or conversion now (title, source, why: scheduled run, first
   import or asked for by a device, and its step: MB so far of the size yt-dlp expects, or
   smaller version 1 of 2), what waits in line, and whether a news or media run is going
   (`GET /api/admin/activity`, also with `ADMIN_TOKEN`).
@@ -237,11 +256,13 @@ else gets 403 from `/api/admin/*`. Three tabs:
 - *Sources*: every source the server fetches: its last good sync, the last failure (if the
   last run failed) and when it last worked, articles or episodes stored now, articles ever
   added (`site_status.added_total`, counted per run, started from what's on record), and
-  devices that downloaded from it in 7 and 30 days (the server doesn't know which sources a
+  people who downloaded from it in 7 and 30 days (the server doesn't know which sources a
   phone has on); for sources people added, the accounts that have it. A source being worked on
   says what and at which step. *Add a default source*, at the top, takes any link people may
   add (the same checks, robots.txt's *Add anyway* too) and offers it to everyone, with no
-  limits and no request when it fails; a link someone already added becomes the default.
+  limits and no request when it fails; a link someone already added becomes the default. A picture chosen
+  there becomes the source's round icon (for one that's a default already, paste its link again with the picture).
+  A site that is resting (see [*Circuit breaker*](#circuit-breaker)) says until when.
   A source people added has *Make default*: offered to everyone
   from then on under the same id (phones keep what they have), out of everyone's own list and
   limit (`custom_sources.shared`). One whose feed `sources.json` brings too is folded into that
@@ -251,8 +272,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   why (`GET /api/admin/sources/<id>/log`).
 
 The same for requests from the server's command line, for you or your Claude:
-`docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link>] | decline <id> [<note>]`
-(the source-requests skill).
+`docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link>] | decline <id> [<note>]`.
 
 ### Sources of your own
 
@@ -278,22 +298,11 @@ home page is behind a challenge may still have an open feed. Then:
   after 6 hours). A site that agreed to be read by a real browser, as the admin notes with
   *Permit crawling* in the Sources tab (`browser_permits`, by domain; or `BROWSER_HOSTS`), is then loaded
   with Chromium after a blocked plain try (`server/browser.js`: the same user agent, no
-  disguise, one page at a time, `BROWSER_PER_HOUR` a site, `BROWSER_GAP_SECONDS` apart;
-  no pictures, media or other sites' requests). A slow background crawl does the same for
-  those sites' newest articles nobody opened yet (`CRAWL_PER_HOUR` a site, default 6,
-  and `CRAWL_NIGHT_PER_HOUR`, 30, during `MEDIA_HOURS`, to catch up; on its
-  own budget; of the last `CRAWL_DAYS`; a site that keeps blocking it rests, see below);
-  its tries show in the source's *Log* as *Background crawl*. Video and podcast downloads
-  have the same kind of limits, per site (youtube.com, or the host of a show's audio;
-  `server/throttle.js`): `MEDIA_PER_HOUR` for the scheduled runs (default 6; the rest wait
-  for the next one, an hour later that night, logged as *later*), `MEDIA_REQUEST_PER_HOUR` apart for what devices ask
-  for (default 30; they wait their turn), and `MEDIA_GAP_SECONDS` after each one (20).
-  Both have a circuit breaker per site (`server/breaker.js`): `BREAKER_TRIPS` refusals in a
-  row (default 2; 403, 429, "not a bot", a challenge; not a private video) rest the site
-  `MEDIA_PAUSE_HOURS` / `CRAWL_PAUSE_HOURS` (6); then one try goes through, and if it's
-  refused too the next rest is twice as long, up to `BREAKER_MAX_HOURS` (48). A resting
-  site shows on its sources' rows in the admin area. Otherwise: a feed whose items are
-  mostly audio is a podcast (the server keeps its newest 3 episodes, as for channels).
+  disguise, no pictures, media or other sites' requests). A slow background crawl does the same for
+  those sites' newest articles nobody opened yet (of the last `CRAWL_DAYS`); its tries show in the
+  source's *Log* as *Background crawl*. How often: [*Rate limits*](#rate-limits).
+- A feed whose items are mostly audio is a podcast. The server keeps the newest 3 episodes of podcasts
+  and channels people add.
 - A feed a default already has is that source (the app turns it on). A feed someone added
   before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and
   only they see it (in `/api/sites` and search). Removed by its last person, it goes at once with
@@ -314,8 +323,8 @@ home page is behind a challenge may still have an open feed. Then:
 - Every `fetch()` the server makes (feeds, articles, pictures, episodes) goes to public
   addresses only: private, local and Tailscale ranges are refused, redirects included, so a
   feed can't lead the server into its own network. With `NO_EXTERNAL`, adding a source fails,
-  unless `OWN_SOURCES_ONLINE=1`: then adding one (its feed, and its first fetch) goes online,
-  nothing else does. Staging has it on for now.
+  unless `OWN_SOURCES_ONLINE=1`: then adding one, and the work for added sources, goes online,
+  nothing else does. Staging has it off.
 
 ## Adding a site
 
@@ -347,7 +356,7 @@ the language (`el` → 🇬🇷, `en` → 🇬🇧).
 
 If the site splits its article body into several blocks and Readability keeps only one,
 add a `"contentSelector"` (a CSS selector for the parts of the page that are the article). Some
-sites block automated requests (HTTP 403). Leave them out.
+sites block automated requests (HTTP 403): get the publisher's permission, or leave them out.
 
 ## YouTube channels (video/audio offline)
 
@@ -384,7 +393,7 @@ fetch.
 - `media`: `"video"` (H.264 360p, about 100 MB per hour) or `"audio"` (AAC, about 23 MB per hour)
 - Works with a channel's or a playlist's feed (`?playlist_id=…`).
 - Shorts (under 90 seconds) and live or upcoming streams are skipped.
-- On the phone, *Download videos* can be switched off, and with *Only on Wi-Fi* on, downloads
+- On the phone, *Download videos and podcasts* can be switched off, and with *Only on Wi-Fi* on, downloads
   wait for Wi-Fi even when you sync by hand.
 - To get a channel's id, run `yt-dlp --print channel_id --playlist-items 1 https://www.youtube.com/@handle/videos`.
 
@@ -411,6 +420,73 @@ versions (see the table above). Episode notes become the article text.
 - `"feedType": "nts"`: `feed` is an NTS Radio show's API URL
   (`https://www.nts.live/api/v2/shows/<show>`). The audio is on SoundCloud or Mixcloud,
   so yt-dlp downloads it; the tracklist is added under the episode notes.
+
+## Rate limits
+
+The server asks other sites for little at a time, and spreads it out. All limits are per site.
+
+| What | Limit | Setting (default) |
+|---|---|---|
+| News: feeds and article pages | so many requests at once to one site; a feed is asked only for changes | `FETCH_CONCURRENCY` (4) |
+| Limited-access articles: the one plain try | 3 seconds between two | fixed |
+| The same with Chromium, when someone opens one | pages an hour | `BROWSER_PER_HOUR` (30) |
+| Background crawl, by day | pages an hour, evenly spread; `0` turns the crawl off | `CRAWL_PER_HOUR` (6) |
+| Background crawl, during `MEDIA_HOURS` | pages an hour, to catch up | `CRAWL_NIGHT_PER_HOUR` (30) |
+| Chromium pages, opened and crawled together | seconds between two; one page at a time over all sites | `BROWSER_GAP_SECONDS` (20) |
+| Podcast and video downloads by the nightly run (and a source's first import) | downloads an hour | `MEDIA_PER_HOUR` (6) |
+| Podcast and video downloads devices ask for | downloads an hour, counted apart from the run's | `MEDIA_REQUEST_PER_HOUR` (30) |
+| All podcast and video downloads | seconds from one's end to the next one's start | `MEDIA_GAP_SECONDS` (20) |
+
+Chromium is only for sites that agreed to it: *Permit crawling* in the admin area, or `BROWSER_HOSTS`
+(comma-separated hosts). The crawl looks at articles of the last `CRAWL_DAYS` (3).
+
+For downloads, "site" is youtube.com for videos, and for podcasts the host of the audio files, so shows
+on the same host share one limit (`server/throttle.js`). At the limit:
+
+- the **nightly run** leaves the rest for its next go, an hour later the same night (*Log* says "later");
+- a **device's request** waits for its turn;
+- an **article** someone opened stays a teaser for now and isn't counted as tried; the app asks again later.
+
+The counts are kept in memory for an hour, so a restart starts them afresh.
+
+People have limits too: 10 sign-in emails an hour to an address and from an IP, one a minute
+(see *Accounts*); 10 sources each, and 20 tries an hour to add one (see *Sources of your own*). One device
+syncs at a time.
+
+## Circuit breaker
+
+When a site refuses us, asking again and again only makes it worse. So podcast and video downloads, and
+the background crawl, have a circuit breaker per site (for the crawl, per source; `server/breaker.js`):
+
+```
+          BREAKER_TRIPS refusals in a row            the rest is over
+ working ─────────────────────────────────▶ resting ─────────────────▶ one try
+    ▲                                          ▲                        │    │
+    │                                          └── refused: twice as long ───┘
+    └───────────────────────── it worked ───────────────────────────────┘
+```
+
+- **Refusals** are HTTP 403 and 429, "not a bot", and "checking your browser" pages. For the crawl, any
+  HTTP error or failed browser page counts. A private video or a broken file says nothing about the site, so it doesn't.
+- **Resting,** the site isn't asked at all: scheduled downloads wait for a later run, a device's request fails with
+  the time the rest ends, and the crawl skips the site.
+- **The one try** after a rest decides: if it works, everything is back to normal; if it's refused, the next
+  rest is twice as long, up to the maximum.
+- The source's row in the admin area shows "resting until …", and the server log says when a rest starts and
+  when the site works again.
+
+| Setting | Default | |
+|---|---|---|
+| `BREAKER_TRIPS` | `2` | refusals in a row before a site rests |
+| `MEDIA_PAUSE_HOURS` | `6` | the first rest, for downloads |
+| `CRAWL_PAUSE_HOURS` | `6` | the first rest, for the background crawl |
+| `BREAKER_MAX_HOURS` | `48` | the longest rest |
+
+With the defaults the rests are 6, 12, 24 and then 48 hours. This too is kept in memory: after a restart
+every site is tried again.
+
+News feeds have no breaker: they're asked every `FETCH_INTERVAL_MIN`, and an article page that fails
+3 times isn't asked for again while its failure is on record.
 
 ## Releases
 
@@ -454,7 +530,8 @@ folder), not part of this repo; a source without one shows its initials. `npm ru
 It listens on `127.0.0.1:8081` under `/newsbeta`, with its own volume (`offlinepress-staging-data`) and the same
 `.env`, and never contacts another server (`NO_EXTERNAL=1`): no news or media fetches, no
 picture or episode downloads, no yt-dlp. It serves what the copy gave it; rebuild its data to
-bring newer articles over. Its stats start empty.
+bring newer articles over. Its stats start empty. Signing in takes no code there (`SIGNIN_NO_CODE=1`), it keeps
+one episode per show, and it has icons of its own (`public/icons/beta/`).
 
 - **Sample** (the default, and what its first start builds): the live data cut down to
   `STAGING_SITES` (ids; default: the news site, podcast and video channel with the most
@@ -482,7 +559,8 @@ area's tabs, is downloaded only when an admin opens them.
 
 ## Tests
 
-`npm test` tries the app in Chromium and Firefox, as it is in the working folder. It needs only
+`npm test` tries the app in Chromium and Firefox, as it is in the working folder. A change nobody sees in
+the app (server, database) needs only Chromium: `BROWSERS=chromium npm test`. It needs only
 Docker: it builds the app, starts a throwaway server per browser with made-up sources
 (`test/seed.mjs`) and no way out to the internet, and opens it from a test image that has both
 browsers (`test/Dockerfile`). The live and staging servers aren't touched.
@@ -540,14 +618,22 @@ fails.
   episode the server hasn't downloaded (its notes, and `media.streamUrl` to play it from the
   podcast's host)
 - `GET /api/article?id=`: one whole article
+- `POST /api/article/full?id=`: a limited-access article someone opened, tried whole: `{state}`: `full` (with `article`), `blocked`, `later` (a limit) or `no`
+- `GET /api/episodes?site=<id>`: every episode a show lists, `stored` when the server has it; `listing: true` while the list is being fetched
+- `POST /api/episodes/prepare` `{ids}`: episodes a device wants: the ready ones, and how far the others are
+- `POST /api/sync` `{op}`: a device's place in line (`join`, `beat`, `done`, `leave`; `x-op-device` header)
+- `POST /api/downloads` `{ids}`: what a device saved (`x-op-device` header)
 - `POST /api/login {email, lang}` → `{id}` (an email with a code and a link is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie; `GET`/`POST /auth/email?t=` (the email's link)
 - `GET /api/me`: `{signIn, user: {id, since, admin?} or null, requests?}`; `POST /api/logout`
 - `POST /api/sources {url}` (signed in) → `{source, name, builtin?}` or `{error}` (`url`, `private`, `unreachable`, `notfound`, `blocked`, `nofeed`, `empty`, `unreadable`, `spotify`, `ytvideo`, `limit`, `limit-video`, `limit-audio`, `wait`, `off`), with `request: <id>` when it waits for the admin; `DELETE /api/sources/<id>`, `DELETE /api/sources/requests/<id>`. `/api/sites` marks them `custom: true`
-- Admin only: `GET /api/admin/requests[?all]`, `POST /api/admin/requests/<id> {action: 'add', url?} | {action: 'decline', note?}`, `GET /api/admin/sources`
+- Admin only: `GET /api/admin/requests[?all]`, `POST /api/admin/requests/<id> {action: 'add', url?} | {action: 'decline', note?}`, `GET /api/admin/sources`, `POST /api/admin/sources {url}` (a new default), and for one source under `/api/admin/sources/<id>`: `GET …/log`, `POST …/default` (make it one), `POST …/browser {on}` (permit crawling), `PUT …/logo` (its icon, the picture as the body)
+- Admin, or `ADMIN_TOKEN`: `GET /api/stats`, `GET /api/admin/activity`
 - `GET /a/<id>/<slug>`: one article as a page of its own (the share link; `<slug>` is its title in words). `a/<id>`, a wrong slug and the older `s/<slug>` and `s/<id>` links redirect there. In the app an article is `#/a/<id>/<slug>`, and `#/a/<id>` works too.
-- `GET /img/<hash>[?q=low]`: a proxied, cached image (high quality, or low with `?q=low`)
-- `GET /media/<file>`: a downloaded video or audio file (supports Range requests)
-- `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two
+- `GET /img/<hash>[?q=medium|low]`: a proxied, cached image (high quality unless asked otherwise)
+- `GET /media/<file>[?q=medium|low]`: a downloaded video or audio file (supports Range requests)
+- `GET /logo/<source id>.webp`: a source's icon
+- `GET /api/health`: `{ok: true}`, for a monitor
+- `POST /api/fetch`: starts a fetch run now; `?only=news` or `?only=media` for one of the two (`ADMIN_TOKEN`, if set)
 
 ## Later
 
