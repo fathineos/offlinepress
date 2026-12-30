@@ -20,7 +20,7 @@ export async function drawTab(tab, box, from) {
   };
   if (tab === 'overview') await statsTab(box);
   else if (tab === 'sources') await adminSourcesTab(box, await load('api/admin/sources'));
-  else { const d = await load('api/admin/requests?all'); await adminRequestsTab(box, d.requests, d.failures || []); }
+  else { const d = await load('api/admin/requests?all'); await adminRequestsTab(box, d.requests, d.failures || [], d.helper); }
 }
 
 /** A section's title in the admin area, the same in every tab. */
@@ -69,7 +69,7 @@ function askWho() {
 }
 
 /** Links people asked for: the reason it failed, their last tries, and add (that link or another) or decline. */
-async function adminRequestsTab(box, list, failures) {
+async function adminRequestsTab(box, list, failures, helper) {
   const pending = list.filter((r) => r.status === 'pending'), done = list.filter((r) => r.status !== 'pending');
   const STATUS = { added: t('Added'), declined: t('Declined'), cancelled: t('Cancelled by them') };
   const card = (r) => {
@@ -106,12 +106,50 @@ async function adminRequestsTab(box, list, failures) {
       if (who) act({ action: 'add', everyone: who === 'all', url: link.value.trim(), note: note.value }, add);
     } }, t('Add'));
     const decline = h('button', { class: 'btn secondary', type: 'button', onclick: () => act({ action: 'decline', note: note.value }, decline) }, t('Decline'));
+    // A suggested feed: from Apple's directory by itself, or from Claude when asked. It only fills in the form.
+    const tip = h('div', { class: 'tip', role: 'status' });
+    const ask = h('button', { class: 'linkbtn', type: 'button', disabled: !helper, onclick: () => askClaude() }, t('Check with Claude'));
+    const showTip = (s) => {
+      const busy = s && ['waiting', 'running'].includes(s.state);
+      ask.disabled = busy || !helper;
+      tip.replaceChildren(...(!s ? [] : busy ? [h('p', {}, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('Claude is checking…'))]
+        : s.state === 'failed' ? [h('p', {}, t('Claude couldn’t check it. Try again.')), s.why ? h('p', { class: 'hint small' }, s.why) : null]
+          : [h('p', {}, h('strong', {}, s.by === 'apple' ? t('Found in Apple Podcasts') : { can_add: t('Claude: it can be added'), cannot_add: t('Claude: it can’t be added') }[s.verdict] || t('Claude: not sure')),
+            s.name ? ` · ${s.name}` : null),
+          s.why ? h('p', { class: 'hint small' }, s.why) : null,
+          s.feed ? h('p', { class: 'hint small detail' }, s.feed) : null]).filter(Boolean));
+      if (busy || !s?.feed || s.verdict !== 'can_add') return;
+      if (s.have && !have.value) { have.value = s.have; have.dispatchEvent(new Event('change')); }
+      else if (!s.have && link.value === r.input) { link.value = s.feed; icon.check(); }
+    };
+    const wait = async () => { // until Claude has answered, or the page is left
+      for (;;) {
+        await new Promise((done) => setTimeout(done, 2000));
+        if (!tip.isConnected) return;
+        try {
+          const { suggestion: s } = await (await fetch(`api/admin/requests/${r.id}/check`, { cache: 'no-store' })).json();
+          showTip(s);
+          if (!['waiting', 'running'].includes(s?.state)) return;
+        } catch { /* offline for a moment: ask again */ }
+      }
+    };
+    const askClaude = async () => {
+      showTip({ state: 'waiting' });
+      let s;
+      try { s = await (await fetch(`api/admin/requests/${r.id}/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: OPI18N.lang }) })).json(); } catch { s = { error: 'failed' }; }
+      showTip(s.error ? { state: 'failed', why: s.error === 'helper' ? t('Its helper isn’t running on the computer.') : null } : s);
+      if (!s.error) wait();
+    };
+    showTip(r.suggestion);
+    if (['waiting', 'running'].includes(r.suggestion?.state)) wait();
     return h('div', { class: 'panel request' },
       h('p', {}, h('a', { href: /^https?:\/\//i.test(r.input) ? r.input : 'https://' + r.input, target: '_blank', rel: 'noopener noreferrer nofollow' }, r.input)),
       h('p', { class: 'hint small' }, `${when(r.created_at)} · ${t(SOURCE_ERROR_LABEL[r.error] || r.error)} · ${t.n(r.has, '{n} source of their own', '{n} sources of their own')}`),
       r.detail ? h('p', { class: 'hint small detail' }, r.detail) : null,
       r.tries?.length ? h('details', {}, h('summary', {}, t('Their last tries')), h('ul', { class: 'tries' }, r.tries.map((x) =>
         h('li', {}, `${when(x.at)} · ${x.input} · ${x.error || t('added')}${x.detail ? ` · ${x.detail}` : ''}`)))) : null,
+      tip,
+      h('p', { class: 'hint small' }, ask, helper ? null : ` · ${t('Its helper isn’t running on the computer.')}`),
       h('label', { class: 'field' }, h('span', {}, t('A source already here')), have),
       h('label', { class: 'field' }, h('span', {}, t('Link or feed to add')), link),
       icon.el,

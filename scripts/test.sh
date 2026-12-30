@@ -35,7 +35,7 @@ docker network create --internal "$APP" >/dev/null
 run() {
   app=$APP-$1
   docker run -d --name "$app" --network "$APP" -v "$PWD/test/seed.mjs:/seed.mjs:ro" \
-    -e NO_EXTERNAL=1 -e FETCH_INTERVAL_MIN=0 -e SIGNIN_NO_CODE=1 -e ADMIN_EMAILS=test@example.com \
+    -e NO_EXTERNAL=1 -e FETCH_INTERVAL_MIN=0 -e SIGNIN_NO_CODE=1 -e ADMIN_EMAILS=test@example.com -e ADMIN_TOKEN=test-token \
     offlinepress:test sh -c 'node /seed.mjs && exec node server/index.js' >/dev/null
   i=0
   until docker exec "$app" node -e "fetch('http://localhost:8080/api/sites').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" 2>/dev/null; do

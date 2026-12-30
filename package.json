@@ -15,6 +15,7 @@
     "check-i18n": "node scripts/check-i18n.mjs",
     "test": "sh scripts/test.sh",
     "staging": "sh scripts/staging.sh",
+    "claude-helper": "node scripts/claude-helper.mjs",
     "icons": "node scripts/icons.mjs",
     "logos": "sh scripts/logos.sh"
   },

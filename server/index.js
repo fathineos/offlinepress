@@ -20,7 +20,8 @@ import { mediaDue, parseHours } from './night.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { logoOf, readLogo, saveLogo } from './logos.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves, findIcons } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves, helperThere, suggestionFor, findIcons } from './sources.js';
+import { askAppleForWaiting, askClaude, claudeSaid, nextForHelper } from './suggest.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -438,8 +439,8 @@ async function apiDownloads(req, res) {
 }
 
 /** The admin's (signed in), or a deploy script's with ADMIN_TOKEN (waiting for syncingNow = 0). */
-const mayReadStats = (req) => isAdmin(userOf(req))
-  || Boolean(process.env.ADMIN_TOKEN && req.headers.authorization === `Bearer ${process.env.ADMIN_TOKEN}`);
+const hasToken = (req) => Boolean(process.env.ADMIN_TOKEN && req.headers.authorization === `Bearer ${process.env.ADMIN_TOKEN}`);
+const mayReadStats = (req) => isAdmin(userOf(req)) || hasToken(req);
 
 /** Today, the last 7 days and the last 30, today included: when each began (whole days, Greek time). */
 const periods = (now) => [dayStart(now), dayStart(now, 6), dayStart(now, 29)];
@@ -656,7 +657,7 @@ const server = http.createServer(async (req, res) => {
   }
   res.setHeader('x-robots-tag', 'noindex'); // search engines: list nothing from here
   try {
-    count(req, res, url.pathname);
+    if (!url.pathname.startsWith('/api/helper/')) count(req, res, url.pathname);
     if (req.method === 'OPTIONS') return send(req, res, 204, '', CORS);
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
@@ -696,11 +697,21 @@ const server = http.createServer(async (req, res) => {
       if (!mayReadStats(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
       return send(req, res, 200, adminActivity(), { 'cache-control': 'no-store' });
     }
+    // The helper that runs Claude for the admin (scripts/claude-helper.mjs), with ADMIN_TOKEN.
+    if (url.pathname.startsWith('/api/helper/') && req.method === 'POST') {
+      if (!hasToken(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
+      if (url.pathname === '/api/helper/next') {
+        const job = await nextForHelper(res);
+        return res.destroyed ? undefined : job ? send(req, res, 200, job, { 'cache-control': 'no-store' }) : res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      }
+      const [status, body] = claudeSaid(url.pathname.slice('/api/helper/'.length), await readJson(req, 4096));
+      return send(req, res, status, body, { 'cache-control': 'no-store' });
+    }
     // The admin area: ADMIN_EMAILS, signed in.
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(userOf(req))) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
       if (url.pathname === '/api/admin/requests' && req.method === 'GET') {
-        return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures() }, { 'cache-control': 'no-store' });
+        return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures(), helper: helperThere() }, { 'cache-control': 'no-store' });
       }
       const sl = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/log$/);
       if (sl && req.method === 'GET') {
@@ -740,6 +751,12 @@ const server = http.createServer(async (req, res) => {
       const md = url.pathname.match(/^\/api\/admin\/sources\/(c[a-f0-9]{8})\/default$/);
       if (md && req.method === 'POST') {
         const [status, body] = makeDefault(md[1]);
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
+      const ck = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})\/check$/);
+      if (ck && req.method === 'GET') return send(req, res, 200, { suggestion: suggestionFor(ck[1]) }, { 'cache-control': 'no-store' });
+      if (ck && req.method === 'POST') {
+        const [status, body] = askClaude(ck[1], (await readJson(req, 4096))?.lang);
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
       const ar = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})$/);
@@ -805,6 +822,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 importDefaults(); // before anything looks at the sources; stops the start if it can't
+askAppleForWaiting();
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }

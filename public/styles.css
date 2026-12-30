@@ -466,6 +466,9 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .admin .request .btn:disabled { opacity: .4; cursor: default; }
 .admin .request input:disabled { opacity: .45; }
 .admin .request .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
+.admin .request .tip:empty { display: none; }
+.admin .request .tip { padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.admin .request .tip .spin { display: inline-block; vertical-align: -2px; margin-right: 8px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 .admin .request details { font-size: .8rem; color: var(--muted); }
 .admin .tries { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .admin-tabs a.chip { text-decoration: none; }

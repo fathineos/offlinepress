@@ -253,6 +253,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   feed you found) and adds it for them through the same checks; or picks *A source already here*, for one you added as
   a default, perhaps from another link. For a link, *Add* asks who it's for: only that person, or everyone (it becomes a default). *Decline* refuses it. A message is optional with each, and they see it.
   The same icon picker is there; without an icon, a source shows two letters of its name.
+  Each may have a suggested feed, filled in for you (see [*Suggested feeds*](#suggested-feeds)).
   Below, *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
   limits, typos), with the reason (`source_imports`).
 - *Sources*: every source the server fetches: its last good sync, the last failure (if the
@@ -276,6 +277,39 @@ else gets 403 from `/api/admin/*`. Three tabs:
 
 The same for requests from the server's command line, for you or your Claude:
 `docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link or default source's id> [<message>]] | decline <id> [<message>]`.
+
+### Suggested feeds
+
+For a link that waits in *Requested sources*, `server/suggest.js` keeps one suggestion
+(`source_suggestions`). It only fills in the form: you still press *Add*, and the same checks run.
+
+- **Apple's podcast directory**, by itself when the request comes in: it looks for the show's name as
+  the link has it (`…/the-money-show/`), and takes only a show whose name has all of it. Apple gets
+  those words, nothing else.
+- **Check with Claude**, only when you press it. The container has no Claude sign-in, so a small helper
+  runs outside it, on a computer signed in to [Claude Code](https://code.claude.com/docs): `npm run claude-helper`
+  (add server addresses to serve others than `127.0.0.1:8080`). It waits for a press (`POST /api/helper/next`, with
+  `ADMIN_TOKEN`), runs `claude -p` once and sends the answer back; it uses that account's allowance. Claude gets
+  the link and the server's error, never who asked. The link and its pages come from strangers, so Claude has web search
+  and page reading only: no commands, files or settings. Not running, the button is off and says so.
+
+To keep the helper running, a systemd user service (`~/.config/systemd/user/offlinepress-claude.service`),
+then `systemctl --user enable --now offlinepress-claude`:
+
+```ini
+[Unit]
+Description=OfflinePress: Check with Claude
+
+[Service]
+WorkingDirectory=/path/to/offlinepress
+Environment=PATH=/path/to/claude's/folder:/usr/bin:/bin
+ExecStart=/path/to/node scripts/claude-helper.mjs
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+```
 
 ### Sources of your own
 

@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, APP } from '../lib.mjs';
 
 const signIn = async ({ page, go }, email) => {
   await go('#/sites');
@@ -83,6 +83,31 @@ feature('requests: answered with a source already here, and a message', { source
   await page.waitForSelector('#view > *');
   await page.waitForTimeout(1200);
   assert.equal(await bar.count(), 0, 'told once');
+  await signOut(app);
+});
+
+// "Check with Claude": the test plays the helper (scripts/claude-helper.mjs), so no Claude runs.
+feature('requests: check with Claude fills in the form', async (app) => {
+  const { page, go, shot } = app;
+  const helper = (path, body) => fetch(new URL('api/helper/' + path, APP), { method: 'POST',
+    headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  assert.equal((await fetch(new URL('api/helper/next', APP), { method: 'POST' })).status, 403, 'the token is needed');
+  const work = helper('next'); // held until the button is pressed
+  await signIn(app, 'test@example.com');
+  await go('#/admin/requests');
+  const card = page.locator('.request', { hasText: 'paper.example/hills' });
+  const ask = card.getByRole('button', { name: 'Check with Claude' }), link = card.locator('input').first();
+  await ask.click();
+  const job = await (await work).json();
+  assert.equal(job.input, 'https://www.paper.example/hills/');
+  assert.ok(!('user_id' in job), 'never who asked');
+  await card.getByText('Claude is checking…').waitFor();
+  assert.ok(await ask.isDisabled());
+  assert.equal((await helper(job.id, { verdict: 'can_add', feed: 'https://feeds.example/hills', name: 'Hills', why: 'The show’s own feed; nothing new since July.' })).status, 200);
+  await card.getByText('Claude: it can be added').waitFor();
+  assert.equal(await link.inputValue(), 'https://feeds.example/hills');
+  await shot('request-claude');
+  assert.equal((await helper(job.id, { verdict: 'can_add' })).status, 409, 'answered once');
   await signOut(app);
 });
 

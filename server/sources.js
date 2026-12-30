@@ -20,6 +20,7 @@ import { db } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchOne, loadSites, purgeSite, shortDescription } from './fetcher.js';
 import { listVideos, youtubePage } from './youtube.js';
+import { askApple, helperThere, suggestionOf } from './suggest.js';
 import { fetchWithTimeout, log } from './util.js';
 
 const MAX_PER_USER = 10; // sources one person can have, of which…
@@ -583,6 +584,7 @@ async function adding(userId, body, request, asDefault = false) {
       if (!had) {
         q.addRequest.run(out.request, userId, input, code, String(e.message).slice(0, 1000), Date.now());
         log(`sources: request ${out.request} waits for the admin`);
+        askApple(out.request, input); // a suggestion for them, meanwhile
       }
     }
     return [code === 'failed' ? 500 : 400, out];
@@ -686,8 +688,17 @@ export function cancelRequest(userId, id) {
 
 /** GET /api/admin/requests[?all]: waiting first, then answered; with the person's last tries. */
 export function listRequests(all) {
-  return q.requests.all(all ? 'all' : 'pending').map((r) => ({ ...r, tries: r.status === 'pending' ? q.triesOf.all(r.user_id) : undefined }));
+  return q.requests.all(all ? 'all' : 'pending').map((r) => (r.status !== 'pending' ? r
+    : { ...r, tries: q.triesOf.all(r.user_id), suggestion: suggestionFor(r.id) }));
 }
+
+/** A request's suggested feed; `have`: the default source that has it already. */
+export function suggestionFor(id) {
+  const s = suggestionOf(id);
+  const have = s?.feed && loadSites().find((x) => !x.custom && sameFeed(x.feed, s.feed));
+  return have ? { ...s, have: have.id } : s;
+}
+export { helperThere };
 
 /** GET /api/admin/requests: also the failed tries of the last 30 days that aren't requests. */
 export const listFailures = () => q.failures.all(Date.now() - 30 * 86400e3);
