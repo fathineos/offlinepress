@@ -159,7 +159,7 @@ async function robotsRules(origin) {
           if (val && (key === 'allow' || key === 'disallow')) cur.rules.push({ allow: key === 'allow', path: val });
         }
       }
-      const ours = groups.filter((g) => g.agents.some((a) => a !== '*' && 'offlinepress'.includes(a)));
+      const ours = groups.filter((g) => g.agents.includes('offlinepress'));
       rules = (ours.length ? ours : groups.filter((g) => g.agents.includes('*'))).flatMap((g) => g.rules);
     }
   } catch (e) {
