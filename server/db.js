@@ -72,6 +72,12 @@ db.exec(`
     people  INTEGER NOT NULL,
     PRIMARY KEY (day, site_id)
   ) WITHOUT ROWID;
+  -- How many people synced, by day (Greek time): accounts, and devices not signed in. 90 days.
+  CREATE TABLE IF NOT EXISTS people_days (
+    day   TEXT PRIMARY KEY,
+    users INTEGER NOT NULL,
+    anon  INTEGER NOT NULL
+  ) WITHOUT ROWID;
   -- Requests by day (Greek time) and kind, in a sync or not (traffic.js): how many, how many a
   -- limit would have refused, how many from bots and scripts, and the most from one address.
   CREATE TABLE IF NOT EXISTS traffic (
@@ -395,6 +401,12 @@ export const q = {
     SELECT d.day, d.site_id, COUNT(DISTINCT ${PERSON}) FROM source_downloads d LEFT JOIN devices v ON v.id = d.device
     WHERE d.day = ? GROUP BY d.site_id
     ON CONFLICT(day, site_id) DO UPDATE SET people = max(people, excluded.people)`),
+  // ?1: today, ?2: when it began. Counted anew each time: a device may sign in during the day.
+  countPeopleDay: db.prepare(`INSERT INTO people_days (day, users, anon)
+    SELECT ?1, COUNT(DISTINCT user_id), COUNT(*) FILTER (WHERE user_id IS NULL) FROM devices WHERE last_seen >= ?2
+    ON CONFLICT(day) DO UPDATE SET users = excluded.users, anon = excluded.anon`),
+  prunePeopleDays: db.prepare('DELETE FROM people_days WHERE day < ?'),
+  peopleDays: db.prepare('SELECT day, users, anon FROM people_days WHERE day >= ? ORDER BY day'),
   pruneDownloadDays: db.prepare('DELETE FROM download_days WHERE day < ?'),
   downloadDays: db.prepare('SELECT day, site_id, people FROM download_days WHERE day >= ? ORDER BY day'),
   addTraffic: db.prepare(`INSERT INTO traffic (day, kind, sync, requests, over, bots, peak) VALUES (?, ?, ?, ?, ?, ?, ?)

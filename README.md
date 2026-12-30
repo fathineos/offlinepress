@@ -242,7 +242,7 @@ signed in, it shows the address and its first letter (also offline).
 For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/admin`). Anyone
 else gets 403 from `/api/admin/*`. Three tabs:
 
-- *Overview*: usage (devices syncing now and waiting, people who synced today / 7 / 30 days,
+- *Overview*: usage (devices syncing now and waiting, a graph of the people who synced by day, signed in or not (`people_days`),
   a graph of the people per source by day (`download_days`: only the number, 90 days), 👍👎 reactions). *Server is
   working on* lists each download or conversion now (title, source, why: scheduled run, first
   import or asked for by a device, and its step: MB so far of the size yt-dlp expects, or

@@ -64,7 +64,8 @@ const MIN = 60e3;
 for (const [i, at] of [now, dayStart(now, 6) + MIN, dayStart(now, 6) - MIN, dayStart(now, 29) + MIN, dayStart(now, 29) - MIN].entries()) {
   db.prepare('INSERT INTO source_downloads (site_id, device, day) VALUES (?, ?, ?)').run('soon', `phone-${i}`, ymd(at));
 }
-// The downloads graph: people by day, three weeks up to yesterday.
+// The graphs: people by day, three weeks up to yesterday.
+for (let back = 20; back > 0; back--) db.prepare('INSERT INTO people_days (day, users, anon) VALUES (?, ?, ?)').run(ymd(dayStart(now, back)), 2 + (back * 3) % 5, 4 + (back * 5) % 7);
 for (let back = 20; back > 0; back--) for (const [i, site] of ['morning', 'evening', 'talks', 'clips'].entries()) {
   db.prepare('INSERT INTO download_days (day, site_id, people) VALUES (?, ?, ?)').run(ymd(dayStart(now, back)), site, (back * (i + 2)) % (9 - i));
 }

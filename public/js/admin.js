@@ -424,15 +424,13 @@ async function statsTab(box) {
       return;
     }
     if (!here() || !box.isConnected) return;
-    const d = s.devices;
-    const tile = (n, label) => h('div', { class: 'tile' }, h('b', {}, String(n)), h('span', {}, label));
     box.replaceChildren(
       h('div', { class: 'tiles' },
         h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)),
           h('span', {}, s.syncingNow === 1 ? t('device syncing now') : t('devices syncing now')), syncEnd(s)),
         h('div', { class: 'tile now' }, h('b', {}, String(s.waiting ?? 0)), h('span', {}, [t('waiting in line'), s.typicalSyncSeconds ? t('a sync takes about {n} min', { n: Math.max(1, Math.round(s.typicalSyncSeconds / 60)) }) : null].filter(Boolean).join(' · ')))),
       ...activitySection(s.activity),
-      ...peopleSection(s, d, tile),
+      ...peopleSection(s, box.clientWidth),
       ...votesSection(s.votes),
       ...trafficSection(s.traffic, num),
       ...downloadsSection(s, box.clientWidth),
@@ -442,8 +440,8 @@ async function statsTab(box) {
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
 }
 
-// The downloads graph's choices, kept while the page refreshes: days shown, the source picked, the day pointed at.
-const graph = { period: 'month', source: null, day: null };
+// Each graph's choices, kept while the page refreshes: days shown, the line picked, the day pointed at.
+const graphs = { people: { period: 'month', line: null, day: null }, downloads: { period: 'month', line: null, day: null } };
 const LINES = 6; // sources with a colour of their own (.line-1 to .line-6 in styles.css); the others are grey
 /** An SVG element. */
 const sv = (tag, attrs, ...children) => {
@@ -453,15 +451,13 @@ const sv = (tag, attrs, ...children) => {
   return el;
 };
 
-/** People who downloaded, a line per source by day; the list under it names them, and picks one out. */
-function downloadsSection(s, width) {
-  const { days: all, sites } = s.downloads, by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
-  const show = (v) => v.toLocaleString(OPI18N.locale), label = (x) => x.short || x.name;
-  const sum = (id) => (sites[id] || []).reduce((n, v) => n + v, 0);
-  // Colours go by people in the whole 30 days, as the list does, so they stay when the period changes.
-  const month = (id) => by[id]?.month || 0;
-  const ranked = app.catalog.filter((x) => sum(x.id)).sort((x, y) => month(y.id) - month(x.id) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name));
-  const colour = new Map(ranked.map((x, i) => [x.id, i < LINES ? `line-${i + 1}` : 'line-rest']));
+/**
+ * Lines by day, all in one graph; the list under it names them, with the period's number, and picks one out.
+ * lines: [{ id, name, lang, cls, values (one a day), week, month }], in the order of their colours.
+ */
+function lineGraph(which, { title, hint, about, empty, days: all, lines, note }, width) {
+  const graph = graphs[which], show = (v) => v.toLocaleString(OPI18N.locale);
+  const sum = (x) => x.values.reduce((n, v) => n + v, 0);
   const PERIODS = [['week', t('7 days')], ['month', t('30 days')]];
   const box = h('div', { class: 'panel graph' }), list = h('ul', { class: 'graph-list' });
   const chips = PERIODS.map(([p, name]) => h('button', { class: 'chip', type: 'button', onclick: () => { graph.period = p; graph.day = null; draw(); } }, name));
@@ -469,31 +465,31 @@ function downloadsSection(s, width) {
   function draw() {
     chips.forEach((c, i) => c.setAttribute('aria-pressed', String(PERIODS[i][0] === graph.period)));
     const days = graph.period === 'week' ? all.slice(-7) : all, from = all.length - days.length;
-    const n = (x) => by[x.id]?.[graph.period] || 0;
-    const some = ranked.filter((x) => sites[x.id].slice(from).some(Boolean));
-    if (graph.source && !some.some((x) => x.id === graph.source)) graph.source = null;
-    list.replaceChildren(...[...some].sort((x, y) => n(y) - n(x) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name)).map((x) => h('li', {},
-      h('button', { type: 'button', class: colour.get(x.id), 'aria-pressed': String(graph.source === x.id), 'data-site': x.id,
-        onclick: () => { graph.source = graph.source === x.id ? null : x.id; draw(); list.querySelector(`[data-site="${x.id}"]`)?.focus(); } },
-        h('span', { class: 'key', 'aria-hidden': 'true' }), h('span', { class: 'name', lang: x.lang }, label(x)), h('b', {}, show(n(x)))))));
-    if (!some.length) { box.replaceChildren(h('p', { class: 'hint' }, t('Nobody downloaded in this time.'))); return; }
+    const n = (x) => x[graph.period] || 0;
+    const some = lines.filter((x) => x.values.slice(from).some(Boolean));
+    if (graph.line && !some.some((x) => x.id === graph.line)) graph.line = null;
+    list.replaceChildren(...[...some].sort((x, y) => n(y) - n(x) || sum(y) - sum(x) || x.name.localeCompare(y.name)).map((x) => h('li', {},
+      h('button', { type: 'button', class: x.cls, 'aria-pressed': String(graph.line === x.id), 'data-line': x.id,
+        onclick: () => { graph.line = graph.line === x.id ? null : x.id; draw(); list.querySelector(`[data-line="${x.id}"]`)?.focus(); } },
+        h('span', { class: 'key', 'aria-hidden': 'true' }), h('span', { class: 'name', lang: x.lang }, x.name), h('b', {}, show(n(x)))))));
+    if (!some.length) { box.replaceChildren(h('p', { class: 'hint' }, empty)); return; }
 
     const W = Math.max(280, width - 26), H = 230, L = 26, R = 10, T = 12, B = 24;
-    const top = Math.max(...some.flatMap((x) => sites[x.id].slice(from)));
+    const top = Math.max(...some.flatMap((x) => x.values.slice(from)));
     const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((v) => top / v <= 5) || Math.ceil(top / 5), max = Math.ceil(top / step) * step;
     const X = (i) => (days.length > 1 ? L + (i * (W - L - R)) / (days.length - 1) : (L + W - R) / 2), Y = (v) => T + (1 - v / max) * (H - T - B);
     const date = (d, o) => new Date(d + 'T12:00:00').toLocaleDateString(OPI18N.locale, o);
-    const g = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('People who downloaded from each source, by day.') });
+    const g = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': about });
     for (let v = 0; v <= max; v += step) g.append(sv('line', { class: 'grid', x1: L, x2: W - R, y1: Y(v), y2: Y(v) }), sv('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end' }, show(v)));
     const every = Math.ceil(days.length / Math.max(2, Math.floor((W - L) / 58)));
     days.forEach((d, i) => { if ((days.length - 1 - i) % every === 0) g.append(sv('text', { x: X(i), y: H - 6, 'text-anchor': days.length > 1 && i === days.length - 1 ? 'end' : 'middle' }, date(d, { day: 'numeric', month: 'short' }))); });
     const at = sv('line', { class: 'cross', y1: T, y2: H - B });
     g.append(at);
     // The grey ones first, the strongest over them, the picked one on top.
-    const order = [...some].reverse().sort((x, y) => (x.id === graph.source) - (y.id === graph.source));
+    const order = [...some].reverse().sort((x, y) => (x.id === graph.line) - (y.id === graph.line));
     for (const x of order) {
-      const v = sites[x.id].slice(from), cls = `${colour.get(x.id)}${graph.source ? (graph.source === x.id ? ' picked' : ' dim') : ''}`;
-      const line = sv('g', { class: cls, 'data-site': x.id }, sv('polyline', { points: v.map((p, i) => `${X(i)},${Y(p)}`).join(' ') }));
+      const v = x.values.slice(from), cls = `${x.cls}${graph.line ? (graph.line === x.id ? ' picked' : ' dim') : ''}`;
+      const line = sv('g', { class: cls, 'data-line': x.id }, sv('polyline', { points: v.map((p, i) => `${X(i)},${Y(p)}`).join(' ') }));
       if (days.length <= 14) v.forEach((p, i) => line.append(sv('circle', { cx: X(i), cy: Y(p), r: 3 })));
       g.append(line);
     }
@@ -504,10 +500,10 @@ function downloadsSection(s, width) {
       at.style.display = tip.style.display = i == null ? 'none' : '';
       if (i == null) return;
       at.setAttribute('x1', X(i)); at.setAttribute('x2', X(i));
-      const rows = some.map((x) => [x, sites[x.id][from + i]]).filter(([x, v]) => v || x.id === graph.source)
-        .sort((a, b) => (b[0].id === graph.source) - (a[0].id === graph.source) || b[1] - a[1]);
+      const rows = some.map((x) => [x, x.values[from + i]]).filter(([x, v]) => v || x.id === graph.line)
+        .sort((a, b) => (b[0].id === graph.line) - (a[0].id === graph.line) || b[1] - a[1]);
       tip.replaceChildren(h('strong', {}, date(days[i], { weekday: 'short', day: 'numeric', month: 'short' })),
-        ...rows.slice(0, 6).map(([x, v]) => h('span', { class: colour.get(x.id) }, h('span', { class: 'key' }), h('span', { class: 'name' }, label(x)), h('b', {}, show(v)))),
+        ...rows.slice(0, 6).map(([x, v]) => h('span', { class: x.cls }, h('span', { class: 'key' }), h('span', { class: 'name' }, x.name), h('b', {}, show(v)))),
         rows.length > 6 ? h('span', {}, t('and {n} more', { n: rows.length - 6 })) : rows.length ? '' : h('span', {}, t('Nobody')));
       tip.classList.toggle('left', X(i) > W / 2);
     };
@@ -516,7 +512,7 @@ function downloadsSection(s, width) {
     const under = (e) => {
       const r = g.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
       const far = (x) => {
-        const p = sites[x.id].slice(from).map((v, i) => [X(i), Y(v)]);
+        const p = x.values.slice(from).map((v, i) => [X(i), Y(v)]);
         if (p.length === 1) return Math.hypot(px - p[0][0], py - p[0][1]);
         return Math.min(...p.slice(1).map(([bx, by_], i) => {
           const [ax, ay] = p[i], dx = bx - ax, dy = by_ - ay, along = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
@@ -530,7 +526,7 @@ function downloadsSection(s, width) {
     g.addEventListener('click', (e) => {
       const ids = under(e);
       if (!ids.length) return;
-      graph.source = ids[ids.indexOf(graph.source) + 1] || null;
+      graph.line = ids[ids.indexOf(graph.line) + 1] || null;
       draw();
     });
     g.addEventListener('pointermove', (e) => { point(near(e)); g.style.cursor = under(e).length ? 'pointer' : ''; });
@@ -540,13 +536,34 @@ function downloadsSection(s, width) {
     point(days.includes(graph.day) ? days.indexOf(graph.day) : null);
   }
   draw();
-  return [
-    adminTitle(t('Downloads')),
-    h('p', { class: 'hint' }, t('People who downloaded from each source, by day.')),
-    h('div', { class: 'graph-periods', role: 'group', 'aria-label': t('Downloads') }, chips),
+  return [h('section', { 'data-graph': which },
+    adminTitle(title),
+    hint ? h('p', { class: 'hint' }, hint) : null,
+    h('div', { class: 'graph-periods', role: 'group', 'aria-label': title }, chips),
     box, list,
-    ranked.length ? h('p', { class: 'hint small' }, t('The number is people in the whole period, each once. Tap a source or a line to pick it out.')) : null,
-  ].filter(Boolean);
+    note && lines.length ? h('p', { class: 'hint small' }, note) : null)];
+}
+
+/** People who downloaded, a line per source. */
+function downloadsSection(s, width) {
+  const { days, sites } = s.downloads, by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
+  const sum = (id) => (sites[id] || []).reduce((n, v) => n + v, 0), month = (id) => by[id]?.month || 0;
+  // Colours go by people in the whole 30 days, as the list does, so they stay when the period changes.
+  const lines = app.catalog.filter((x) => sum(x.id)).sort((x, y) => month(y.id) - month(x.id) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name))
+    .map((x, i) => ({ id: x.id, name: x.short || x.name, lang: x.lang, cls: i < LINES ? `line-${i + 1}` : 'line-rest', values: sites[x.id], week: by[x.id]?.week, month: month(x.id) }));
+  return lineGraph('downloads', { title: t('Downloads'), hint: t('People who downloaded from each source, by day.'), about: t('People who downloaded from each source, by day.'),
+    empty: t('Nobody downloaded in this time.'), days, lines, note: t('The number is people in the whole period, each once. Tap a source or a line to pick it out.') }, width);
+}
+
+/** People who synced, an account once however many devices it's on: all, signed in and not. */
+function peopleSection(s, width) {
+  const { days, users, anon } = s.peopleDays, { week, month } = s.people;
+  const line = (id, name, n, values, of) => ({ id, name, cls: `line-${n}`, values, week: of(week), month: of(month) });
+  return lineGraph('people', { title: t('People who synced'), about: t('People who synced, by day.'), empty: t('Nobody synced in this time.'), days, lines: [
+    line('all', t('Total'), 1, users.map((n, i) => n + anon[i]), (p) => p.users + p.anon),
+    line('users', t('With an account'), 2, users, (p) => p.users),
+    line('anon', t('Without an account'), 3, anon, (p) => p.anon),
+  ] }, width);
 }
 
 /** Requests to the server, and what limits per address would have refused (they only count, for now). */
@@ -637,22 +654,6 @@ function activitySection(a) {
       runs.length ? h('div', { class: 'row' }, h('span', { class: 'label' }, h('small', {}, runs.join(' · ')))) : null)
       : h('p', { class: 'hint' }, t('Nothing: no downloads or runs right now.')),
   ].filter(Boolean);
-}
-
-/**
- * Stats: people who synced, an account once however many devices it's on, split into
- * signed in and not; devices as before when the server doesn't count people yet.
- */
-function peopleSection(s, d, tile) {
-  if (!s.people) return [adminTitle(t('Devices that synced')),
-    h('div', { class: 'tiles' }, tile(d.today, t('today')), tile(d.week, t('7 days')), tile(d.month, t('30 days')), tile(d.total, t('ever')))];
-  const cell = (p, label) => h('div', { class: 'tile' }, h('b', {}, String(p.users + p.anon)), h('span', {}, label),
-    h('span', { class: 'tile-note' }, t('{users} signed in · {anon} not', { users: p.users, anon: p.anon })));
-  const P = s.people;
-  return [
-    adminTitle(t('People who synced')),
-    h('div', { class: 'tiles pairs' }, cell(P.today, t('today')), cell(P.week, t('7 days')), cell(P.month, t('30 days')), cell(P.total, t('ever'))),
-  ];
 }
 
 /** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */

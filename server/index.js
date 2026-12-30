@@ -353,12 +353,19 @@ const lastRequest = new Map(); // device -> time of its last sync request (for "
 const SYNCING_MS = 90e3;
 
 /** Note a request from a syncing device. Returns its id, or null. */
+function countPeople(now) {
+  q.countPeopleDay.run(ymd(now), dayStart(now));
+  q.prunePeopleDays.run(ymd(dayStart(now, 90)));
+}
 function seen(req) {
   const d = req.headers['x-op-device'];
   if (typeof d !== 'string' || !DEVICE.test(d)) return null;
   const now = Date.now(), prev = lastRequest.get(d) || 0;
   lastRequest.set(d, now);
-  if (now - prev > 60e3) q.touchDevice.run(d, now, userOf(req)); // at most once a minute per device, with its account
+  if (now - prev > 60e3) { // at most once a minute per device, with its account
+    q.touchDevice.run(d, now, userOf(req));
+    countPeople(now);
+  }
   touch(d, now);
   return d;
 }
@@ -466,6 +473,7 @@ function apiStats(req, res) {
     kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
       q.groupStats.get(...days, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
     downloads: downloadsByDay(now),
+    peopleDays: peopleByDay(now),
     // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     traffic: trafficStats(days),
@@ -473,10 +481,20 @@ function apiStats(req, res) {
   }, { 'cache-control': 'no-store' });
 }
 
+/** The last 30 days, today included, from `first` (the first one counted) on. */
+function daysFrom(first, now) {
+  const days = [];
+  if (first) for (let back = 29; back >= 0; back--) { const d = ymd(dayStart(now, back)); if (d >= first) days.push(d); }
+  return days;
+}
+/** People who synced on each of those days: { days, users: [3, …], anon: [1, …] }. */
+function peopleByDay(now) {
+  const rows = q.peopleDays.all(ymd(dayStart(now, 29))), days = daysFrom(rows[0]?.day, now), by = new Map(rows.map((r) => [r.day, r]));
+  return { days, users: days.map((d) => by.get(d)?.users || 0), anon: days.map((d) => by.get(d)?.anon || 0) };
+}
 /** People per source on each of the last 30 days (from the first one counted): { days: ['2026-12-30', …], sites: { id: [3, …] } }. */
 function downloadsByDay(now) {
-  const rows = q.downloadDays.all(ymd(dayStart(now, 29))), days = [];
-  if (rows.length) for (let back = 29; back >= 0; back--) { const d = ymd(dayStart(now, back)); if (d >= rows[0].day) days.push(d); }
+  const rows = q.downloadDays.all(ymd(dayStart(now, 29))), days = daysFrom(rows[0]?.day, now);
   const sites = {};
   for (const r of rows) (sites[r.site_id] ||= days.map(() => 0))[days.indexOf(r.day)] = r.people;
   return { days, sites };
@@ -833,7 +851,8 @@ const server = http.createServer(async (req, res) => {
 
 importDefaults(); // before anything looks at the sources; stops the start if it can't
 askAppleForWaiting();
-q.countDownloadDay.run(ymd(Date.now())); // the graph has today from the start
+q.countDownloadDay.run(ymd(Date.now())); // the graphs have today from the start
+countPeople(Date.now());
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }
