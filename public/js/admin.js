@@ -42,6 +42,32 @@ function syncEnd(s) {
 
 const when = (ts) => new Date(ts).toLocaleString(OPI18N.locale, { dateStyle: 'medium', timeStyle: 'short' });
 
+/** Who gets the link: 'user', 'all', or null when it's closed. */
+function askWho() {
+  return new Promise((resolve) => {
+    const from = document.activeElement;
+    const end = (who) => { back.remove(); removeEventListener('keydown', key, true); removeEventListener('hashchange', close); from?.focus?.(); resolve(who); };
+    const close = () => end(null);
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      if (e.key !== 'Tab') return;
+      const all = [...back.querySelectorAll('button')], at = all.indexOf(document.activeElement); // stays in the sheet
+      e.preventDefault(); all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+    };
+    const user = h('button', { class: 'btn', type: 'button', onclick: () => end('user') }, t('For this user'));
+    const back = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === back) close(); } },
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Who is it for?') },
+        h('h3', {}, t('Who is it for?')),
+        h('div', { class: 'sheet-choices' }, user,
+          h('button', { class: 'btn', type: 'button', onclick: () => end('all') }, t('For everyone')),
+          h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Cancel')))));
+    document.body.append(back);
+    addEventListener('keydown', key, true);
+    addEventListener('hashchange', close);
+    user.focus();
+  });
+}
+
 /** Links people asked for: the reason it failed, their last tries, and add (that link or another) or decline. */
 async function adminRequestsTab(box, list, failures) {
   const pending = list.filter((r) => r.status === 'pending'), done = list.filter((r) => r.status !== 'pending');
@@ -60,11 +86,15 @@ async function adminRequestsTab(box, list, failures) {
       try { out = await (await fetch(`api/admin/requests/${r.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); }
       catch { out = { error: 'failed' }; }
       btn.disabled = false;
-      if (out.status === 'added' || out.status === 'declined') { toast(out.status === 'added' ? t('Added {name}', { name: out.name }) : t('Declined')); render(); return; }
+      if (out.status === 'added' || out.status === 'declined') { toast(out.status === 'added' ? t('Added {name}', { name: out.name }) : t('Declined')); if (body.everyone) await refreshCatalog(); render(); return; }
       msg.className = 'err';
       msg.textContent = `${t('Not added')}: ${out.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: out.max }) : t(SOURCE_ERROR_LABEL[out.error] || SOURCE_ERROR_LABEL.failed)}`;
     };
-    const add = h('button', { class: 'btn', type: 'button', onclick: () => act({ action: 'add', ...(have.value ? { source: have.value } : { url: link.value.trim() }), note: note.value }, add) }, t('Add'));
+    const add = h('button', { class: 'btn', type: 'button', onclick: async () => {
+      if (have.value) return act({ action: 'add', source: have.value, note: note.value }, add); // everyone has it already
+      const who = await askWho();
+      if (who) act({ action: 'add', everyone: who === 'all', url: link.value.trim(), note: note.value }, add);
+    } }, t('Add'));
     const decline = h('button', { class: 'btn secondary', type: 'button', onclick: () => act({ action: 'decline', note: note.value }, decline) }, t('Decline'));
     return h('div', { class: 'panel request' },
       h('p', {}, h('a', { href: /^https?:\/\//i.test(r.input) ? r.input : 'https://' + r.input, target: '_blank', rel: 'noopener noreferrer nofollow' }, r.input)),

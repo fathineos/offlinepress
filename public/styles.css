@@ -378,6 +378,7 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
   background: var(--card); color: var(--ink); width: 100%; max-width: 520px; border-radius: 16px 16px 0 0;
   padding: 20px 20px calc(16px + env(safe-area-inset-bottom)); line-height: 1.45;
 }
+.sheet-choices { display: grid; gap: 8px; margin-top: 14px; }
 .sheet-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* What's new */
@@ -462,8 +463,9 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .admin .request .detail { font-family: ui-monospace, monospace; font-size: .75rem; }
 .admin .request .field { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
 .admin .request input, .admin .request select { min-width: 0; max-width: 100%; font: inherit; font-size: 1rem; color: var(--ink); background: var(--paper); border: 1px solid var(--faint); border-radius: 10px; padding: 10px 12px; }
+.admin .request .btn:disabled { opacity: .4; cursor: default; }
 .admin .request input:disabled { opacity: .45; }
-.admin .request .actions { display: flex; gap: 8px; margin-top: 4px; }
+.admin .request .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
 .admin .request details { font-size: .8rem; color: var(--muted); }
 .admin .tries { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .admin-tabs a.chip { text-decoration: none; }

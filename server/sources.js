@@ -612,8 +612,10 @@ export const listFailures = () => q.failures.all(Date.now() - 30 * 86400e3);
 /**
  * The admin answers a request. {action: 'add', url}: add that link (the one
  * pasted, or the feed they found) for the person, as if they had pasted it:
- * the same checks, robots.txt (unless ignoreRobots) and blocks included. {action: 'add', source}: a default that's here already, whatever link it came
- * from. {action: 'decline'}. `note`, with any of them: a message the person sees.
+ * the same checks, robots.txt (unless ignoreRobots) and blocks included; with
+ * everyone: true it becomes a default, not just theirs. {action: 'add', source}: a default
+ * that's here already, whatever link it came from. {action: 'decline'}. `note`, with
+ * any of them: a message the person sees.
  */
 export async function answerRequest(id, body) {
   const r = q.request.get(id);
@@ -633,7 +635,7 @@ export async function answerRequest(id, body) {
     log(`sources: request ${id} answered with ${s.id}`);
     return [200, { source: s.id, name: s.name, status: 'added' }];
   }
-  const [status, out] = await online.run(true, () => add(r.user_id, { url: body.url || r.input, ignoreRobots: body.ignoreRobots === true }, r));
+  const [status, out] = await online.run(true, () => add(r.user_id, { url: body.url || r.input, ignoreRobots: body.ignoreRobots === true }, r, body.everyone === true));
   if (!out.source) return [status, out]; // still pending: the admin sees why, and may try another link
   q.resolve.run('added', out.source, note, Date.now(), id);
   log(`sources: request ${id} added as ${out.source}`);

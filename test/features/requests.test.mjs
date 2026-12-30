@@ -18,14 +18,31 @@ feature('requests: answered with a source already here, and a message', { source
   const bar = page.locator('.note-bar[data-kind=answered]');
   await signIn(app, 'test@example.com');
   await go('#/admin/requests');
-  const card = page.locator('.request', { hasText: 'paper.example/podcasts/test-talks' });
+  const card = page.locator('.request', { has: page.locator('p > a', { hasText: 'paper.example/podcasts/test-talks' }) });
+  await card.waitFor();
   const [have, link] = [card.locator('select'), card.locator('input').first()];
+  // For everyone: asked of the server, which is offline here, so it says no and the request stays.
+  const add = card.getByRole('button', { name: 'Add', exact: true }), ask = page.getByRole('dialog', { name: 'Who is it for?' });
+  await add.click();
+  await shot('request-who');
+  await page.keyboard.press('Escape');
+  assert.equal(await ask.count(), 0, 'closed, nothing sent');
+  const sent = page.waitForRequest((r) => r.url().includes('api/admin/requests/') && r.method() === 'POST');
+  await add.click();
+  await ask.getByRole('button', { name: 'For everyone' }).click();
+  assert.deepEqual((({ action, everyone: all, url }) => [action, all, url])((await sent).postDataJSON()), ['add', true, 'https://www.paper.example/podcasts/test-talks/']);
+  await card.locator('.err', { hasText: 'Not added' }).waitFor();
+  const sent2 = page.waitForRequest((r) => r.url().includes('api/admin/requests/') && r.method() === 'POST');
+  await add.click();
+  await ask.getByRole('button', { name: 'For this user' }).click();
+  assert.equal((await sent2).postDataJSON().everyone, false);
+  await card.locator('.err', { hasText: 'Not added' }).waitFor();
   await have.selectOption({ label: 'Test Talks' });
   assert.ok(await link.isDisabled(), 'a source here needs no link');
   await card.locator('input').nth(1).fill('Its page has no feed, so we used the show\u2019s own.');
   await shot('request-answer');
-  await card.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.waitForFunction(() => /No links wait for you/.test(document.querySelector('#view').innerText));
+  await add.click(); // not asked: everyone has it
+  await card.waitFor({ state: 'detached' });
   assert.match(await page.locator('.admin .panel .row', { hasText: 'paper.example' }).innerText(), /Added · Test Talks/);
   assert.equal(await bar.count(), 0, 'nothing for the admin');
   await signOut(app);
