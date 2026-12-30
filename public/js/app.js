@@ -556,6 +556,8 @@ const getFilter = () => ({ all: 'unread', saved: 'starred', read: 'unread' })[se
 const getWithRead = () => sessionStorage.getItem('withRead') === '1';
 
 const isChip = (f) => ['unread', 'starred', 'recommended'].includes(f) || f.startsWith('kind:');
+/** The chip a chosen source is under: Starred shows its starred ones, and so on. */
+const getBase = () => sessionStorage.getItem('chip') || 'unread';
 /** Home's row of sources, under the chips: how far it is scrolled, kept when the list is drawn again. */
 let sourcesScroll = 0;
 /** A source's circle, without an icon: two letters ("The Daily News" → DN, "Zebra" → ZE), in a colour that stays its own. */
@@ -586,7 +588,7 @@ await loadRecommended();
 addEventListener('op-recommended', async () => {
   const before = [...recommended.keys()].join();
   await loadRecommended();
-  if (route().name === 'home' && (getFilter() === 'recommended' || before !== [...recommended.keys()].join())) {
+  if (route().name === 'home' && ([getFilter(), getBase()].includes('recommended') || before !== [...recommended.keys()].join())) {
     await renderHome(scrollY);
   }
 });
@@ -596,6 +598,10 @@ addEventListener('op-recommended', async () => {
  * "Include read". Recommended is ordered most 👍 first, then newest.
  */
 function applyFilter(list, f, withRead = false) {
+  if (!isChip(f)) {
+    const its = list.filter((a) => a.siteId === f), base = getBase();
+    return applyFilter(its, ['starred', 'recommended'].includes(base) ? base : 'unread', withRead);
+  }
   if (f === 'starred') return list.filter((a) => a.starred);
   const pool = withRead ? list : list.filter((a) => !a.read);
   if (f === 'recommended') {
@@ -603,7 +609,6 @@ function applyFilter(list, f, withRead = false) {
       .sort((x, y) => recommended.get(y.id).up - recommended.get(x.id).up || y.publishedAt - x.publishedAt);
   }
   if (f.startsWith('kind:')) return pool.filter((a) => articleKind(a) === f.slice(5));
-  if (f !== 'unread') return pool.filter((a) => a.siteId === f);
   return pool;
 }
 
@@ -684,9 +689,16 @@ let moreRows = null; // watches for the end of the list drawn so far
 async function renderHome(y = 0) {
   const all = await OPDB.listArticles();
   if (leftPage('home')) return;
-  const filter = getFilter();
-  const switchable = filter !== 'unread' && filter !== 'starred';
-  if (filter === 'recommended') OPSync.refreshRecommended(); // newest votes, when online
+  let filter = getFilter();
+  if (isChip(filter)) sessionStorage.setItem('chip', filter);
+  let base = getBase();
+  // A chosen source with nothing under that chip any more: its articles, or for Starred and Recommended the whole chip.
+  if (!isChip(filter)) {
+    if (base.startsWith('kind:') && !all.some((a) => a.siteId === filter && articleKind(a) === base.slice(5))) sessionStorage.setItem('chip', base = 'unread');
+    if (['starred', 'recommended'].includes(base) && !applyFilter(all, filter, true).length) sessionStorage.setItem('filter', filter = base);
+  }
+  const switchable = filter !== 'unread' && base !== 'starred';
+  if (base === 'recommended') OPSync.refreshRecommended(); // newest votes, when online
   const withRead = getWithRead() && switchable;
 
   if (!settings.sites.length && !all.length) {
@@ -708,7 +720,7 @@ async function renderHome(y = 0) {
     const small = h('small', {});
     counters.push(() => { const n = count(); small.textContent = n === 0 && id !== 'unread' ? '' : n; });
     return h('button', {
-      class: 'chip', type: 'button', 'aria-pressed': String(filter === id),
+      class: 'chip', type: 'button', 'aria-pressed': String(base === id),
       onclick: () => choose(id),
     }, label, small);
   };
@@ -718,10 +730,10 @@ async function renderHome(y = 0) {
 
   // ★ Starred only shows while something is starred (or it is the current filter).
   const starredChip = chip('starred', [h('span', { class: 'star-glyph' }, '★'), ' ' + t('Starred')], () => all.filter((a) => a.starred).length);
-  counters.push(() => { starredChip.hidden = filter !== 'starred' && !all.some((a) => a.starred); });
+  counters.push(() => { starredChip.hidden = base !== 'starred' && !all.some((a) => a.starred); });
   // 👍 Recommended likewise: only while something on this device is recommended.
   const recommendedChip = chip('recommended', '👍 ' + t('Recommended'), unreadOf((a) => recommended.has(a.id)));
-  counters.push(() => { recommendedChip.hidden = filter !== 'recommended' && !all.some((a) => recommended.has(a.id)); });
+  counters.push(() => { recommendedChip.hidden = base !== 'recommended' && !all.some((a) => recommended.has(a.id)); });
 
   const chips = h('div', { class: 'chips', role: 'toolbar', 'aria-label': t('Filter') },
     chip('unread', t('Unread'), () => all.filter((a) => !a.read).length),
@@ -729,27 +741,21 @@ async function renderHome(y = 0) {
     recommendedChip,
     kindsPresent.length > 1 ? kindsPresent.map(([k, label]) => chip('kind:' + k, label, unreadOf((a) => articleKind(a) === k))) : null);
 
-  // The sources: a row of circles under the chips. On a type's chip, only that type's,
+  // The sources: a row of circles under every chip, those with something under it,
   // also once one of them is chosen; "All" (or the chosen one again) goes back to that chip.
   const source = isChip(filter) ? null : filter;
-  if (!source) sessionStorage.setItem('chip', filter);
-  let base = filter;
-  if (source) {
-    base = sessionStorage.getItem('chip') || 'unread';
-    if (base.startsWith('kind:') && !all.some((a) => a.siteId === source && articleKind(a) === base.slice(5))) base = 'unread';
-  }
-  const ofKind = (a) => !base.startsWith('kind:') || articleKind(a) === base.slice(5);
-  const listed = sitesWithArticles.filter((id) => all.some((a) => a.siteId === id && ofKind(a)));
+  const under = (a) => (base === 'starred' ? a.starred : base === 'recommended' ? recommended.has(a.id) : !base.startsWith('kind:') || articleKind(a) === base.slice(5));
+  const listed = sitesWithArticles.filter((id) => all.some((a) => a.siteId === id && under(a)));
   const circle = (id, face, label, count, on) => {
     const badge = h('small', {});
     counters.push(() => { const n = count(); badge.textContent = n > 999 ? '999+' : n; badge.hidden = !n; });
     return h('button', { class: 'source', type: 'button', 'aria-pressed': String(on), title: label, onclick: () => choose(on ? base : id) },
       face, h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
   };
-  const sources = listed.length < 2 && !source ? null : h('div', { class: 'sources', role: 'toolbar', 'aria-label': t('Sources'),
+  const sources = !source && (!listed.length || sitesWithArticles.length < 2) ? null : h('div', { class: 'sources', role: 'toolbar', 'aria-label': t('Sources'),
     onscroll: (e) => { sourcesScroll = e.target.scrollLeft; } },
     circle(base, h('span', { class: 'source-face all', 'aria-hidden': 'true' }, svg('M4 6h16M4 12h16M4 18h16')), t('All'), () => applyFilter(all, base, withRead && base !== 'unread').length, !source),
-    listed.map((id) => circle(id, sourceFace(id), siteShort(id), unreadOf((a) => a.siteId === id && ofKind(a)), id === source)));
+    listed.map((id) => circle(id, sourceFace(id), siteShort(id), () => all.filter((a) => a.siteId === id && under(a) && (withRead || base === 'starred' || !a.read)).length, id === source)));
 
   const setWithRead = (on) => { sessionStorage.setItem('withRead', on ? '1' : '0'); scrollTo(0, 0); render(); };
   const includeRead = !switchable ? null : h('label', { class: 'include-read' },
@@ -828,7 +834,7 @@ async function renderHome(y = 0) {
 
   const list = h('ul', { class: 'list' });
   let day = null;
-  const byVotes = filter === 'recommended'; // ordered by 👍, so no day headings
+  const byVotes = base === 'recommended'; // ordered by 👍, so no day headings
   let drawn = 0;
   /** The next rows, at the end of the list. */
   const drawMore = () => {
@@ -871,7 +877,7 @@ async function renderHome(y = 0) {
 
   const notYet = !all.length || (source && !all.some((a) => a.siteId === source)); // nothing of it on this device
   const coming = notYet && source && (addQueue.has(source) || importWait.has(source) || syncing?.only?.includes(source));
-  const caughtUp = !notYet && filter !== 'starred' && !withRead;
+  const caughtUp = !notYet && base !== 'starred' && !withRead;
   const body = shown.length ? list : h('div', { class: 'empty' },
     h('h2', {}, caughtUp ? t('All caught up') : notYet ? t('No articles yet') : t('Nothing here')),
     h('p', {}, caughtUp ? t('Nothing unread here.') : !notYet ? t('Try another filter.') : coming ? t('Its latest are downloading now.') : navigator.onLine ? t('Tap sync to download articles from your sites.') : t('Connect to the internet once to download articles.')),
@@ -1512,6 +1518,7 @@ function matchSources(text) {
 /** Show one source's articles on the home page; none: everyone's. */
 function goToSource(id) {
   if (id) sessionStorage.setItem('filter', id); else sessionStorage.removeItem('filter');
+  if (id) sessionStorage.setItem('chip', 'unread'); // all of it, whatever chip was in use
   document.querySelector('.note-bar[data-kind="synced"]')?.remove(); // it led here
   sessionStorage.setItem('scroll', '0');
   if (route().name === 'home') { scrollTo(0, 0); render(); } else location.hash = '#/';
