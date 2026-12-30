@@ -585,8 +585,7 @@ function serveMedia(req, res, name, quality) {
 async function serveImage(req, res, h, quality) {
   const img = await getImage(h, quality === 'low' || quality === 'medium' ? quality : 'high');
   if (!img) return send(req, res, 404, { error: 'not found' }, CORS);
-  const buf = fs.readFileSync(img.file);
-  send(req, res, 200, buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
+  send(req, res, 200, img.buf, { ...CORS, 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' });
 }
 
 /**

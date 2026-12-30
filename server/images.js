@@ -173,15 +173,24 @@ export function imageSize(h, quality) {
   try { return fs.statSync(variantFile(h, quality)).size; } catch { return null; }
 }
 
-/** Return { file, type } for an image at the given quality, making them on first request. */
+/** A picture's bytes and type, or null when it isn't there. Not the …Sync calls: a phone syncing asks
+ *  for many at once, and a slow disk would hold up everyone else's requests. */
+async function read(file) {
+  try {
+    const [buf, type] = await Promise.all([fs.promises.readFile(file), fs.promises.readFile(file + '.type', 'utf8')]);
+    return { buf, type };
+  } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
+
+/** Return { buf, type } for an image at the given quality, making them on first request. */
 export async function getImage(h, quality = 'high') {
   if (!/^[a-f0-9]{24}$/.test(h) || !Object.hasOwn(QUALITIES, quality)) return null;
-  const hit = cached(variantFile(h, quality));
+  const hit = await read(variantFile(h, quality));
   if (hit) return hit;
   // Archived: only the low version is kept, whatever quality was asked for.
-  if (q.getImage.get(h)?.demoted) return cached(variantFile(h, 'low'));
+  if (q.getImage.get(h)?.demoted) return read(variantFile(h, 'low'));
   if (!(await prepared(h))) return null;
-  return cached(variantFile(h, quality));
+  return read(variantFile(h, quality));
 }
 
 /**
