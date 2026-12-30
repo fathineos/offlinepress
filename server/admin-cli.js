@@ -31,7 +31,7 @@ if (cmd === 'requests') {
   print({ status, ...out });
   if (status >= 400) code = 1;
 } else {
-  console.error('usage: admin-cli.js defaults | remove-default <source id> | requests [--all] | add <request id> [<link or default source's id> [<message>]] | decline <request id> [<note>]');
+  console.error('usage: admin-cli.js defaults | remove-default <source id> | requests [--all] | add <request id> [<link, or id of a default source> [<message>]] | decline <request id> [<note>]');
   code = 2;
 }
 process.exit(code); // the imports keep the process alive
