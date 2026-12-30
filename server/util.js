@@ -4,7 +4,7 @@ import { config } from './config.js';
 /**
  * A key that is the same for one picture at different sizes, as sites name
  * them: photo.jpg, photo-980x642.jpg, photo-scaled.jpg, photo-ogimage.jpg,
- * photo-1.jpg, …/standard/240/… and …/standard/1024/… (BBC).
+ * photo-1.jpg, …/standard/240/… and …/standard/1024/….
  */
 export function samePictureKey(src) {
   try {
