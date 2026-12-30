@@ -412,6 +412,7 @@ export function purgeSite(site) {
     q.dropSiteEpisodes.run(site.id);
     q.dropSiteStatus.run(site.id);
     q.dropSiteDownloads.run(site.id);
+    q.dropSiteDownloadDays.run(site.id);
     q.dropSiteVotes.run(site.id);
     if (site.feed) q.dropFeedCache.run(site.feed);
     db.exec('COMMIT');

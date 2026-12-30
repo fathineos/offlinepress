@@ -64,6 +64,14 @@ db.exec(`
     day     TEXT NOT NULL,
     PRIMARY KEY (site_id, device)
   ) WITHOUT ROWID;
+  -- How many people downloaded from each source, by day (Greek time), for the admin's graph:
+  -- only the number, 90 days.
+  CREATE TABLE IF NOT EXISTS download_days (
+    day     TEXT NOT NULL,
+    site_id TEXT NOT NULL,
+    people  INTEGER NOT NULL,
+    PRIMARY KEY (day, site_id)
+  ) WITHOUT ROWID;
   -- Requests by day (Greek time) and kind, in a sync or not (traffic.js): how many, how many a
   -- limit would have refused, how many from bots and scripts, and the most from one address.
   CREATE TABLE IF NOT EXISTS traffic (
@@ -339,6 +347,7 @@ export const q = {
   dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
   dropSiteStatus: db.prepare('DELETE FROM site_status WHERE site_id = ?'),
   dropSiteDownloads: db.prepare('DELETE FROM source_downloads WHERE site_id = ?'),
+  dropSiteDownloadDays: db.prepare('DELETE FROM download_days WHERE site_id = ?'),
   dropSiteVotes: db.prepare('DELETE FROM votes WHERE site_id = ?'),
   dropFeedCache: db.prepare('DELETE FROM feed_cache WHERE url = ?'),
   deleteImage: db.prepare('DELETE FROM images WHERE hash = ?'),
@@ -380,6 +389,14 @@ export const q = {
   addDownload: db.prepare(`INSERT INTO source_downloads (site_id, device, day)
     SELECT site_id, ?1, ?2 FROM articles WHERE id = ?3
     ON CONFLICT(site_id, device) DO UPDATE SET day = excluded.day WHERE excluded.day > day`), // one write a day
+  // Today's people per source, from the table above (it has everyone whose last day is today).
+  // Never lowered: two devices may turn out to be one person's.
+  countDownloadDay: db.prepare(`INSERT INTO download_days (day, site_id, people)
+    SELECT d.day, d.site_id, COUNT(DISTINCT ${PERSON}) FROM source_downloads d LEFT JOIN devices v ON v.id = d.device
+    WHERE d.day = ? GROUP BY d.site_id
+    ON CONFLICT(day, site_id) DO UPDATE SET people = max(people, excluded.people)`),
+  pruneDownloadDays: db.prepare('DELETE FROM download_days WHERE day < ?'),
+  downloadDays: db.prepare('SELECT day, site_id, people FROM download_days WHERE day >= ? ORDER BY day'),
   addTraffic: db.prepare(`INSERT INTO traffic (day, kind, sync, requests, over, bots, peak) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(day, kind, sync) DO UPDATE SET requests = requests + excluded.requests, over = over + excluded.over,
     bots = bots + excluded.bots, peak = max(peak, excluded.peak)`),

@@ -303,6 +303,40 @@ audio.player { background: transparent; }
 .stats-sub { font-size: 1rem; margin: 16px 0 8px; } /* a part of the section above it */
 @media (max-width: 480px) { .tiles.pairs { grid-template-columns: repeat(2, 1fr); } } /* people, reactions: their notes need the width */
 .stats-kind { font: 600 .75rem/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+.graph-periods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+/* The downloads graph: a line per source, the first six in colour. Told apart also by the list under it. */
+:root { --l1: #257de0; --l2: #f47230; --l3: #00b894; --l4: #f2a600; --l5: #ee7fac; --l6: #008a17; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --l1: #338ced; --l2: #e76624; --l3: #00a888; --l4: #d28e05; --l5: #e24d8b; --l6: #0aac23; } }
+:root[data-theme="dark"] { --l1: #338ced; --l2: #e76624; --l3: #00a888; --l4: #d28e05; --l5: #e24d8b; --l6: #0aac23; }
+.line-1 { --line: var(--l1); } .line-2 { --line: var(--l2); } .line-3 { --line: var(--l3); }
+.line-4 { --line: var(--l4); } .line-5 { --line: var(--l5); } .line-6 { --line: var(--l6); }
+.line-rest { --line: color-mix(in srgb, var(--muted) 55%, var(--card)); }
+.graph { padding: 12px; }
+.graph .hint { margin: 0; }
+.graph-area { position: relative; }
+.graph svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.graph text { font: 11px var(--sans); fill: var(--muted); }
+.graph .grid { stroke: var(--faint); }
+.graph .cross { stroke: var(--muted); }
+.graph polyline { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.graph circle { fill: var(--line); stroke: var(--card); stroke-width: 1; }
+.graph .line-rest polyline { stroke-width: 1.25; }
+.graph .dim { opacity: .18; }
+.graph .picked.line-rest { --line: var(--ink); }
+.graph .picked polyline { stroke-width: 3; }
+.graph-tip { position: absolute; top: 4px; right: 4px; max-width: 62%; display: grid; gap: 3px; padding: 8px 10px; border-radius: 8px; pointer-events: none;
+  background: var(--card); border: 1px solid var(--faint); box-shadow: 0 2px 10px rgb(0 0 0 / .15); font-size: .78rem; }
+.graph-tip.left { right: auto; left: 30px; }
+.graph-tip > span { display: flex; align-items: center; gap: 6px; }
+.graph-tip .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key { flex: none; width: 14px; height: 3px; border-radius: 2px; background: var(--line); }
+.graph-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 0 12px; }
+.graph-list button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: .85rem; text-align: left; cursor: pointer; }
+.graph-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-list b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.graph-list button[aria-pressed="true"] { background: var(--faint); }
+.graph-list button[aria-pressed="true"].line-rest { --line: var(--ink); }
+.graph-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 table.stats { width: 100%; border-collapse: collapse; font-size: .875rem; }
 table.stats th, table.stats td { padding: 8px 6px; text-align: right; border-bottom: 1px solid var(--faint); font-variant-numeric: tabular-nums; }
 table.stats th:first-child, table.stats td:first-child { text-align: left; padding-left: 12px; overflow-wrap: anywhere; }

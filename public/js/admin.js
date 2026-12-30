@@ -424,25 +424,8 @@ async function statsTab(box) {
       return;
     }
     if (!here() || !box.isConnected) return;
-    const by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
     const d = s.devices;
     const tile = (n, label) => h('div', { class: 'tile' }, h('b', {}, String(n)), h('span', {}, label));
-    const head = h('tr', {}, h('th', {}, t('Source')), h('th', {}, t('Today')), h('th', {}, t('7 days')), h('th', {}, t('30 days')), h('th', {}, t('Total')));
-    const sections = KINDS.map(([k, label]) => {
-      const list = app.catalog.filter((x) => (x.kind || 'news') === k)
-        .sort((x, y) => (by[y.id]?.total || 0) - (by[x.id]?.total || 0) || x.name.localeCompare(y.name));
-      if (!list.length) return null;
-      const sum = (f) => s.kinds?.[k]?.[f] ?? 0; // each person once, however many sources they use
-      return [
-        h('h3', { class: 'stats-kind' }, label),
-        h('div', { class: 'panel' }, h('table', { class: 'stats' },
-          h('thead', {}, head.cloneNode(true)),
-          h('tbody', {}, list.map((x) => h('tr', {},
-            h('td', { lang: x.lang }, x.short || x.name),
-            ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(by[x.id]?.[f])))))),
-          h('tfoot', {}, h('tr', {}, h('td', {}, t('All')), ['today', 'week', 'month', 'total'].map((f) => h('td', {}, num(sum(f)))))))),
-      ];
-    });
     box.replaceChildren(
       h('div', { class: 'tiles' },
         h('div', { class: 'tile now' + (s.syncingNow ? ' live' : '') }, h('b', {}, String(s.syncingNow)),
@@ -452,13 +435,118 @@ async function statsTab(box) {
       ...peopleSection(s, d, tile),
       ...votesSection(s.votes),
       ...trafficSection(s.traffic, num),
-      adminTitle(t('Downloads')),
-      h('p', { class: 'hint' }, t('People who downloaded from each source. “All” counts each person once.')),
-      ...sections.flat().filter(Boolean),
+      ...downloadsSection(s, box.clientWidth),
       h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
   };
   await draw();
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
+}
+
+// The downloads graph's choices, kept while the page refreshes: days shown, the source picked, the day pointed at.
+const graph = { period: 'month', source: null, day: null };
+const LINES = 6; // sources with a colour of their own (.line-1 to .line-6 in styles.css); the others are grey
+/** An SVG element. */
+const sv = (tag, attrs, ...children) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...children);
+  return el;
+};
+
+/** People who downloaded, a line per source by day; the list under it names them, and picks one out. */
+function downloadsSection(s, width) {
+  const { days: all, sites } = s.downloads, by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
+  const show = (v) => v.toLocaleString(OPI18N.locale), label = (x) => x.short || x.name;
+  const sum = (id) => (sites[id] || []).reduce((n, v) => n + v, 0);
+  // Colours go by people in the whole 30 days, as the list does, so they stay when the period changes.
+  const month = (id) => by[id]?.month || 0;
+  const ranked = app.catalog.filter((x) => sum(x.id)).sort((x, y) => month(y.id) - month(x.id) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name));
+  const colour = new Map(ranked.map((x, i) => [x.id, i < LINES ? `line-${i + 1}` : 'line-rest']));
+  const PERIODS = [['week', t('7 days')], ['month', t('30 days')]];
+  const box = h('div', { class: 'panel graph' }), list = h('ul', { class: 'graph-list' });
+  const chips = PERIODS.map(([p, name]) => h('button', { class: 'chip', type: 'button', onclick: () => { graph.period = p; graph.day = null; draw(); } }, name));
+
+  function draw() {
+    chips.forEach((c, i) => c.setAttribute('aria-pressed', String(PERIODS[i][0] === graph.period)));
+    const days = graph.period === 'week' ? all.slice(-7) : all, from = all.length - days.length;
+    const n = (x) => by[x.id]?.[graph.period] || 0;
+    const some = ranked.filter((x) => sites[x.id].slice(from).some(Boolean));
+    if (graph.source && !some.some((x) => x.id === graph.source)) graph.source = null;
+    list.replaceChildren(...[...some].sort((x, y) => n(y) - n(x) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name)).map((x) => h('li', {},
+      h('button', { type: 'button', class: colour.get(x.id), 'aria-pressed': String(graph.source === x.id), 'data-site': x.id,
+        onclick: () => { graph.source = graph.source === x.id ? null : x.id; draw(); list.querySelector(`[data-site="${x.id}"]`)?.focus(); } },
+        h('span', { class: 'key', 'aria-hidden': 'true' }), h('span', { class: 'name', lang: x.lang }, label(x)), h('b', {}, show(n(x)))))));
+    if (!some.length) { box.replaceChildren(h('p', { class: 'hint' }, t('Nobody downloaded in this time.'))); return; }
+
+    const W = Math.max(280, width - 26), H = 230, L = 26, R = 10, T = 12, B = 24;
+    const top = Math.max(...some.flatMap((x) => sites[x.id].slice(from)));
+    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((v) => top / v <= 5) || Math.ceil(top / 5), max = Math.ceil(top / step) * step;
+    const X = (i) => (days.length > 1 ? L + (i * (W - L - R)) / (days.length - 1) : (L + W - R) / 2), Y = (v) => T + (1 - v / max) * (H - T - B);
+    const date = (d, o) => new Date(d + 'T12:00:00').toLocaleDateString(OPI18N.locale, o);
+    const g = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': t('People who downloaded from each source, by day.') });
+    for (let v = 0; v <= max; v += step) g.append(sv('line', { class: 'grid', x1: L, x2: W - R, y1: Y(v), y2: Y(v) }), sv('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end' }, show(v)));
+    const every = Math.ceil(days.length / Math.max(2, Math.floor((W - L) / 58)));
+    days.forEach((d, i) => { if ((days.length - 1 - i) % every === 0) g.append(sv('text', { x: X(i), y: H - 6, 'text-anchor': days.length > 1 && i === days.length - 1 ? 'end' : 'middle' }, date(d, { day: 'numeric', month: 'short' }))); });
+    const at = sv('line', { class: 'cross', y1: T, y2: H - B });
+    g.append(at);
+    // The grey ones first, the strongest over them, the picked one on top.
+    const order = [...some].reverse().sort((x, y) => (x.id === graph.source) - (y.id === graph.source));
+    for (const x of order) {
+      const v = sites[x.id].slice(from), cls = `${colour.get(x.id)}${graph.source ? (graph.source === x.id ? ' picked' : ' dim') : ''}`;
+      const line = sv('g', { class: cls, 'data-site': x.id }, sv('polyline', { points: v.map((p, i) => `${X(i)},${Y(p)}`).join(' ') }));
+      if (days.length <= 14) v.forEach((p, i) => line.append(sv('circle', { cx: X(i), cy: Y(p), r: 3 })));
+      g.append(line);
+    }
+    // Point at a day (or tap it): who had how many.
+    const tip = h('div', { class: 'graph-tip', role: 'status' });
+    const point = (i) => {
+      graph.day = i == null ? null : days[i];
+      at.style.display = tip.style.display = i == null ? 'none' : '';
+      if (i == null) return;
+      at.setAttribute('x1', X(i)); at.setAttribute('x2', X(i));
+      const rows = some.map((x) => [x, sites[x.id][from + i]]).filter(([x, v]) => v || x.id === graph.source)
+        .sort((a, b) => (b[0].id === graph.source) - (a[0].id === graph.source) || b[1] - a[1]);
+      tip.replaceChildren(h('strong', {}, date(days[i], { weekday: 'short', day: 'numeric', month: 'short' })),
+        ...rows.slice(0, 6).map(([x, v]) => h('span', { class: colour.get(x.id) }, h('span', { class: 'key' }), h('span', { class: 'name' }, label(x)), h('b', {}, show(v)))),
+        rows.length > 6 ? h('span', {}, t('and {n} more', { n: rows.length - 6 })) : rows.length ? '' : h('span', {}, t('Nobody')));
+      tip.classList.toggle('left', X(i) > W / 2);
+    };
+    const near = (e) => { const r = g.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W; return Math.max(0, Math.min(days.length - 1, Math.round(((px - L) / (W - L - R)) * (days.length - 1)))); };
+    // The lines under a press, the ones drawn on top first; a finger's width of room.
+    const under = (e) => {
+      const r = g.getBoundingClientRect(), k = W / r.width, px = (e.clientX - r.left) * k, py = (e.clientY - r.top) * k;
+      const far = (x) => {
+        const p = sites[x.id].slice(from).map((v, i) => [X(i), Y(v)]);
+        if (p.length === 1) return Math.hypot(px - p[0][0], py - p[0][1]);
+        return Math.min(...p.slice(1).map(([bx, by_], i) => {
+          const [ax, ay] = p[i], dx = bx - ax, dy = by_ - ay, along = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+          return Math.hypot(px - ax - along * dx, py - ay - along * dy);
+        }));
+      };
+      const all = some.map((x) => [x.id, far(x)]), least = Math.min(...all.map(([, d]) => d));
+      return least > 16 ? [] : all.filter(([, d]) => d < least + 2).map(([id]) => id);
+    };
+    // Pressing a line picks its source; pressed again, the next one lying there, and after the last none.
+    g.addEventListener('click', (e) => {
+      const ids = under(e);
+      if (!ids.length) return;
+      graph.source = ids[ids.indexOf(graph.source) + 1] || null;
+      draw();
+    });
+    g.addEventListener('pointermove', (e) => { point(near(e)); g.style.cursor = under(e).length ? 'pointer' : ''; });
+    g.addEventListener('pointerdown', (e) => point(near(e)));
+    g.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') point(null); });
+    box.replaceChildren(h('div', { class: 'graph-area' }, g, tip));
+    point(days.includes(graph.day) ? days.indexOf(graph.day) : null);
+  }
+  draw();
+  return [
+    adminTitle(t('Downloads')),
+    h('p', { class: 'hint' }, t('People who downloaded from each source, by day.')),
+    h('div', { class: 'graph-periods', role: 'group', 'aria-label': t('Downloads') }, chips),
+    box, list,
+    ranked.length ? h('p', { class: 'hint small' }, t('The number is people in the whole period, each once. Tap a source or a line to pick it out.')) : null,
+  ].filter(Boolean);
 }
 
 /** Requests to the server, and what limits per address would have refused (they only count, for now). */

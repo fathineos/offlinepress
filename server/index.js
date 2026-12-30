@@ -433,7 +433,7 @@ async function apiDownloads(req, res) {
   if (!Array.isArray(ids)) return send(req, res, 400, { error: 'ids missing' });
   const today = ymd(Date.now());
   db.exec('BEGIN');
-  try { for (const id of ids.slice(0, 2000)) if (typeof id === 'string') q.addDownload.run(d, today, id); db.exec('COMMIT'); }
+  try { for (const id of ids.slice(0, 2000)) if (typeof id === 'string') q.addDownload.run(d, today, id); q.countDownloadDay.run(today); q.pruneDownloadDays.run(ymd(dayStart(Date.now(), 90))); db.exec('COMMIT'); }
   catch (e) { db.exec('ROLLBACK'); throw e; }
   send(req, res, 204, '');
 }
@@ -465,11 +465,21 @@ function apiStats(req, res) {
     sites: q.downloadStats.all(...days).map((r) => ({ id: r.site_id, total: r.total, today: r.today, week: r.week, month: r.month })),
     kinds: Object.fromEntries(['news', 'podcast', 'video'].map((k) => [k,
       q.groupStats.get(...days, JSON.stringify(loadSites().filter((s) => siteKind(s) === k).map((s) => s.id)))])),
+    downloads: downloadsByDay(now),
     // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     traffic: trafficStats(days),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
+}
+
+/** People per source on each of the last 30 days (from the first one counted): { days: ['2026-12-30', …], sites: { id: [3, …] } }. */
+function downloadsByDay(now) {
+  const rows = q.downloadDays.all(ymd(dayStart(now, 29))), days = [];
+  if (rows.length) for (let back = 29; back >= 0; back--) { const d = ymd(dayStart(now, back)); if (d >= rows[0].day) days.push(d); }
+  const sites = {};
+  for (const r of rows) (sites[r.site_id] ||= days.map(() => 0))[days.indexOf(r.day)] = r.people;
+  return { days, sites };
 }
 
 const countUsers = db.prepare('SELECT count(*) n FROM users');
@@ -823,6 +833,7 @@ const server = http.createServer(async (req, res) => {
 
 importDefaults(); // before anything looks at the sources; stops the start if it can't
 askAppleForWaiting();
+q.countDownloadDay.run(ymd(Date.now())); // the graph has today from the start
 server.listen(config.port, config.host, () => {
   log(`OfflinePress on http://${config.host}:${config.port}`);
   try { fixStoredPictures(); } catch (e) { log('picture fix error', e); }

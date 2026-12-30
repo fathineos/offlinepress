@@ -64,6 +64,10 @@ const MIN = 60e3;
 for (const [i, at] of [now, dayStart(now, 6) + MIN, dayStart(now, 6) - MIN, dayStart(now, 29) + MIN, dayStart(now, 29) - MIN].entries()) {
   db.prepare('INSERT INTO source_downloads (site_id, device, day) VALUES (?, ?, ?)').run('soon', `phone-${i}`, ymd(at));
 }
+// The downloads graph: people by day, three weeks up to yesterday.
+for (let back = 20; back > 0; back--) for (const [i, site] of ['morning', 'evening', 'talks', 'clips'].entries()) {
+  db.prepare('INSERT INTO download_days (day, site_id, people) VALUES (?, ?, ?)').run(ymd(dayStart(now, back)), site, (back * (i + 2)) % (9 - i));
+}
 
 // Someone who asked for a link the server couldn't add by itself (see requests.test.mjs).
 const email_hash = crypto.createHmac('sha256', fs.readFileSync('/data/account-key')).update('reader@example.com').digest('hex');
