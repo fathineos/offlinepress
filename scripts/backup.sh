@@ -5,6 +5,7 @@
 #
 #   scripts/backup.sh run              back up now, and drop the old backups
 #   scripts/backup.sh fetch <id>       bring a backup into the server's DATA_DIR/restore (for the admin area)
+#   scripts/backup.sh drop <days>      delete the backups older than that, 7 days at least (for the admin area)
 #   scripts/backup.sh <restic command> anything else goes to restic: init, snapshots, check, restore …
 #
 # Settings: ${OFFLINEPRESS_BACKUP:-~/.config/offlinepress-backup}/config, beside the files `password`
@@ -74,9 +75,15 @@ fetch() { # id
   in_server node --no-warnings -e "$sql_check" /data/restore/offlinepress.db
 }
 
+drop() { # days
+  [[ ${1:-} =~ ^[0-9]{1,4}$ ]] && [ "$((10#$1))" -ge 7 ] || { echo "7 days at least" >&2; exit 2; }
+  # Counted back from the newest backup, which always stays.
+  r forget --quiet --tag offlinepress --group-by '' --keep-last 1 --keep-within "$((10#$1))d" --prune
+}
+
 mkdir -p "$work"
 case "${1:-}" in
-  run|fetch) exec 9> "$work/lock"; flock -w 3600 9 ;; # one at a time: the nightly one, or the admin's
+  run|fetch|drop) exec 9> "$work/lock"; flock -w 3600 9 ;; # one at a time: the nightly one, or the admin's
 esac
 case "${1:-}" in
   run)
@@ -86,6 +93,7 @@ case "${1:-}" in
     [ "$(date +%u)" != 7 ] || r check --quiet --read-data-subset=5% # Sundays: read some of it back
     r snapshots --latest 1 --compact ;;
   fetch) fetch "${2:-}" ;;
-  '') sed -n '2,12p' "$0"; exit 2 ;;
+  drop) drop "${2:-}" ;;
+  '') sed -n '2,13p' "$0"; exit 2 ;;
   *) r "$@" ;;
 esac

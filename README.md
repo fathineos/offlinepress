@@ -279,7 +279,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
 
-- *Backup*: when the last backup was, *Back up now*, and *Restore* (see [*Backup*](#backup)).
+- *Backup*: when the last backup was, *Back up now*, *Restore* and *Delete old backups* (see [*Backup*](#backup)).
 
 The same for requests from the server's command line, for you or your Claude:
 `docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link or default source's id> [<message>]] | decline <id> [<message>]`.
@@ -333,7 +333,8 @@ newest again. It runs outside the container. In `~/.config/offlinepress-backup/`
 Then `scripts/backup.sh init` once, `scripts/backup.sh run` from a nightly timer, and `npm run backup-helper` as a
 service (as for [*Check with Claude*](#suggested-feeds)) for the admin area's buttons. The server can't reach the backups
 itself: the helper waits for a press (`POST /api/helper/backup/next`, with `ADMIN_TOKEN`) and only ever hears "back up",
-"list" or "restore this one".
+"list", "restore this one" or "delete those older than a week, a month or 3 months". *Delete old backups* never touches
+those of the last 7 days: `scripts/backup.sh` sees to that itself.
 
 *Restore* first backs up what is there now, then brings the chosen backup to `DATA_DIR/restore` (with the pictures the server
 no longer has) and checks the database. Once nobody is syncing, the server stops, and Docker's `--restart` starts it again; before opening

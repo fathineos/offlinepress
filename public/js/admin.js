@@ -69,7 +69,7 @@ function askWho() {
   });
 }
 
-/** Backup: when the last one was, Back up now, and Restore. Looks again every 3 s while something runs, else every 30;
+/** Backup: when the last one was, Back up now, Restore, and Delete old backups. Looks again every 3 s while something runs, else every 30;
  *  how it goes is said in a pop-up bar. */
 let backupLook = 0; // the tab drawn last: an older one stops looking
 let following = null; // what is under way, as its pop-up bar says it: { text, closed }
@@ -85,14 +85,16 @@ function endBackup(text) { following = null; showNote('backup', text); }
 
 function backupTab() {
   const mine = ++backupLook;
-  const STEPS = { saving: t('Backing up…'), fetching: t('Bringing the backup…'), pictures: t('Bringing its pictures…'), checking: t('Checking the copy…'), idle: t('Waiting for syncs to finish, then the server restarts…') };
+  const STEPS = { deleting: t('Deleting old backups…'), saving: t('Backing up…'), fetching: t('Bringing the backup…'), pictures: t('Bringing its pictures…'), checking: t('Checking the copy…'), idle: t('Waiting for syncs to finish, then the server restarts…') };
   const when = (ms) => new Date(ms).toLocaleString(OPI18N.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const size = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : mb(b));
   const last = h('p', { class: 'hint' }, t('Loading…')), past = h('p', { class: 'hint small' });
   const now = h('button', { class: 'btn', type: 'button', disabled: true, onclick: () => ask({ kind: 'backup' }) }, t('Back up now'));
   const back = h('button', { class: 'btn danger', type: 'button', disabled: true, onclick: async () => { const id = await chooseBackup(s.list.snapshots, when, size); if (id) ask({ kind: 'restore', snapshot: id }); } }, t('Restore…'));
-  const box = h('section', { class: 'backup' }, adminTitle(t('Backup')), last, h('div', { class: 'actions' }, now, back), past);
+  const drop = h('button', { class: 'btn secondary', type: 'button', disabled: true, onclick: async () => { const days = await chooseOld(s.list.snapshots); if (days) ask({ kind: 'delete', days }); } }, t('Delete old backups…'));
+  const box = h('section', { class: 'backup' }, adminTitle(t('Backup')), last, h('div', { class: 'actions' }, now, back, drop), past);
   let s = null, timer = null;
+  const failed = (kind, error) => (kind === 'backup' ? t('The backup failed: {error}', { error }) : kind === 'delete' ? t('The old backups could not be deleted: {error}', { error }) : t('Nothing was restored: {error}', { error }));
   const show = () => {
     const job = s.job, busy = job && ['waiting', 'running'].includes(job.state), all = s.list?.snapshots, r = s.restored;
     const soon = !s.helper && r && Date.now() - r.at < 60e3; // just restarted: the helper comes back in seconds
@@ -100,12 +102,13 @@ function backupTab() {
       : !all ? t('Loading…') : all.length ? [t('Last backup: {time}', { time: when(all[0].at) }), all[0].bytes ? size(all[0].bytes) : null, t.n(all.length, '{n} backup kept', '{n} backups kept')].filter(Boolean).join(' · ') : t('No backup yet.');
     now.disabled = !s.helper || !!busy;
     back.disabled = !s.helper || !!busy || !all?.length;
+    drop.disabled = !s.helper || !!busy || !all?.length || !olderThan(all, 7);
     const undone = r?.failed ? t('The backup of {time} didn’t work with this version, so everything is as it was before.', { time: when(r.of) }) : '';
-    past.textContent = undone;
+    past.textContent = undone || (s.helper && all?.length && !olderThan(all, 7) ? t('No backup is older than a week, so there are none to delete.') : '');
     if (busy) sayBackup(STEPS[job.step] || t('Starting…'));
     else if (following) {
       const error = job?.error === 'helper' ? t('the helper stopped') : job?.error;
-      endBackup(job?.state === 'failed' ? (job.kind === 'backup' ? t('The backup failed: {error}', { error }) : t('Nothing was restored: {error}', { error })) : job?.state === 'done' ? t('Backed up.') : undone || t('Restored.'));
+      endBackup(job?.state === 'failed' ? failed(job.kind, error) : job?.state === 'done' ? (job.kind === 'delete' ? t.n(job.count, 'Deleted {n} old backup.', 'Deleted {n} old backups.') : t('Backed up.')) : undone || t('Restored.'));
     }
     return busy || soon;
   };
@@ -117,7 +120,7 @@ function backupTab() {
     try {
       const r = await fetch('api/admin/backup', { cache: 'no-store' });
       if (r.status === 403) { // the restored accounts are from before this sign-in
-        now.disabled = back.disabled = true;
+        now.disabled = back.disabled = drop.disabled = true;
         if (following) endBackup(t('Sign in again to see how it went.'));
         return;
       }
@@ -127,13 +130,13 @@ function backupTab() {
     again(busy ? 3000 : 30e3);
   }
   async function ask(body) {
-    now.disabled = back.disabled = true;
+    now.disabled = back.disabled = drop.disabled = true;
     following = null; sayBackup(t('Starting…'));
     try {
       const r = await fetch('api/admin/backup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       s = await r.json(); show();
-    } catch (e) { endBackup(body.kind === 'backup' ? t('The backup failed: {error}', { error: e.message }) : t('Nothing was restored: {error}', { error: e.message })); }
+    } catch (e) { endBackup(failed(body.kind, e.message)); }
     again(1500);
   }
   look();
@@ -141,10 +144,26 @@ function backupTab() {
 }
 
 /** Which backup to go back to, and what that means. Its id, or null. */
-function chooseBackup(snapshots, when, size) {
+const chooseBackup = (snapshots, when, size) => choose(t('Restore a backup'),
+  t('The server goes back to how it was then, for everyone: accounts, votes, sources and articles. Later changes are lost, but a backup of now is made first. The server restarts, and you may have to sign in again.'),
+  h('select', { 'aria-label': t('Backup') }, snapshots.map((x) => h('option', { value: x.id }, [when(x.at), size(x.bytes), x.before ? t('before a restore') : null].filter(Boolean).join(' · ')))),
+  t('Restore this backup'));
+
+/** How many are older than that, counted back from the newest (as scripts/backup.sh does). */
+const olderThan = (snapshots, days) => snapshots.filter((x) => x.at < snapshots[0].at - days * 86400e3).length;
+/** From what age on backups are deleted: days, or null. */
+async function chooseOld(snapshots) {
+  const ages = [[7, t('Older than a week')], [30, t('Older than a month')], [90, t('Older than 3 months')]].map(([days, label]) => [days, label, olderThan(snapshots, days)]).filter(([, , n]) => n);
+  return Number(await choose(t('Delete old backups'), t('They can’t be brought back. The backups of the last week always stay.'),
+    h('select', { 'aria-label': t('Which ones') }, ages.map(([days, label, n]) => h('option', { value: days }, label + ' · ' + t.n(n, '{n} backup', '{n} backups')))),
+    t('Delete'))) || null;
+}
+
+/** A sheet with a list to choose from and what that does; the value chosen, or null. */
+function choose(title, text, pick, go) {
   return new Promise((resolve) => {
     const from = document.activeElement;
-    const end = (id) => { back.remove(); removeEventListener('keydown', key, true); removeEventListener('hashchange', close); from?.focus?.(); resolve(id); };
+    const end = (value) => { back.remove(); removeEventListener('keydown', key, true); removeEventListener('hashchange', close); from?.focus?.(); resolve(value); };
     const close = () => end(null);
     const key = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
@@ -152,13 +171,12 @@ function chooseBackup(snapshots, when, size) {
       const all = [...back.querySelectorAll('select, button')], at = all.indexOf(document.activeElement); // stays in the sheet
       e.preventDefault(); all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
     };
-    const pick = h('select', { 'aria-label': t('Backup') }, snapshots.map((x) => h('option', { value: x.id }, [when(x.at), size(x.bytes), x.before ? t('before a restore') : null].filter(Boolean).join(' · '))));
     const back = h('div', { class: 'sheet-backdrop', onclick: (e) => { if (e.target === back) close(); } },
-      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Restore a backup') },
-        h('h3', {}, t('Restore a backup')),
-        h('p', { class: 'hint' }, t('The server goes back to how it was then, for everyone: accounts, votes, sources and articles. Later changes are lost, but a backup of now is made first. The server restarts, and you may have to sign in again.')),
+      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+        h('h3', {}, title),
+        h('p', { class: 'hint' }, text),
         h('div', { class: 'sheet-choices' }, pick,
-          h('button', { class: 'btn danger', type: 'button', onclick: () => end(pick.value) }, t('Restore this backup')),
+          h('button', { class: 'btn danger', type: 'button', onclick: () => end(pick.value) }, go),
           h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Cancel')))));
     document.body.append(back);
     addEventListener('keydown', key, true);

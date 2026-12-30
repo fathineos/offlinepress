@@ -87,3 +87,42 @@ feature('backup: a restore, through the restart', async ({ page, go, shot }) => 
   await page.waitForFunction(() => !document.querySelector('.backup .btn').disabled);
   await shot('backup-restored');
 });
+
+feature('backup: delete the old ones', async ({ page, go, shot }) => {
+  await go('#/sites');
+  await page.fill('input[type=email]', 'test@example.com');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('input[name=source]');
+  const some = (...days) => say('list', { snapshots: days.map((d, i) => ({ id: id('abcdef'[i]), at: Date.now() - d * 24 * HOUR, bytes: 2 ** 30, before: false })) });
+  const ask = (body) => page.evaluate(async (b) => (await fetch('api/admin/backup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).status, body);
+  await some(0, 3);
+  await go('#/admin/backup');
+  const drop = page.locator('.backup').getByRole('button', { name: 'Delete old backups…' }), bar = page.locator('.note-bar[data-kind=backup]');
+  await page.getByText('No backup is older than a week').waitFor();
+  assert.ok(await drop.isDisabled());
+  assert.equal(await ask({ kind: 'delete', days: 7 }), 404, 'none that old');
+  assert.equal(await ask({ kind: 'delete', days: 1 }), 400, 'a week at least');
+
+  await some(0, 3, 8, 20, 45);
+  await go('#/admin'); await go('#/admin/backup');
+  await page.getByText('5 backups kept').waitFor();
+  await drop.click();
+  const sheet = page.getByRole('dialog', { name: 'Delete old backups' });
+  assert.deepEqual(await sheet.locator('option').allInnerTexts(), ['Older than a week · 3 backups', 'Older than a month · 1 backup']);
+  assert.ok(await sheet.locator('select, button').evaluateAll((all) => all.every((e) => e.getBoundingClientRect().right <= innerWidth - 10)), 'fits the screen');
+  await shot('backup-delete');
+  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await bar.count(), 0, 'nothing sent');
+  await drop.click();
+  await sheet.getByRole('button', { name: 'Delete', exact: true }).click();
+  const job = await next('delete');
+  assert.equal(job.days, 7);
+  await say(job.id, { step: 'deleting' });
+  await bar.getByText('Deleting old backups…').waitFor();
+  assert.ok(await drop.isDisabled());
+  await some(0, 3);
+  await say(job.id, { state: 'done' });
+  await bar.getByText('Deleted 3 old backups.').waitFor();
+  await page.getByText('2 backups kept').waitFor();
+  await shot('backup-deleted');
+});

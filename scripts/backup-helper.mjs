@@ -6,7 +6,8 @@
  *   node scripts/backup-helper.mjs [<server address>]     default: http://127.0.0.1:8080 + BASE_PATH
  *
  * ADMIN_TOKEN and BASE_PATH come from the environment or .env. The server only ever sends
- * "back up", "list" or "restore <id>": no commands and no paths.
+ * "back up", "list", "restore <id>" or "delete those older than <days>" (backup.sh keeps the last
+ * 7 days whatever it hears): no commands and no paths.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -55,14 +56,14 @@ async function sendList() {
 
 async function work(job) {
   if (job.kind === 'list') return sendList();
-  log(job.kind + (job.snapshot ? ' ' + job.snapshot.slice(0, 8) : ''));
-  let step = job.kind === 'backup' ? 'saving' : null;
+  log(job.kind + (job.snapshot ? ' ' + job.snapshot.slice(0, 8) : job.days ? ` older than ${job.days} days` : ''));
+  let step = { backup: 'saving', delete: 'deleting' }[job.kind] || null;
   const say = () => post(job.id, { step }).catch(() => {});
   const beat = setInterval(say, 20e3); // still at it
   try {
     say();
-    await run(job.kind === 'backup' ? ['run'] : ['fetch', job.snapshot], (s) => { step = s; say(); });
-    if (job.kind === 'backup') await sendList();
+    await run({ backup: ['run'], restore: ['fetch', job.snapshot], delete: ['drop', String(job.days)] }[job.kind], (s) => { step = s; say(); });
+    if (job.kind !== 'restore') await sendList();
     await post(job.id, { state: 'done' });
     log(job.kind + ': done');
   } catch (e) {
