@@ -304,11 +304,11 @@ async function apiSyncPlan(req, res) {
 }
 
 /**
- * POST /api/storage {sites: [id], quality, inlineImageDays, keepDays, keepEpisodes, keepVideos}:
+ * POST /api/storage {sites: [id], quality, images, inlineImageDays, keepDays, keepEpisodes, keepVideos}:
  * about how many bytes a device's first sync of each source brings with these settings
  * ({ sizes: { id: bytes }, articles: { id: how many } }, sizes without those not known yet;
  * articles for news only). News: the articles of the days
- * kept, with the pictures that sync would fetch; shows: the newest episodes' files.
+ * kept, with the pictures that sync would fetch (none with images: false); shows: the newest episodes' files.
  */
 const STORAGE_MS = 15 * 60e3;
 const storageKnown = new Map(); // 'site quality keep days' -> { at, bytes }
@@ -318,7 +318,7 @@ async function apiStorage(req, res) {
   if (!Array.isArray(b?.sites)) return send(req, res, 400, { error: 'expected {sites}' }, CORS);
   const quality = QUALITY_NAMES.includes(b.quality) ? b.quality : 'high';
   const whole = (v, or, max) => Math.min(max, Math.max(1, Math.round(Number(v)) || or));
-  const days = Math.min(60, Math.max(0, Math.round(Number(b.inlineImageDays)) || 0)); // 0: all
+  const days = b.images === false ? -1 : Math.min(60, Math.max(0, Math.round(Number(b.inlineImageDays)) || 0)); // 0: all; -1: no pictures
   const sites = new Map(loadSites().map((s) => [s.id, s])), sizes = {}, articles = {};
   for (const id of new Set(b.sites.slice(0, 500))) {
     const site = sites.get(id);
@@ -348,6 +348,7 @@ function newsStorage(site, quality, keepDays, days) {
   for (const r of q.planArticles.all(site.id, Date.now() - keepDays * 86400e3)) {
     articles++;
     text += r.len * (site.lang === 'el' ? 2 : 1); // Greek letters take two bytes
+    if (days < 0) continue;
     const lead = r.image && /img\/([a-f0-9]{24})/.exec(r.image)?.[1];
     if (lead) images.add(lead);
     if (!days || r.published_at >= recent) for (const m of r.content.matchAll(IMG_RE)) images.add(m[1]);

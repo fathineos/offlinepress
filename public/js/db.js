@@ -72,6 +72,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     deleteFinished: false, // an episode's file goes once it was played to the end
     // quality: 'low' | 'medium' | 'high' (unset: 'high', or 'low' if the old dataSaver was on; see OPSync.quality)
     inlineImageDays: 2,  // sync downloads pictures inside articles this recent (0: all); older keep their main picture
+    downloadImages: true, // off: syncs bring no pictures; an article's load when asked for
     lowImagesOnCellular: true, // images on low quality over mobile data
     fontScale: 1,
     theme: 'auto',

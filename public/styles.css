@@ -219,6 +219,8 @@ button.source-open { cursor: pointer; }
 .reader .kicker { font-size: .8rem; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
 .reader h1 { font: 700 calc(1.9rem * var(--fs))/1.18 var(--serif); margin: 6px 0 10px; letter-spacing: -0.01em; }
 .reader .byline { font-size: .85rem; color: var(--muted); margin-bottom: 20px; }
+.row[hidden] { display: none; }
+.reader .load-images { display: block; margin: -12px 0 14px; font-size: .9rem; }
 .reader .lead { width: 100%; border-radius: 12px; margin-bottom: 16px; }
 .content { font-family: var(--serif); line-height: 1.65; overflow-wrap: break-word; hyphens: auto; }
 .content p { margin: 0 0 1em; }

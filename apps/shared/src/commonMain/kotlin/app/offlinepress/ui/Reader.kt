@@ -31,6 +31,8 @@ import kotlinx.coroutines.withContext
     var missing by remember { mutableStateOf<String?>(null) }
     val kept = app.items.find { it.id == id } // here: with its latest read and starred state
     val again = app.reread[id] ?: 0
+    var asked by remember(id) { mutableStateOf(false) } // "Load images"
+    val load = asked || app.settings.downloadImages
     LaunchedEffect(id, kept != null, again) {
         // Not on the device (from a search): read from the server.
         val item = app.store.item(id) ?: try {
@@ -56,6 +58,8 @@ import kotlinx.coroutines.withContext
         }
         Line()
         val scale = app.settings.fontScale
+        val lead = a.image?.takeIf { a.media != null || blocks.take(2).none { it is Block.Picture } }
+        val more = !load && remember(a, blocks) { (listOfNotNull(lead) + blocks.filterIsInstance<Block.Picture>().map { it.path }).any { !app.store.has(it) } }
         val page = @Composable {
             LazyColumn(Modifier.fillMaxSize().background(c.paper), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)) {
                 item {
@@ -63,10 +67,11 @@ import kotlinx.coroutines.withContext
                     Text(a.title, Modifier.padding(vertical = 6.dp), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp * scale, lineHeight = 34.sp * scale)
                     Hint(listOfNotNull(a.byline?.ifBlank { null }, app.platform.date(a.publishedAt, language, false), if (a.media != null) lengthOf(a) else t("{n} min read", "n" to a.minutes)).joinToString(" · "))
                     if (app.site(a.siteId)?.isShow == true) Link(if (app.site(a.siteId)?.kind == "video") t("All videos of {show} ›", "show" to app.siteName(a.siteId)) else t("All episodes of {show} ›", "show" to app.siteName(a.siteId))) { app.go(Screen.Show(a.siteId)) }
-                    if (a.media != null) Media(app, kept ?: item, kept != null)
-                    else if (a.image != null && (blocks.take(2).none { it is Block.Picture })) Picture(app, a.image, Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(12.dp)), false)
+                    if (more) Link(t("Load images")) { if (app.platform.connection() == Connection.OFFLINE) app.say(t("Connect to the internet to load them")) else asked = true }
+                    if (a.media != null) Media(app, kept ?: item, kept != null, load)
+                    else if (lead != null) Picture(app, lead, Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(12.dp)), false, load = load)
                 }
-                itemsIndexed(blocks) { _, b -> SelectionContainer { BlockView(app, b, scale) } }
+                itemsIndexed(blocks) { _, b -> SelectionContainer { BlockView(app, b, scale, load) } }
                 if (app.site(a.siteId)?.limited == true && !item.whole) item {
                     Hint(t("Limited access: this site shares only the start of its articles."), Modifier.padding(top = 14.dp))
                     if (kept?.whole == true) Link(t("Reload article")) { app.readAgain(id) }
@@ -97,14 +102,14 @@ import kotlinx.coroutines.withContext
 }
 
 /** The player: from the device when its file is here, else from the server. */
-@Composable private fun Media(app: App, item: Item, stored: Boolean) {
+@Composable private fun Media(app: App, item: Item, stored: Boolean, load: Boolean) {
     val m = item.article.media ?: return
     val now by app.player.state.collectAsState()
     val mine = now.id == item.id && !now.ended
     val here = m.url?.let { app.store.has(it) } == true
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         if (m.isVideo && mine) VideoSurface(app.player, Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(12.dp)), false) { app.fullscreen = it }
-        else item.article.image?.let { Picture(app, it, Modifier.fillMaxWidth().then(if (m.isVideo) Modifier.aspectRatio(16 / 9f) else Modifier.heightIn(max = 260.dp)).clip(RoundedCornerShape(12.dp))) }
+        else item.article.image?.let { Picture(app, it, Modifier.fillMaxWidth().then(if (m.isVideo) Modifier.aspectRatio(16 / 9f) else Modifier.heightIn(max = 260.dp)).clip(RoundedCornerShape(12.dp)), load = load) }
         if (m.url != null || m.streamUrl != null) Controls(app, item, m, mine, now)
         when {
             mine && now.error -> Hint(t("It could not be played."), color = c.accent)
@@ -157,14 +162,14 @@ import kotlinx.coroutines.withContext
     }
 }
 
-@Composable private fun BlockView(app: App, b: Block, scale: Float) {
+@Composable private fun BlockView(app: App, b: Block, scale: Float, load: Boolean) {
     val body = TextStyle(fontFamily = Serif, fontSize = 18.sp * scale, lineHeight = 29.sp * scale)
     when (b) {
         is Block.Paragraph -> if (b.quote) { val line = c.accent; Text(rich(b.text), Modifier.padding(vertical = 8.dp).drawBehind { drawRect(line, size = size.copy(width = 3.dp.toPx())) }.padding(start = 16.dp), color = c.muted, style = body) }
             else Text(rich(b.text), Modifier.padding(vertical = 8.dp), style = body)
         is Block.Heading -> Text(rich(b.text), Modifier.padding(top = 18.dp, bottom = 4.dp), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = (if (b.level <= 2) 22 else 19).sp * scale, lineHeight = 28.sp * scale)
         is Block.Bullet -> Row(Modifier.padding(start = (b.depth * 14 - 8).dp, top = 3.dp, bottom = 3.dp)) { Text(b.mark, Modifier.widthIn(min = 22.dp).padding(end = 6.dp), style = body); Text(rich(b.text), style = body) }
-        is Block.Picture -> Picture(app, b.path, Modifier.fillMaxWidth().padding(vertical = 10.dp).clip(RoundedCornerShape(10.dp)), false, b.alt)
+        is Block.Picture -> Picture(app, b.path, Modifier.fillMaxWidth().padding(vertical = 10.dp).clip(RoundedCornerShape(10.dp)), false, b.alt, load)
         is Block.Caption -> Text(rich(b.text), Modifier.padding(bottom = 10.dp), color = c.muted, fontSize = 14.sp * scale, lineHeight = 20.sp * scale)
         is Block.Code -> Text(b.text, Modifier.padding(vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.faint).horizontalScroll(rememberScrollState()).padding(12.dp), fontFamily = FontFamily.Monospace, fontSize = 14.sp * scale, lineHeight = 20.sp * scale, softWrap = false)
         is Block.Row -> Column { Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp)) { b.cells.forEach { Text(rich(it), Modifier.weight(1f), fontSize = 14.sp * scale, lineHeight = 20.sp * scale, fontWeight = if (b.head) FontWeight.Bold else null) } }; Line() }

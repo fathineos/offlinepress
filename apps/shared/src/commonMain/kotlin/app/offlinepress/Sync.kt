@@ -90,7 +90,8 @@ class Sync(private val api: Api, private val store: Store, private val platform:
             ask = again
         }
 
-        pictures(settings, sites.mapTo(HashSet()) { it.id })
+        // Off: they stay marked as without pictures, for a sync after it's on again.
+        if (settings.downloadImages) pictures(settings, sites.mapTo(HashSet()) { it.id })
         for (s in answer.sites) s.logo?.let { fetchLogo(it) }
 
         var media = 0; var skipped = 0

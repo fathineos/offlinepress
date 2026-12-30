@@ -30,6 +30,14 @@ class SyncTest {
         assertNotNull(store.meta("lastSync"))
         assertEquals(0, sync.run().added, "nothing twice")
     }
+    @Test fun noPicturesUntilWanted() = test(listOf("morning"), { copy(downloadImages = false) }) {
+        assertTrue(sync.run().added > 3)
+        val pictures = store.items().flatMap { picturesOf(store.item(it.id)!!.article) }.distinct()
+        assertTrue(pictures.isNotEmpty()); assertTrue(pictures.none { store.has(it) })
+        // On again: the next sync brings those of the articles that are here.
+        store.saveSettings(store.settings().copy(downloadImages = true, inlineImageDays = 0)); assertEquals(0, sync.run().added)
+        assertTrue(pictures.all { store.has(it) })
+    }
     @Test fun readAndStarredStay() = test(listOf("morning")) {
         sync.run()
         val (a, b) = store.items()

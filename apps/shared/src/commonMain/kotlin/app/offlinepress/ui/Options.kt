@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
     val s = app.settings
     LaunchedEffect(Unit) { app.refresh() }
     // What each source needs with these settings, asked again when one of them changes.
-    LaunchedEffect(app.catalog.map { it.id }, s.downloadMedia, s.quality, s.inlineImageDays, s.keepDays, s.keepEpisodes, s.keepVideos) { delay(150); app.askNeeds() }
+    LaunchedEffect(app.catalog.map { it.id }, s.downloadMedia, s.quality, s.downloadImages, s.inlineImageDays, s.keepDays, s.keepEpisodes, s.keepVideos) { delay(150); app.askNeeds() }
     LaunchedEffect(app.items, app.files, app.progress == null) { if (app.progress == null) { delay(300); app.measure() } }
     val importing = app.catalog.any { it.importing }
     if (importing) LaunchedEffect(Unit) { while (true) { delay(15_000); app.refresh() } }
@@ -64,8 +64,9 @@ import kotlinx.coroutines.launch
             Panel {
                 Switched(t("Download videos and podcasts"), t("An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low"), s.downloadMedia) { app.save(s.copy(downloadMedia = it)) }
                 Choice(t("Download quality"), t("For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on"), listOf("high" to t("High"), "medium" to t("Medium"), "low" to t("Low")), s.quality) { app.save(s.copy(quality = it)) }
-                Choice(t("Pictures inside articles"), t("Older articles download only their main picture; the rest load when you’re online"), listOf(1 to t("Last day"), 2 to t("Last {n} days", "n" to 2), 3 to t("Last {n} days", "n" to 3), 7 to t("Last week"), 0 to t("All articles")), s.inlineImageDays) { app.save(s.copy(inlineImageDays = it)) }
-                Switched(t("Lower image quality on mobile data"), null, s.lowImagesOnCellular) { app.save(s.copy(lowImagesOnCellular = it)) }
+                Switched(t("Download images"), t("When off, a link in each article loads its images"), s.downloadImages) { app.save(s.copy(downloadImages = it)) }
+                if (s.downloadImages) Choice(t("Pictures inside articles"), t("Older articles download only their main picture; the rest load when you’re online"), listOf(1 to t("Last day"), 2 to t("Last {n} days", "n" to 2), 3 to t("Last {n} days", "n" to 3), 7 to t("Last week"), 0 to t("All articles")), s.inlineImageDays) { app.save(s.copy(inlineImageDays = it)) }
+                if (s.downloadImages) Switched(t("Lower image quality on mobile data"), null, s.lowImagesOnCellular) { app.save(s.copy(lowImagesOnCellular = it)) }
                 Switched(t("Only on Wi-Fi"), t("Podcasts and videos"), s.wifiOnly) { app.save(s.copy(wifiOnly = it)) }
                 Choice(t("Keep articles for"), null, listOf(2 to t("{n} days", "n" to 2), 3 to t("{n} days", "n" to 3), 7 to t("1 week"), 14 to t("{n} weeks", "n" to 2), 30 to t("1 month")), s.keepDays) { app.save(s.copy(keepDays = it)); app.pruneNow() }
                 val few = listOf(1 to t("Latest only")) + listOf(2, 3, 5).map { it to t("Latest {n}", "n" to it) }

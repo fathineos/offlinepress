@@ -125,6 +125,18 @@ class ScreensTest {
         app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
     }
 
+    @Test fun imagesWhenAskedFor() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.save(app.settings.copy(downloadImages = false)); delay(200)
+        shot("32-images-off"); app.turn(listOf("morning"), true); until("synced") { app.note?.stays == true && app.progress == null }
+        app.home(); app.note = null; shot("33-list-without-images")
+        val a = app.store.item(app.items.first { it.article.image != null }.id)!!.article; val all = picturesOf(a)
+        app.go(Screen.Read(a.id)); shot("34-load-images"); delay(500); assertTrue(all.none { app.store.has(it) }, "opening it loads none")
+        // The link, under the line below the title.
+        for (y in 300..1000 step 25) { if (all.any { app.store.has(it) }) break
+            for (type in listOf(PointerEventType.Press, PointerEventType.Release)) { scene.sendPointerEvent(type, Offset(110f, y.toFloat()), type = PointerType.Touch); scene.render(System.nanoTime()); delay(30) }; delay(120) }
+        until("loaded") { app.store.has(all.first()) }; shot("35-images-loaded")
+    }
+
     /** A stand-in for the site that lets its article be read whole: the test server itself reads nothing from outside. */
     private fun standIn(whole: () -> String): com.sun.net.httpserver.HttpServer {
         val real = System.getenv("OP_TEST_SERVER").trimEnd('/')

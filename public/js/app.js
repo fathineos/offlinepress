@@ -238,6 +238,46 @@ function hideBroken(root) {
   }
 }
 
+/** Which pictures may be shown without asking: all, or with "Download images" off those on this device. */
+const imagesToShow = async () => (settings.downloadImages === false ? OPSync.imagesHere() : (url) => !!url);
+
+/** An article's pictures: those that may not load by themselves wait for its "Load images" link. */
+async function articlePictures() {
+  const may = await imagesToShow(), waiting = [];
+  const put = (el, attr, url) => { if (may(url)) el.setAttribute(attr, url); else if (url) waiting.push(() => el.setAttribute(attr, url)); };
+  /** A picture; not seen until it has its address. */
+  const image = (el, url) => {
+    put(el, 'src', url);
+    if (el.hasAttribute('src')) return el;
+    const box = el.closest('figure') || el;
+    box.hidden = true;
+    waiting.push(() => { box.hidden = false; });
+    return el;
+  };
+  return {
+    lead: (url) => image(h('img', { class: 'lead', alt: '' }), url),
+    poster: (el, url) => { put(el, 'poster', url); return el; },
+    /** The text (sanitised on the server; CSP blocks any script), put together where nothing loads yet. */
+    fill(el, html) {
+      const text = document.createElement('template');
+      text.innerHTML = html;
+      for (const img of text.content.querySelectorAll('img[src]')) {
+        const url = img.getAttribute('src');
+        if (may(url)) continue;
+        img.removeAttribute('src');
+        image(img, url);
+      }
+      el.append(text.content);
+    },
+    /** Under the title; null when nothing waits. Call it last. */
+    link: () => (waiting.length ? h('button', { class: 'linkbtn load-images', type: 'button', onclick: (e) => {
+      if (!navigator.onLine) { toast(t('Connect to the internet to load them')); return; }
+      e.target.remove();
+      for (const show of waiting) show();
+    } }, t('Load images')) : null),
+  };
+}
+
 function applyAppearance() {
   document.documentElement.style.setProperty('--fs', settings.fontScale);
   if (settings.theme === 'auto') delete document.documentElement.dataset.theme;
@@ -688,6 +728,7 @@ let moreRows = null; // watches for the end of the list drawn so far
 /** The list. `y`: where to scroll to once it's drawn (enough of it is drawn for that). */
 async function renderHome(y = 0) {
   const all = await OPDB.listArticles();
+  const may = await imagesToShow();
   if (leftPage('home')) return;
   let filter = getFilter();
   if (isChip(filter)) sessionStorage.setItem('chip', filter);
@@ -861,10 +902,10 @@ async function renderHome(y = 0) {
         h('div', { class: 'meta' }, h('b', { lang: siteLang(a.siteId) }, siteShort(a.siteId)), h('span', {}, ago(a.publishedAt)), h('span', {}, `· ${lengthLabel(a)}`), byVotes ? h('span', { class: 'ups' }, `· 👍 ${recommended.get(a.id).up}`) : null, star),
         h('h2', { lang: a.lang }, a.title),
         a.excerpt ? h('p', { lang: a.lang }, a.excerpt) : null),
-      a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false',
+      may(a.image) ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false',
         // Not on the server or this device (a site that blocks its pictures): the text takes its room.
         onerror: (e) => { e.target.closest('.item')?.classList.add('noimg'); e.target.remove(); } }) : null);
-    const li = h('li', { class: 'item' + (a.image ? '' : ' noimg') },
+    const li = h('li', { class: 'item' + (may(a.image) ? '' : ' noimg') },
       h('div', { class: 'swipe-bg', 'aria-hidden': 'true' },
         h('span', { class: 'swipe-star' }, svg(STAR)), h('span', { class: 'swipe-read' }, svg(TICK))),
       link);
@@ -915,6 +956,7 @@ async function renderArticle(id, opened = false) {
   if (leftPage('article', id)) return;
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
   if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
+  const pictures = await articlePictures();
   if (leftPage('article', id)) return;
   // Opened as #/a/<id> (or with old words): show its full address, without a new history step.
   if (location.hash !== `#/${articlePath(a)}`) history.replaceState(history.state, '', `#/${articlePath(a)}`);
@@ -972,8 +1014,8 @@ async function renderArticle(id, opened = false) {
   };
 
   const content = h('div', { class: 'content', lang: a.lang || null });
-  content.innerHTML = a.content; // sanitised on the server; CSP blocks any script
-  const showLead = a.image && !a.media && !a.content.includes(a.image);
+  pictures.fill(content, a.content);
+  const lead = a.image && !a.media && !a.content.includes(a.image) ? pictures.lead(a.image) : null;
 
   // Limited access (the site blocks its pages): the teaser, and once, when it's first
   // opened online, the server's one plain try at the whole article.
@@ -1008,6 +1050,7 @@ async function renderArticle(id, opened = false) {
     }
   }
   const player = a.media ? mediaPlayer(a) : null;
+  if (a.media?.type.startsWith('video')) pictures.poster(player, a.image);
 
 
   const reader = h('article', { class: 'reader' },
@@ -1022,7 +1065,8 @@ async function renderArticle(id, opened = false) {
     h('div', { class: 'kicker', lang: siteLang(a.siteId) }, siteName(a.siteId)),
     h('h1', { lang: a.lang || null }, a.title),
     h('div', { class: 'byline' }, [a.byline, new Date(a.publishedAt).toLocaleString(OPI18N.locale, { dateStyle: 'medium', timeStyle: 'short' }), a.media ? lengthLabel(a) : t('{n} min read', { n: readMins(a) })].filter(Boolean).join(' · ')),
-    showLead ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
+    pictures.link(),
+    lead,
     player,
     a.media ? offlineStatus(a) : null,
     allEpisodesLink(a.siteId),
@@ -1192,7 +1236,7 @@ function mediaPlayer(a) {
   const isVideo = a.media.type.startsWith('video');
   const el = h(isVideo ? 'video' : 'audio', {
     class: 'player', controls: true, preload: 'metadata', playsinline: true,
-    src: a.media.url, poster: isVideo ? a.image : null,
+    src: a.media.url,
   });
   let saved = 0;
   const save = () => {
@@ -1283,6 +1327,8 @@ async function openResult(a) {
  * first. Offline, only this device's articles are searched.
  */
 async function renderSearch() {
+  const may = await imagesToShow();
+  if (leftPage('search')) return;
   const input = h('input', {
     type: 'search', class: 'search-input', placeholder: t('Search titles and sources'), 'aria-label': t('Search'),
     autocomplete: 'off', enterkeyhint: 'search', value: sessionStorage.getItem('search') || '',
@@ -1357,9 +1403,9 @@ async function renderSearch() {
             a.episode ? h('span', { class: 'not-added' }, t('not downloaded')) : null,
             added(a.siteId) ? null : h('span', { class: 'not-added' }, t('not added'))),
           h('h2', { lang: a.lang || siteLang(a.siteId) }, a.title)),
-        a.image ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null);
+        may(a.image) ? h('img', { src: a.image, alt: '', loading: 'lazy', decoding: 'async' }) : null);
       link.addEventListener('click', (e) => { e.preventDefault(); openResult(a); });
-      return h('li', { class: 'item' + (a.image ? '' : ' noimg') }, link);
+      return h('li', { class: 'item' + (may(a.image) ? '' : ' noimg') }, link);
     }));
     results.replaceChildren(
       offline ? h('p', { class: 'hint' }, t('Offline: searching only the articles on this device.')) : '',
@@ -1395,11 +1441,12 @@ async function renderEpisode(id) {
   const wait = waitNote('article');
   wait.show(t('Loading…'), 300);
   const here = () => route().name === 'episode' && route().id === id;
-  let a;
+  let a, pictures;
   try {
     const r = await fetch('api/episode?id=' + encodeURIComponent(id));
     if (!r.ok) throw new Error(r.status === 404 ? t('It is no longer on the server.') : 'HTTP ' + r.status);
     a = (await r.json()).article;
+    pictures = await articlePictures();
     wait.done();
     if (!here()) return;
   } catch (e) {
@@ -1445,10 +1492,12 @@ async function renderEpisode(id) {
   paint();
 
   const content = h('div', { class: 'content', lang: a.lang || null });
-  content.innerHTML = a.content || ''; // sanitised on the server; CSP blocks any script
+  pictures.fill(content, a.content || '');
   // Plays online: from this server when it has the file, else from the podcast's own host.
   const src = a.media?.url || a.media?.streamUrl;
-  const player = src ? h(isVideo ? 'video' : 'audio', { class: 'player', controls: true, preload: 'metadata', playsinline: true, src, poster: isVideo ? a.image : null }) : null;
+  const player = src ? h(isVideo ? 'video' : 'audio', { class: 'player', controls: true, preload: 'metadata', playsinline: true, src }) : null;
+  if (isVideo && player) pictures.poster(player, a.image);
+  const lead = a.image && (!isVideo || !player) ? pictures.lead(a.image) : null;
   $view.replaceChildren(h('article', { class: 'reader' },
     h('div', { class: 'reader-tools' },
       // Back where it was opened from: search, or a show's episodes.
@@ -1458,7 +1507,8 @@ async function renderEpisode(id) {
     h('h1', { lang: a.lang || null }, a.title),
     h('div', { class: 'byline' }, [a.publishedAt ? new Date(a.publishedAt).toLocaleDateString(OPI18N.locale, { dateStyle: 'medium' }) : null,
       a.media?.duration ? `${isVideo ? '▶' : '♪'} ${clock(a.media.duration)}` : null].filter(Boolean).join(' · ')),
-    a.image && (!isVideo || !player) ? h('img', { class: 'lead', src: a.image, alt: '' }) : null,
+    pictures.link(),
+    lead,
     player,
     player ? null : h('p', { class: 'hint' }, t('This one plays once it is downloaded.')),
     box,
@@ -1769,7 +1819,7 @@ async function loadNeeds() {
   try {
     const r = await fetch('api/storage', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout?.(20000),
       body: JSON.stringify({ sites: catalog.filter((s) => settings.downloadMedia || (s.kind || 'news') === 'news').map((s) => s.id), quality: OPSync.quality(settings),
-        inlineImageDays: settings.inlineImageDays ?? 2, keepDays: settings.keepDays, keepEpisodes: settings.keepEpisodes, keepVideos: settings.keepVideos ?? settings.keepEpisodes }) });
+        images: settings.downloadImages !== false, inlineImageDays: settings.inlineImageDays ?? 2, keepDays: settings.keepDays, keepEpisodes: settings.keepEpisodes, keepVideos: settings.keepVideos ?? settings.keepEpisodes }) });
     if (!r.ok || ask !== needsAsk) return;
     const { sizes, articles } = await r.json();
     if (ask !== needsAsk) return; // a setting changed meanwhile: that answer is on its way
@@ -1865,6 +1915,8 @@ async function renderSites() {
 
   if (leftPage('sites')) return;
   const conn = OPSync.connection();
+  let imagesInside, imagesLow; // of no use without images
+  const imageRows = () => { imagesInside.hidden = imagesLow.hidden = settings.downloadImages === false; };
   sections.replaceChildren(...siteSections());
   loadNeeds();
   $view.replaceChildren(
@@ -1883,9 +1935,10 @@ async function renderSites() {
           h('small', {}, t('For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on'))),
         h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); loadNeeds(); } },
           [['high', t('High')], ['medium', t('Medium')], ['low', t('Low')]].map(([v, label]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, label)))),
-      select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], loadNeeds, undefined,
+      toggle('downloadImages', t('Download images'), t('When off, a link in each article loads its images'), () => { imageRows(); loadNeeds(); }),
+      imagesInside = select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], loadNeeds, undefined,
         t('Older articles download only their main picture; the rest load when you’re online')),
-      toggle('lowImagesOnCellular', t('Lower image quality on mobile data'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t apply here') : t('Images download in low quality over mobile data, whatever the quality above')),
+      imagesLow = toggle('lowImagesOnCellular', t('Lower image quality on mobile data'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t apply here') : t('Images download in low quality over mobile data, whatever the quality above')),
       toggle('wifiOnly', t('Only on Wi-Fi'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here') : t('Now: {connection}', { connection: t(CONNECTION_LABEL[conn] || conn) })),
       select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => { loadNeeds(); return OPSync.prune(settings); }),
       select('keepEpisodes', t('Keep podcast episodes'), EPISODES, keepChanged('episode')),
@@ -1928,6 +1981,7 @@ async function renderSites() {
           render();
         },
       }, t('Delete offline data'))));
+  imageRows();
 }
 
 /** Said once when several are ticked. */

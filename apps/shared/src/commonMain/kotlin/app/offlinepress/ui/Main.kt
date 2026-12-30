@@ -207,10 +207,11 @@ private fun Modifier.noTouch() = pointerInput(Unit) { awaitPointerEventScope { w
     }
 }
 
-/** A stored picture; one that isn't here yet is fetched when there's a connection. */
-@Composable fun Picture(app: App, path: String, modifier: Modifier, crop: Boolean = true, label: String? = null) {
+/** A stored picture; one that isn't here yet is fetched when there's a connection, if it may ([load]). */
+@Composable fun Picture(app: App, path: String, modifier: Modifier, crop: Boolean = true, label: String? = null, load: Boolean = true) {
     var here by remember(path) { mutableStateOf(app.store.has(path)) }
     var gone by remember(path) { mutableStateOf(false) }
+    if (!here && !load) return
     if (!here) LaunchedEffect(path, app.items.size) { try { app.sync.picture(path); here = true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { gone = true } }
     if (gone && !here) return
     if (here) coil3.compose.AsyncImage(app.store.file(path), label, modifier, contentScale = if (crop) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.FillWidth)

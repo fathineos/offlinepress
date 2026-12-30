@@ -100,6 +100,8 @@ news sites directly (CORS blocks it).
   inside articles* (default: last 2 days) limits which articles get all their pictures with a
   sync; older ones keep their main picture, and the rest load when opened online. *Lower image
   quality on mobile data* (on by default) roughly halves the image download there.
+  With *Download images* off, a sync brings none: lists and articles show only the images already on the
+  device, and an article with more has a *Load images* link under its title.
 - **Time left:** before syncing, the app asks the server what it would bring
   (`POST /api/sync/plan`: articles, images with their real sizes at the quality they'll come
   in, episodes), and estimates from the download speeds it saw in earlier syncs. During the

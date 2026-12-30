@@ -101,6 +101,7 @@
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const plan = await r.json();
     plan.mediaBytes = 0;
+    if (settings.downloadImages === false) plan.images = plan.imageBytes = 0;
     if (hasCache && settings.downloadMedia && !(settings.wifiOnly && connection() === 'cellular')) {
       const cache = await caches.open(MEDIA_CACHE);
       const counted = new Set();
@@ -438,7 +439,8 @@
       // plus those of articles whose images a stopped sync didn't finish.
       const images = await open(IMAGE_CACHE);
       const leftover = only ? [] : (await Promise.all((await OPDB.getMeta('imagesPending', [])).map((id) => OPDB.getArticle(id)))).filter(Boolean);
-      const wanted = images ? [...new Set([...newArticles, ...refreshed, ...leftover].flatMap((a) => imagesToSync(a, settings)))] : [];
+      const noImages = settings.downloadImages === false;
+      const wanted = images && !noImages ? [...new Set([...newArticles, ...refreshed, ...leftover].flatMap((a) => imagesToSync(a, settings)))] : [];
       let n = 0, imageBytes = 0;
       const lowImages = settings.lowImagesOnCellular !== false && connection() === 'cellular';
       const imagesStart = Date.now();
@@ -462,7 +464,9 @@
       });
       stopped();
       rates.image = learn(rates.image, imageBytes, Date.now() - imagesStart, 500e3);
-      if (!only) await OPDB.setMeta('imagesPending', []);
+      // None wanted now: the articles are remembered, for a sync after "Download images" is on again.
+      if (noImages) await OPDB.setMeta('imagesPending', [...new Set([...(only ? await OPDB.getMeta('imagesPending', []) : leftover.map((a) => a.id)), ...newArticles.map((a) => a.id)])]);
+      else if (!only) await OPDB.setMeta('imagesPending', []);
 
       // Video/audio: any stored article whose file isn't cached yet (new ones,
       // and ones skipped earlier on mobile data). One at a time, newest first.
@@ -595,6 +599,13 @@
       await OPDB.setMeta('siteBytes', bytes);
       self.dispatchEvent(new Event('op-sizes'));
     })().finally(() => { measuring = null; });
+  }
+
+  /** The pictures on this device: a check for an address. */
+  async function imagesHere() {
+    const cache = await open(IMAGE_CACHE);
+    const here = new Set((cache ? await cache.keys() : []).map((r) => fileKey(new URL(r.url).pathname)));
+    return (url) => !!url && here.has(fileKey(new URL(url, location.href).pathname));
   }
 
   /** Delete cached images and media that no stored article uses any more. */
@@ -737,7 +748,7 @@
   }
 
   self.OPSync = {
-    run, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
+    run, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
     isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
