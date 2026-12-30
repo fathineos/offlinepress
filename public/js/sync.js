@@ -104,6 +104,7 @@
     if (hasCache && settings.downloadMedia && !(settings.wifiOnly && connection() === 'cellular')) {
       const cache = await caches.open(MEDIA_CACHE);
       const counted = new Set();
+      for (const a of await OPDB.listArticles()) if (a.media && a.fileDeleted) counted.add(fileKey(a.media.url)); // finished: won't come again
       for (const a of await pendingMedia(settings)) { counted.add(fileKey(a.media.url)); plan.mediaBytes += mediaSize(a, settings); }
       for (const e of plan.episodes) {
         if (!counted.has(fileKey(e.url)) && !(await cache.match(e.url))) { counted.add(fileKey(e.url)); plan.mediaBytes += e.bytes; }
@@ -279,9 +280,29 @@
     const cache = await caches.open(MEDIA_CACHE);
     const out = [];
     for (const a of await OPDB.listArticles()) {
-      if (a.media && settings.sites.includes(a.siteId) && !(await cache.match(a.media.url))) out.push(a);
+      if (a.media && !a.fileDeleted && settings.sites.includes(a.siteId) && !(await cache.match(a.media.url))) out.push(a);
     }
     return out;
+  }
+
+  /** Asked for again by hand: it stays until it's played to the end once more. */
+  const KEEP_AGAIN = { finished: false, fileDeleted: false };
+
+  /**
+   * Delete the files of episodes played to the end (starred ones stay). The episode
+   * itself stays listed, and `fileDeleted` keeps syncs from downloading it again.
+   * `except`: the one open now. Returns how many went.
+   */
+  async function deleteFinished(except) {
+    if (!hasCache) return 0;
+    const cache = await caches.open(MEDIA_CACHE);
+    let n = 0;
+    for (const a of await OPDB.listArticles()) {
+      if (!a.media || !a.finished || a.fileDeleted || a.starred || a.id === except || downloading.has(a.id)) continue;
+      await OPDB.updateArticle(a.id, { fileDeleted: true });
+      if (await cache.delete(a.media.url)) n++;
+    }
+    return n;
   }
 
   const downloading = new Map(); // article id -> promise, so the reader and sync don't fetch twice
@@ -632,7 +653,7 @@
             continue;
           }
           report(await OPDB.addArticles([st.article]));
-          await OPDB.updateArticle(id, { picked: true }); // kept until removed by hand
+          await OPDB.updateArticle(id, { picked: true, ...KEEP_AGAIN }); // kept until removed by hand
           const a = await OPDB.getArticle(id);
           pickState.set(id, { state: 'downloading', bytes: 0, size: mediaSize(a, await OPDB.getSettings()) });
           changed();
@@ -671,7 +692,7 @@
   }
 
   self.OPSync = {
-    run, prune, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
+    run, prune, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf,
     isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,

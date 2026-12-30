@@ -57,6 +57,7 @@ news sites directly (CORS blocks it).
   as an article still syncing uses it; the rest go. Podcasts and video channels keep their
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
   On the phone, *Keep podcast episodes* and *Keep videos* choose how many of those to keep (default 2 each).
+  *Delete finished episodes* (off by default) deletes an episode's file once it was played to the end and its page is left; the episode itself stays listed, starred ones keep their file, and later syncs don't bring it again.
   Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)

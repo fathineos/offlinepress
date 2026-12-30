@@ -538,6 +538,15 @@ async function render() {
   else if (r.name === 'whatsnew') await renderWhatsNew();
   else await renderHome(lastRoute === 'article' ? Number(sessionStorage.getItem('scroll') || 0) : lastRoute === 'home' ? scrollY : 0);
   if (!leftPage(r.name, r.id)) lastRoute = r.name;
+  if (finishedOne) dropFinished();
+}
+let finishedOne = true; // an episode was played to the end (or may have been, before the app was opened)
+/** "Delete finished episodes": their files go once their page is left. */
+async function dropFinished() {
+  if (!settings.deleteFinished) return 0;
+  const r = route(), open = r.name === 'article' ? r.id : null;
+  finishedOne = !!open; // the open one may be finished too: look again on the next page
+  return OPSync.deleteFinished(open);
 }
 window.addEventListener('hashchange', render);
 
@@ -1151,19 +1160,21 @@ function offlineStatus(a) {
       return;
     }
     box.className = 'offline-status';
+    const gone = (await OPDB.getArticle(a.id))?.fileDeleted;
     const btn = h('button', { class: 'btn', type: 'button' }, t('Download for offline ({size})', { size }));
     btn.addEventListener('click', async () => {
       if (!navigator.onLine) { toast(t('Connect to the internet to download')); return; }
       btn.disabled = true;
       try {
         await OPSync.downloadMedia(a, (bytes, total) => { btn.textContent = t('Downloading… {got}', { got: t('{got} of {size}', { got: mb(bytes), size: total ? mb(total) : size }) }); });
+        await OPDB.updateArticle(a.id, OPSync.KEEP_AGAIN);
         toast(t('Saved — it now plays offline'));
       } catch (e) {
         toast(t('Download failed: {error}', { error: e.message }), 6000);
       }
       show();
     });
-    box.replaceChildren(h('span', {}, t('Not saved on this device yet — needs internet to play.') + ' '), btn);
+    box.replaceChildren(h('span', {}, (gone ? t('Deleted from this device after you finished it — needs internet to play.') : t('Not saved on this device yet — needs internet to play.')) + ' '), btn);
   };
   show();
   return box;
@@ -1181,7 +1192,10 @@ function mediaPlayer(a) {
     const pos = el.currentTime;
     if (Math.abs(pos - saved) < 5 && !el.paused && !el.ended) return;
     saved = pos;
-    OPDB.updateArticle(a.id, { position: el.ended ? 0 : pos });
+    // Finished: to the end, or to its last bit (5%, a minute at most), where the credits are.
+    const finished = el.ended || (!el.seeking && el.duration - pos < Math.min(60, el.duration * 0.05));
+    if (finished) finishedOne = true;
+    OPDB.updateArticle(a.id, { position: el.ended ? 0 : pos, ...(finished ? { finished } : {}) });
   };
   el.addEventListener('loadedmetadata', () => { if (a.position > 5 && a.position < el.duration - 10) el.currentTime = a.position; }, { once: true });
   el.addEventListener('timeupdate', save);
@@ -1774,9 +1788,9 @@ async function renderSites() {
     : [h('h2', { class: 'section-title' }, t('Sites')),
       h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.'))))]);
 
-  const toggle = (key, label, hint) => h('label', { class: 'row' },
+  const toggle = (key, label, hint, after) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
-    h('input', { type: 'checkbox', class: 'switch', checked: settings[key], onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: e.target.checked }); } }));
+    h('input', { type: 'checkbox', class: 'switch', checked: settings[key], onchange: async (e) => { settings = await OPDB.saveSettings({ [key]: e.target.checked }); after?.(); } }));
 
   const select = (key, label, options, after, current = settings[key], hint) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
@@ -1824,7 +1838,11 @@ async function renderSites() {
       toggle('wifiOnly', t('Only on Wi-Fi'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here') : t('Now: {connection}', { connection: t(CONNECTION_LABEL[conn] || conn) })),
       select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => OPSync.prune(settings)),
       select('keepEpisodes', t('Keep podcast episodes'), EPISODES, keepChanged('episode')),
-      select('keepVideos', t('Keep videos'), EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes)),
+      select('keepVideos', t('Keep videos'), EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes),
+      toggle('deleteFinished', t('Delete finished episodes'), t('Podcasts and videos you played to the end, unless starred'), async () => {
+        const n = await dropFinished();
+        if (n) toast(t.n(n, 'Deleted {n} finished episode', 'Deleted {n} finished episodes'));
+      })),
 
     h('h2', { class: 'section-title' }, t('Reading')),
     h('div', { class: 'panel' },

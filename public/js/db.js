@@ -69,6 +69,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     keepEpisodes: 2,    // podcasts: newest N per show
     // keepVideos: newest N per video channel (unset: same as keepEpisodes, as it once covered both)
     downloadMedia: true, // video/audio from YouTube sources
+    deleteFinished: false, // an episode's file goes once it was played to the end
     // quality: 'low' | 'medium' | 'high' (unset: 'high', or 'low' if the old dataSaver was on; see OPSync.quality)
     inlineImageDays: 2,  // sync downloads pictures inside articles this recent (0: all); older keep their main picture
     lowImagesOnCellular: true, // images on low quality over mobile data
