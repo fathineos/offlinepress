@@ -2,6 +2,14 @@
 
 Pick news sites, sync their articles to your phone, and read them later with no network.
 
+<p>
+  <img src="docs/home.webp" width="32%" alt="Home: unread articles and podcasts, with an icon for each source">
+  <img src="docs/search.webp" width="32%" alt="Search: the word harbour finds a source and three articles">
+  <img src="docs/settings.webp" width="32%" alt="Settings: signing in, and a switch for each source">
+</p>
+
+*The sources and articles in the pictures are made up.*
+
 You install it as a **PWA** (an installable website). On Android, open it in Chrome and use
 *Add to Home screen*. It needs a small **server** because the browser can't fetch
 news sites directly (CORS blocks it).
