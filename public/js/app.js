@@ -2228,9 +2228,9 @@ async function renderSites() {
           [['auto', t('Device language')], ...Object.entries(OPI18N.languages)].map(([v, label]) =>
             h('option', { value: v, selected: OPI18N.choice === v, lang: v === 'auto' ? null : v }, label))))),
 
-    account?.user?.admin ? h('h2', { class: 'section-title' }, t('Admin area')) : null,
-    account?.user?.admin ? h('div', { class: 'panel' },
-      h('a', { class: 'row', href: '#/admin' }, h('span', { class: 'label' }, t('Admin area'), h('small', {}, t('Usage, requested sources, and how each source syncs'))), h('span', { 'aria-hidden': 'true' }, '›'))) : null,
+    ...(account?.user?.admin ? [h('h2', { class: 'section-title' }, t('Admin area')),
+      h('div', { class: 'panel' },
+        h('a', { class: 'row', href: '#/admin' }, h('span', { class: 'label' }, t('Admin area'), h('small', {}, t('Usage, requested sources, and how each source syncs'))), h('span', { 'aria-hidden': 'true' }, '›')))] : []),
 
     h('h2', { class: 'section-title' }, t('About')),
     h('div', { class: 'panel' },

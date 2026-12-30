@@ -11,7 +11,9 @@ for (const [width, colorScheme, locale] of [[320, 'light', 'el-GR'], [390, 'dark
       await page.waitForTimeout(300);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       if (over > 0) wide.push(`${name}: ${over} px`);
-      assert.ok((await page.locator('#view').innerText()).trim().length > 30, `${name} is empty`);
+      const text = await page.locator('#view').innerText();
+      assert.ok(text.trim().length > 30, `${name} is empty`);
+      assert.doesNotMatch(text, /null|undefined|NaN|\[object/, `${name} shows a value that isn't there`);
       await shot(`${width}-${colorScheme}-${name}`);
     }
     assert.deepEqual(wide, []);
