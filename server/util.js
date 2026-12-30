@@ -47,9 +47,11 @@ export function dayStart(ms, back = 0) {
 
 export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 
+/** fetch() that gives up after REQUEST_TIMEOUT_MS: the whole answer, its body too (a site may stop in the middle). */
 export async function fetchWithTimeout(url, opts = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), config.requestTimeoutMs);
+  t.unref(); // nothing waits for it once the answer is read
   try {
     return await fetch(url, {
       redirect: 'follow',
@@ -61,8 +63,9 @@ export async function fetchWithTimeout(url, opts = {}) {
         ...(opts.headers || {}),
       },
     });
-  } finally {
+  } catch (e) {
     clearTimeout(t);
+    throw e;
   }
 }
 
