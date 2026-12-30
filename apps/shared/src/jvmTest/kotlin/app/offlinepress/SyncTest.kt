@@ -199,4 +199,11 @@ class SyncTest {
         FileSystem.SYSTEM.write(store.file("media/one.mp3")) { writeUtf8("longer") }; same()
         store.clear(); same(); assertEquals(emptyMap(), store.bytesOfSites())
     }
+
+    /** An episode whose smaller files aren't ready must not stop everything else. */
+    @Test fun sizesNotReady() {
+        val a = json.decodeFromString<Article>("""{"id":"1","siteId":"s","media":{"url":"media/1.mp3","type":"audio/mpeg","bytes":900,"sizes":{"medium":null,"low":300},"duration":null}}""")
+        assertEquals(900, a.media!!.size("medium")); assertEquals(300, a.media.size("low"))
+        assertEquals(a, json.decodeFromString<Article>(json.encodeToString(Article.serializer(), a)))
+    }
 }

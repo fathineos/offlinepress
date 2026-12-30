@@ -20,7 +20,8 @@ data class Site(
 
 @Serializable
 data class Media(
-    val url: String? = null, val type: String = "", val bytes: Long? = null, val sizes: Map<String, Long>? = null,
+    val url: String? = null, val type: String = "", val bytes: Long? = null,
+    /** Null for a quality the server hasn't made yet. */ val sizes: Map<String, Long?>? = null,
     val duration: Double? = null, val streamUrl: String? = null,
 ) {
     val isVideo get() = type.startsWith("video")
