@@ -14,6 +14,7 @@ import { dropImages, prepareImages, pruneImageCache } from './images.js';
 import { browserMay, browserPage, browserPermitted } from './browser.js';
 import { fetchYouTubeSite, makeMissingVariants, pruneMedia, mediaDir, youtubePage } from './youtube.js';
 import { fetchPodcastSite } from './podcast.js';
+import { publishedAt, readFrontPage } from './frontpage.js';
 
 const parser = new Parser({
   customFields: { item: [['media:content', 'mediaContent', { keepArray: true }], ['media:thumbnail', 'mediaThumbnail']] },
@@ -61,6 +62,43 @@ const cleanTitle = (t) => (t || '').split('|||')[0].replace(/\s+/g, ' ').trim();
 
 const isMedia = (site) => site.type === 'youtube' || site.type === 'podcast';
 
+/** Not stored yet, nor given up. */
+const isNew = (link) => !q.hasArticle.get(hash(link)) && !((q.getFailure.get(link)?.attempts || 0) >= RETRY_LIMIT);
+
+/** An article's page, stored; `it`: what its feed says of it. */
+async function storePage(site, it, html, finalUrl) {
+  const art = await extract(html, finalUrl, {
+    title: it.title, creator: it.creator, contentSnippet: it.contentSnippet, image: itemImage(it),
+  }, { contentSelector: site.contentSelector });
+  if (!art) throw new Error('no readable content');
+  for (const [h, u] of art.images) q.putImage.run(h, u, Date.now());
+  prepareImages(art.images.map(([h]) => h)); // ready before any phone asks
+  const published = itemDate(it) || Date.now();
+  q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
+    art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
+  fillSlugs();
+}
+function skipped(site, it, e, why) {
+  q.putFailure.run(it.link, Date.now());
+  log(`  [${site.id}] skip ${it.link}: ${e.message}`);
+  sourceLog(site.id, false, 'skipped', { title: cleanTitle(it.title) || it.link, detail: e.message, why });
+}
+
+/** A site read from its front page (feedType "page"). */
+async function fetchPageSite(site, why = 'run') {
+  let added = 0;
+  await readFrontPage(site, {
+    isNew,
+    store: async (link, html, url) => {
+      const at = publishedAt(html);
+      await storePage(site, { link, ...(at ? { isoDate: new Date(at).toISOString() } : {}) }, html, url);
+      added++;
+    },
+    failed: (link, e) => skipped(site, { link }, e, why),
+  }).catch((e) => { if (!added) throw e; sourceLog(site.id, false, 'run-failed', { detail: e.message, why }); });
+  return added;
+}
+
 async function fetchSite(site, why = 'run') {
   // Ask only for changes: most feeds answer 304 "not modified" in a few ms.
   const cached = q.getFeedCache.get(site.feed);
@@ -77,11 +115,7 @@ async function fetchSite(site, why = 'run') {
   const items = feed.items
     .filter((it) => it.link)
     .slice(0, config.maxItemsPerFeed)
-    .filter((it) => {
-      if (q.hasArticle.get(hash(it.link))) return false;
-      const f = q.getFailure.get(it.link);
-      return !f || f.attempts < RETRY_LIMIT;
-    });
+    .filter((it) => isNew(it.link));
 
   let added = 0, failed = 0;
   await mapLimit(items, config.concurrency, async (it) => {
@@ -98,23 +132,11 @@ async function fetchSite(site, why = 'run') {
     try {
       const r = await fetchWithTimeout(it.link, { headers: { accept: 'text/html,application/xhtml+xml' } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const finalUrl = r.url || it.link;
-      const art = await extract(await r.text(), finalUrl, {
-        title: it.title, creator: it.creator, contentSnippet: it.contentSnippet, image: itemImage(it),
-      }, { contentSelector: site.contentSelector });
-      if (!art) throw new Error('no readable content');
-      for (const [h, u] of art.images) q.putImage.run(h, u, Date.now());
-      prepareImages(art.images.map(([h]) => h)); // ready before any phone asks
-      const published = itemDate(it) || Date.now();
-      q.insertArticle.run(hash(it.link), site.id, finalUrl, cleanTitle(it.title) || art.title || finalUrl, art.byline,
-        art.excerpt, art.content, art.image, art.lang || site.lang || null, art.wordCount, published, Date.now());
-      fillSlugs();
+      await storePage(site, it, await r.text(), r.url || it.link);
       added++;
     } catch (e) {
       failed++;
-      q.putFailure.run(it.link, Date.now());
-      log(`  [${site.id}] skip ${it.link}: ${e.message}`);
-      sourceLog(site.id, false, 'skipped', { title: cleanTitle(it.title) || it.link, detail: e.message, why });
+      skipped(site, it, e, why);
     }
   });
 
@@ -214,7 +236,7 @@ async function runSite(site, why = 'run') {
       const { added, listing } = await fetchYouTubeSite(site, why);
       n = added;
       if (site.custom || site.shared) fillYouTubeSite(site, listing);
-    } else n = site.type === 'podcast' ? await fetchPodcastSite(site, why) : await fetchSite(site, why);
+    } else n = site.type === 'podcast' ? await fetchPodcastSite(site, why) : site.feedType === 'page' ? await fetchPageSite(site, why) : await fetchSite(site, why);
     q.setStatus.run(site.id, started, Date.now(), null, n); // clears an earlier failure
     if (n) q.countAdded.run(n, site.id);
     log(`  [${site.id}] +${n}`);

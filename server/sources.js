@@ -170,13 +170,14 @@ async function robotsRules(origin) {
     if (e.code === 'blocked') rules = 'blocked'; // refusing robots.txt itself: a block
   }
   robotsCache.set(origin, rules);
+  setTimeout(() => robotsCache.delete(origin), 86400e3).unref(); // read again after a day
   return rules;
 }
 
 const importing = new AsyncLocalStorage(); // {ignoreRobots}: for one import, the person chose to add it anyway
 
 /** May we read this address? The longest matching rule decides; Allow wins a tie. */
-async function robotsAllow(url) {
+export async function robotsAllow(url) {
   const u = new URL(url), path = u.pathname + u.search;
   const rules = await robotsRules(u.origin);
   if (rules === 'blocked') throw new ImportError('blocked', `${u.origin}/robots.txt: refused`);

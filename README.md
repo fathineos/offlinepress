@@ -439,6 +439,17 @@ If the site splits its article body into several blocks and Readability keeps on
 add a `"contentSelector"` (a CSS selector for the parts of the page that are the article). Some
 sites block automated requests (HTTP 403): get the publisher's permission, or leave them out.
 
+A site with no open feed, whose publisher agreed to be read, can be read from its front page
+(`server/frontpage.js`), only through `sources.json`:
+
+```json
+{ "id": "mysite", "name": "My Site", "url": "https://example.com/", "feed": "https://example.com/", "lang": "en",
+  "feedType": "page", "skip": ["/tag/", "/videos/"], "contentSelector": ".article-body" }
+```
+
+Each run reads the page in `feed` and the new articles it links to: those whose address ends in a title (three
+hyphens or more), outside the paths in `skip`. It follows robots.txt and has a [rate limit](#rate-limits) of its own.
+
 ## YouTube channels (video/audio offline)
 
 A site with `"type": "youtube"` is a YouTube channel. The server reads the channel's RSS feed,
@@ -509,6 +520,8 @@ The server asks other sites for little at a time, and spreads it out. All limits
 | What | Limit | Setting (default) |
 |---|---|---|
 | News: feeds and article pages | so many requests at once to one site; a feed is asked only for changes | `FETCH_CONCURRENCY` (4) |
+| Sites read from their front page | pages an hour, one at a time, spread over the runs | `FRONTPAGE_PER_HOUR` (12) |
+| The same | seconds between two pages | `FRONTPAGE_GAP_SECONDS` (20) |
 | Limited-access articles: the one plain try | 3 seconds between two | fixed |
 | The same with Chromium, when someone opens one | pages an hour | `BROWSER_PER_HOUR` (30) |
 | Background crawl, by day | pages an hour, evenly spread; `0` turns the crawl off | `CRAWL_PER_HOUR` (6) |
@@ -542,8 +555,8 @@ downloads at once). Syncs are counted apart, as they would have no limits. The d
 
 ## Circuit breaker
 
-When a site refuses us, asking again and again only makes it worse. So podcast and video downloads, and
-the background crawl, have a circuit breaker per site (for the crawl, per source; `server/breaker.js`):
+When a site refuses us, asking again and again only makes it worse. So podcast and video downloads,
+the background crawl and sites read from their front page have a circuit breaker per site (for the crawl, per source; `server/breaker.js`):
 
 ```
           BREAKER_TRIPS refusals in a row            the rest is over

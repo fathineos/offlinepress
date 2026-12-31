@@ -62,6 +62,10 @@ export const config = {
   crawlNightPerHour: num(process.env.CRAWL_NIGHT_PER_HOUR, 30),
   crawlDays: num(process.env.CRAWL_DAYS, 3),
   crawlPauseHours: num(process.env.CRAWL_PAUSE_HOURS, 6),
+  // Sites without an open feed that agreed to be read from their front page (frontpage.js):
+  // so many pages an hour a site, the front page included, and seconds between two.
+  frontPagePerHour: num(process.env.FRONTPAGE_PER_HOUR, 12),
+  frontPageGapMs: num(process.env.FRONTPAGE_GAP_SECONDS, 20) * 1000,
   // Video and podcast downloads, per site (youtube.com, or the host of a show's audio),
   // as the crawl's: so many an hour for the scheduled runs and apart for what devices ask
   // for, a gap after each download, and a rest after the site refuses (403, 429).
