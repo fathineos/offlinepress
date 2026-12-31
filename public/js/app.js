@@ -7,7 +7,7 @@ const $markAllBtn = document.getElementById('mark-all-btn');
 
 // Semantic version: minor for features (or anything that resets what's stored here), patch for fixes.
 // Keep in step with SHELL_CACHE in sw.js and the top entry of changelog.json (npm run check-version).
-const APP_VERSION = '0.73.0';
+const APP_VERSION = '0.73.1';
 const WORDS_PER_MIN = 220;
 const t = OPI18N.t; // the UI's text in the device's language (i18n.js); English when there is none
 const QUALITY_LABEL = { high: 'high quality', medium: 'medium quality', low: 'low quality' };
