@@ -365,6 +365,21 @@ function picturesBytes(images, quality) {
 const BATCH = 600; // articles in one batch response, over all sites
 
 /**
+ * A site's next articles after `since`, about n: { articles, more, cursor }. Those stored in the
+ * same millisecond come together: the next page asks for what was stored after the cursor.
+ */
+function articlesPage(site, since, n) {
+  let rows = q.articlesSince.all(site, since, n + 1);
+  const more = rows.length > n;
+  if (more) {
+    const next = rows[n].fetched_at, before = rows.filter((r) => r.fetched_at < next);
+    rows = before.length ? before : q.articlesSince.all(site, since, -1).filter((r) => r.fetched_at === next); // the whole page is one moment
+  }
+  const articles = rows.map(toArticle);
+  return { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since };
+}
+
+/**
  * POST /api/articles/batch {sites: {siteId: since, ...}}: new articles of many
  * sites in one request (one round trip instead of one per site). Each site
  * answers like GET /api/articles; a site cut short by the batch size says
@@ -385,11 +400,8 @@ async function apiArticlesBatch(req, res) {
     if (!known.has(site)) { out[site] = { error: 'unknown site' }; continue; }
     const from = Number(since) || 0;
     if (budget <= 0) { out[site] = { articles: [], more: true, cursor: from }; continue; }
-    const n = Math.min(PAGE, budget);
-    const rows = q.articlesSince.all(site, from, n + 1);
-    const articles = rows.slice(0, n).map(toArticle);
-    budget -= articles.length;
-    out[site] = { articles, more: rows.length > n, cursor: articles.at(-1)?.fetchedAt ?? from };
+    out[site] = articlesPage(site, from, Math.min(PAGE, budget));
+    budget -= out[site].articles.length;
   }
   send(req, res, 200, { sites: out }, { ...CORS, 'cache-control': 'no-store' });
 }
@@ -398,10 +410,7 @@ function apiArticles(req, res, url) {
   const site = url.searchParams.get('site');
   const since = Number(url.searchParams.get('since') || 0);
   if (!site || !loadSites().some((s) => s.id === site)) return send(req, res, 400, { error: 'unknown site' }, CORS);
-  const rows = q.articlesSince.all(site, since, PAGE + 1);
-  const more = rows.length > PAGE;
-  const articles = rows.slice(0, PAGE).map(toArticle);
-  send(req, res, 200, { articles, more, cursor: articles.at(-1)?.fetchedAt ?? since }, { ...CORS, 'cache-control': 'no-store' });
+  send(req, res, 200, articlesPage(site, since, PAGE), { ...CORS, 'cache-control': 'no-store' });
 }
 
 /* ---------- usage stats ---------- */

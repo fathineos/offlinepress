@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
 
 /** Call before importing anything of the server: it opens its database when loaded. */
 export function ownData(env = {}) {
@@ -26,3 +28,20 @@ export const page = (title) => `<!doctype html><html><head><title>${title}</titl
 <p>${words}</p><p>${words}</p><p>${words}</p></article></body></html>`;
 
 export const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
+
+/** The real server, on a port of its own, with this process's DATA_DIR. Gives { url, log(), alive(), stop }. */
+export async function start(env = {}) {
+  const port = await new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done(p)); }); });
+  const child = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, ...env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', gone = false;
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  child.on('exit', () => { gone = true; });
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; !gone && i < 150; i++) {
+    if (await fetch(`${url}/api/health`).then((r) => r.ok, () => false)) return { url, log: () => out, alive: () => !gone, stop: () => child.kill() };
+    await sleep(100);
+  }
+  child.kill();
+  throw new Error(`the server did not start:\n${out}`);
+}
