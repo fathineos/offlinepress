@@ -380,7 +380,8 @@ function syncSources(ids) {
   syncSources.t = setTimeout(syncAdded, 800);
 }
 function syncAdded() {
-  if (OPSync.running || !navigator.onLine) return; // sync() calls this again at its end
+  if (OPSync.running) return; // sync() calls this again at its end
+  if (!navigator.onLine) { addQueue.clear(); paintRowSync(); return; } // nothing to wait for: they'd turn for good
   const only = [...addQueue].filter((id) => settings.sites.includes(id));
   addQueue.clear();
   if (only.length) sync({ only });

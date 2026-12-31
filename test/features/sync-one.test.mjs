@@ -40,3 +40,24 @@ feature('settings: a source has its own sync button', { sources: ['morning', 'ev
   await toggle.uncheck();
   await btn('talks').waitFor({ state: 'hidden' });
 });
+
+feature('settings: a source that waits doesn’t turn for good when the connection goes', { sources: ['morning', 'evening'], line: true }, async (app) => {
+  const { page, go, line, context } = app;
+  await go('#/sites');
+  const busy = () => page.locator('.row-sync.busy').count();
+  await page.route('**/api/articles/batch', async (r) => { await new Promise((ok) => setTimeout(ok, 700)); await r.continue().catch(() => {}); });
+  await page.locator('.row-sync[data-site=morning]').click();
+  await page.locator('.row-sync[data-site=evening]').click();
+  assert.equal(await busy(), 2);
+  line.cut(); await context.setOffline(true);
+  await page.waitForFunction(() => !document.querySelector('#sync-btn.spinning'));
+  await page.waitForTimeout(300);
+  assert.equal(await busy(), 0, 'stopped with the one at the top');
+  // Back: nothing starts by itself, and the button works again.
+  line.restore(); await context.setOffline(false);
+  await page.waitForTimeout(500);
+  assert.equal(await busy(), 0);
+  await page.locator('.row-sync[data-site=evening]').click();
+  await page.waitForFunction(() => /Other|Εσπερινά/.test(document.querySelector('.note-bar[data-kind=synced]')?.textContent || ''));
+  assert.equal(await busy(), 0);
+});
