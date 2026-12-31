@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.73.0",
+    "date": "2026-12-31",
+    "changes": [
+      "Small improvements for the server's admin."
+    ],
+    "el": [
+      "Μικρές βελτιώσεις για τη διαχείριση του διακομιστή."
+    ]
+  },
+  {
     "version": "0.72.0",
     "date": "2026-12-31",
     "changes": [
