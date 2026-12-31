@@ -309,6 +309,8 @@
     'Syncing': 'Συγχρονισμός',
     'Tap sync to download articles from your sites.': 'Πατήστε συγχρονισμό για να κατέβουν άρθρα από τους ιστότοπούς σας.',
     'Text size': 'Μέγεθος γραμμάτων',
+    'Stress-free': 'Stress-free',
+    'Hides how many unread you have': 'Κρύβει πόσα αδιάβαστα έχετε',
     'The full list of episodes needs a connection.': 'Η πλήρης λίστα επεισοδίων χρειάζεται σύνδεση.',
     'The latest episodes are downloaded so you can listen offline.': 'Τα πιο πρόσφατα επεισόδια κατεβαίνουν για να τα ακούτε χωρίς σύνδεση.',
     'The latest videos from these YouTube channels are downloaded so you can watch offline.': 'Τα πιο πρόσφατα βίντεο από αυτά τα κανάλια YouTube κατεβαίνουν για να τα βλέπετε χωρίς σύνδεση.',

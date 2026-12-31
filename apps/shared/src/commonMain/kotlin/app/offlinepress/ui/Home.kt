@@ -51,7 +51,7 @@ val KINDS = listOf("news" to "Articles", "podcast" to "Podcasts", "video" to "Vi
             IconBtn(Icons.ticks, t("Mark all as read"), enabled = shown.any { !it.read }) {
                 val ids = shown.filter { !it.read }.map { it.id }
                 app.setRead(ids, true)
-                app.say(tn(ids.size, "Marked {n} article as read", "Marked {n} articles as read"), t("Undo")) { app.setRead(ids, false) }
+                app.say(if (app.settings.stressFree) t("Marked as read") else tn(ids.size, "Marked {n} article as read", "Marked {n} articles as read"), t("Undo")) { app.setRead(ids, false) }
             }
             IconBtn(Icons.search, t("Search")) { app.go(Screen.Search) }
             SyncButton(app)
@@ -120,7 +120,7 @@ private fun dayLabel(app: App, day: Long): String {
             val on = app.chip == id
             Row(Modifier.clip(CircleShape).background(if (on) c.ink else c.card).border(1.dp, if (on) c.ink else c.faint, CircleShape).clickable(role = Role.Button) { app.chip = id; app.source = null }.semantics { selected = on }.padding(horizontal = 15.dp, vertical = 7.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                 Text(label, color = if (on) c.paper else c.ink, fontSize = 14.sp, lineHeight = 20.sp)
-                if (n > 0 || id == "unread") Text("$n", color = if (on) c.paper.copy(alpha = .7f) else c.muted, fontSize = 12.sp, lineHeight = 20.sp)
+                if (!app.settings.stressFree && (n > 0 || id == "unread")) Text("$n", color = if (on) c.paper.copy(alpha = .7f) else c.muted, fontSize = 12.sp, lineHeight = 20.sp)
             }
         }
     }
@@ -130,11 +130,12 @@ private fun dayLabel(app: App, day: Long): String {
 @Composable private fun Sources(app: App, all: List<Item>) {
     val under = { i: Item -> when (app.chip) { "unread" -> true; "starred" -> i.starred; "recommended" -> i.id in app.votes.recommended; else -> i.article.kind == app.chip } }
     val counts = remember(all, app.chip, app.withRead, app.votes.recommended) { all.filter(under).groupBy { it.article.siteId }.mapValues { (_, l) -> l.count { app.chip == "starred" || app.withRead || !it.read } } }
+    val number = { n: Int -> if (app.settings.stressFree) 0 else n } // 0 isn't shown
     val ids = counts.keys.sortedBy { id -> KINDS.indexOfFirst { it.first == app.site(id)?.kind } }
     if (app.source == null && (ids.isEmpty() || all.distinctBy { it.article.siteId }.size < 2)) return
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        item { Circle(t("All"), counts.values.sum(), app.source == null, { app.source = null }) { Box(Modifier.fillMaxSize().background(c.card).border(1.dp, c.faint, CircleShape), Alignment.Center) { Icon(Icons.list, null, Modifier.size(22.dp)) } } }
-        items(ids, { it }) { id -> Circle(app.site(id)?.label ?: id, counts[id] ?: 0, app.source == id, { app.source = if (app.source == id) null else id }) { Face(app, id) } }
+        item { Circle(t("All"), number(counts.values.sum()), app.source == null, { app.source = null }) { Box(Modifier.fillMaxSize().background(c.card).border(1.dp, c.faint, CircleShape), Alignment.Center) { Icon(Icons.list, null, Modifier.size(22.dp)) } } }
+        items(ids, { it }) { id -> Circle(app.site(id)?.label ?: id, number(counts[id] ?: 0), app.source == id, { app.source = if (app.source == id) null else id }) { Face(app, id) } }
     }
 }
 

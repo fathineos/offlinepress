@@ -61,3 +61,22 @@ feature('settings: turning a source off keeps what is starred', { sources: ['mor
   await page.getByText('Removed 5 articles from Morning Paper').waitFor();
   assert.deepEqual((await articles()).map((x) => x.id), [a.id]);
 });
+
+feature('settings: stress-free hides how many are unread', { sources: ['morning', 'evening', 'talks'] }, async ({ page, go, shot, articles }) => {
+  const numbers = async () => (await page.locator('.chip, .source').allInnerTexts()).join(' ').match(/\d+/g) || [];
+  const stressFree = page.locator('label.row', { hasText: 'Stress-free' }).locator('input');
+  assert.ok((await numbers()).length, 'there unless asked');
+  await go('#/sites'); assert.equal(await stressFree.isChecked(), false);
+  await stressFree.scrollIntoViewIfNeeded(); await stressFree.click(); await shot('stress-free-setting');
+  await go('#/'); await page.waitForSelector('.item'); assert.deepEqual(await numbers(), []);
+  await page.reload(); await page.waitForSelector('.item'); assert.deepEqual(await numbers(), [], 'kept'); await shot('stress-free');
+  // The rest works as before, and says no number either.
+  await page.locator('.source', { hasText: 'Morning' }).click(); await page.waitForFunction(() => document.querySelectorAll('.item').length === 6);
+  assert.deepEqual(await numbers(), []);
+  await page.locator('.item a').first().focus(); await page.keyboard.press('r'); await page.waitForFunction(() => document.querySelectorAll('.item').length === 5); assert.deepEqual(await numbers(), []);
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  const note = page.locator('.note-bar[data-kind=brief]', { hasText: 'Marked as read' }); await note.getByText('Undo').waitFor(); assert.doesNotMatch(await note.innerText(), /\d/);
+  await page.waitForFunction(() => !document.querySelector('.item')); assert.equal((await articles()).filter((a) => a.read).length, 6);
+  await go('#/sites'); await stressFree.click(); await page.waitForFunction(() => OPDB.getSettings().then((s) => { window.sf = s.stressFree; }) && window.sf === false);
+  await go('#/'); await page.waitForSelector('.chip'); assert.ok((await numbers()).length, 'and back');
+});

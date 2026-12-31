@@ -62,6 +62,7 @@ data class Settings(
     val quality: String = "high", val inlineImageDays: Int = 2, /** Off: syncs bring no pictures; an article's load when asked for. */ val downloadImages: Boolean = true,
     /** Hours between syncs by itself; 0: only by hand. */ val syncEvery: Int = 0,
     val fontScale: Float = 1f, val theme: String = "auto", val language: String = "auto",
+    /** No numbers on the home page. */ val stressFree: Boolean = false,
 ) { fun keepOf(kind: String) = if (kind == "video") keepVideos else keepEpisodes }
 
 @Serializable data class SitesAnswer(val sites: List<Site> = emptyList(), val moved: Map<String, String> = emptyMap())

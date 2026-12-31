@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
             Panel {
                 Choice(t("Theme"), null, listOf("auto" to t("Match system"), "light" to t("Light"), "dark" to t("Dark")), s.theme) { app.save(s.copy(theme = it)) }
                 Choice(t("Text size"), null, listOf(.9f to t("Small"), 1f to t("Normal"), 1.15f to t("Large"), 1.3f to t("Extra large")), s.fontScale) { app.save(s.copy(fontScale = it)) }
+                Switched(t("Stress-free"), t("Hides how many unread you have"), s.stressFree) { app.save(s.copy(stressFree = it)) }
                 Choice(t("Language"), t("Changes the app’s own text. Articles stay in their own language."), listOf("auto" to t("Device language"), "en" to "English", "el" to "Ελληνικά"), s.language, last = true) { app.save(s.copy(language = it)) }
             }
 

@@ -77,6 +77,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     lowImagesOnCellular: true, // images on low quality over mobile data
     fontScale: 1,
     theme: 'auto',
+    stressFree: false,  // no numbers on the home page
   };
 
   self.OPDB = {

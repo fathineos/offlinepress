@@ -807,9 +807,10 @@ async function renderHome(y = 0) {
   // Each chip's number is recomputed from `all` whenever something is marked
   // read or unread, so counts change as soon as you tap.
   const counters = [];
+  const numbers = !settings.stressFree;
   const chip = (id, label, count) => {
-    const small = h('small', {});
-    counters.push(() => { const n = count(); small.textContent = n === 0 && id !== 'unread' ? '' : n; });
+    const small = numbers ? h('small', {}) : null;
+    if (numbers) counters.push(() => { const n = count(); small.textContent = n === 0 && id !== 'unread' ? '' : n; });
     return h('button', {
       class: 'chip', type: 'button', 'aria-pressed': String(base === id),
       onclick: () => choose(id),
@@ -838,8 +839,8 @@ async function renderHome(y = 0) {
   const under = (a) => (base === 'starred' ? a.starred : base === 'recommended' ? recommended.has(a.id) : !base.startsWith('kind:') || articleKind(a) === base.slice(5));
   const listed = sitesWithArticles.filter((id) => all.some((a) => a.siteId === id && under(a)));
   const circle = (id, face, label, count, on) => {
-    const badge = h('small', {});
-    counters.push(() => { const n = count(); badge.textContent = n > 999 ? '999+' : n; badge.hidden = !n; });
+    const badge = numbers ? h('small', {}) : null;
+    if (numbers) counters.push(() => { const n = count(); badge.textContent = n > 999 ? '999+' : n; badge.hidden = !n; });
     return h('button', { class: 'source', type: 'button', 'aria-pressed': String(on), title: label, onclick: () => choose(on ? base : id) },
       face, h('span', { class: 'source-name', lang: siteLang(id) }, label), badge);
   };
@@ -919,7 +920,7 @@ async function renderHome(y = 0) {
   markAll.onclick = async () => {
     const changed = shown.filter((a) => !a.read);
     if (!changed.length) return;
-    await setRead(changed, true, t('Marked {n} as read', { n: changed.length }));
+    await setRead(changed, true, numbers ? t('Marked {n} as read', { n: changed.length }) : t('Marked as read'));
   };
 
   const list = h('ul', { class: 'list' });
@@ -2015,6 +2016,7 @@ async function renderSites() {
     h('div', { class: 'panel' },
       select('theme', t('Theme'), [['auto', t('Match system')], ['light', t('Light')], ['dark', t('Dark')]], applyAppearance),
       select('fontScale', t('Text size'), [[0.9, t('Small')], [1, t('Normal')], [1.15, t('Large')], [1.3, t('Extra large')]], applyAppearance),
+      toggle('stressFree', t('Stress-free'), t('Hides how many unread you have')),
       h('label', { class: 'row' },
         h('span', { class: 'label' }, t('Language'), h('small', {}, t('Changes the app’s own text. Articles stay in their own language.'))),
         h('select', { onchange: (e) => { OPI18N.setLanguage(e.target.value); location.reload(); } },
