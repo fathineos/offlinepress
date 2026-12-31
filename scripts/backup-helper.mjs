@@ -1,7 +1,8 @@
 /**
  * The admin area's Backup: the part that runs scripts/backup.sh. It runs outside the server's
  * container, on the same computer, waits for the admin to press a button, does that one thing
- * and says how it goes. See "Backup" in README.md.
+ * and says how it goes. It also passes on how the last run ended, the nightly ones too, for the
+ * admin's warning. See "Backup" in README.md.
  *
  *   node scripts/backup-helper.mjs [<server address>]     default: http://127.0.0.1:8080 + BASE_PATH
  *
@@ -11,6 +12,8 @@
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const env = { ...process.env };
@@ -54,6 +57,19 @@ async function sendList() {
   await post('list', { snapshots: all.map((s) => ({ id: s.id, at: Date.parse(s.time), bytes: s.summary?.total_bytes_processed, before: s.tags?.includes('before-restore') })) });
 }
 
+const LAST = path.join(env.OFFLINEPRESS_BACKUP_WORK || path.join(os.homedir(), '.cache/offlinepress-backup'), 'last');
+let told = null;
+/** How the last run ended (backup.sh writes it), when the server hasn't heard yet. */
+async function tellLast() {
+  let said;
+  try { said = fs.readFileSync(LAST, 'utf8'); } catch { return; } // no run yet
+  if (said === told) return;
+  const [how, at, ...error] = said.trim().split('\n');
+  try { await post('last', { ok: how === 'ok', at: Number(at), error: error.join(' ') }); }
+  catch (e) { if (!/^HTTP 4/.test(e.message)) throw e; } // a server from before this: it has no warning
+  told = said;
+}
+
 async function work(job) {
   if (job.kind === 'list') return sendList();
   log(job.kind + (job.snapshot ? ' ' + job.snapshot.slice(0, 8) : job.days ? ` older than ${job.days} days` : ''));
@@ -74,6 +90,8 @@ async function work(job) {
 
 for (let up = false; ;) {
   try {
+    if (!up) told = null; // the server may have started anew
+    await tellLast();
     const r = await post('next');
     if (!up) { log(`waiting for the admin of ${base}`); up = true; sendList().catch((e) => log('list: ' + e.message)); }
     if (r.status === 200) await work(await r.json()).catch((e) => log(e.message));

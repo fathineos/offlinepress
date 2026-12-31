@@ -173,8 +173,29 @@ class App(val platform: Platform) {
     /** The catalog and who is signed in. */
     fun refresh() = scope.launch {
         quietly { readCatalog() }
-        quietly { api.me().let { know(it); store.setMeta("account", json.encodeToString(it)) }; takeAnswered() }
+        refreshed = now()
+        quietly { val me = api.me(); know(me); store.setMeta("account", json.encodeToString(me.copy(backup = null))); takeAnswered(); warnOfBackup(me.backup) }
         votes.send(user != null)
+    }
+    private var refreshed = 0L
+    /** On the screen again, after an hour or more. */
+    fun cameBack() { if (server != null && now() - refreshed > HOUR) refresh() }
+    /** The page the admin area opens at: "backup", or its first. */
+    var adminTab = ""; private set
+    fun openAdmin(tab: String = "") { adminTab = tab; go(Screen.Admin) }
+    private var warned: String? = null
+    /** The admin hears of it wherever they are; closed, not again until the next one fails, or another day goes by without any. */
+    private suspend fun warnOfBackup(b: BackupTrouble?) {
+        if (b == null) return
+        val days = ((now() - (b.good ?: 0)) / (24 * HOUR)).toInt()
+        val what = b.at?.toString() ?: "late $days"
+        if (warned == what || store.meta("backupWarned") == what) return
+        warned = what
+        val good = b.good?.let { platform.date(it, language, false) }
+        val closed = { scope.launch { store.setMeta("backupWarned", what) }; Unit }
+        say(if (b.at == null) t("No backup for {n} days. The last one: {time}.", "n" to days, "time" to good)
+            else listOfNotNull(t("The backup failed ({time}): {error}", "time" to platform.date(b.at, language, false), "error" to b.error), good?.let { t("The last good one: {time}.", "time" to it) }).joinToString("\n"),
+            t("Show"), true, closed) { closed(); openAdmin("backup") }
     }
     private suspend fun quietly(block: suspend () -> Unit) { try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
     private fun know(a: MeAnswer) { user = a.user; requests = if (a.user == null) emptyList() else a.requests; a.sourceMax?.let { sourceMax = it } }

@@ -14,6 +14,22 @@ set -euo pipefail
 umask 077
 repo=$(cd "$(dirname "$0")/.." && pwd)
 conf=${OFFLINEPRESS_BACKUP:-$HOME/.config/offlinepress-backup}
+work=${OFFLINEPRESS_BACKUP_WORK:-$HOME/.cache/offlinepress-backup}
+
+# How each run ended goes to $work/last, whatever stopped it (settings, Docker, the NAS): the backup
+# helper tells the server, and the admin sees a warning. Lines: ok or failed, the time (ms), the error.
+if [ "${1:-}" = run ]; then
+  mkdir -p "$work"
+  errors=$work/errors.$$ how=ok code=0
+  "$0" run-now 2> "$errors" || { how=failed code=$?; }
+  cat "$errors" >&2
+  why=
+  [ $how = ok ] || why=$(grep -m1 '^Fatal: ' "$errors" || grep -v '^[[:space:]]*$' "$errors" | tail -n1) || true
+  printf '%s\n%s\n%s\n' "$how" "$(date +%s%3N)" "${why:-$([ $how = ok ] || echo "stopped with $code")}" > "$work/last.$$"
+  mv "$work/last.$$" "$work/last"; rm -f "$errors"
+  exit $code
+fi
+
 CONTAINER=offlinepress NAS_PORT=22 SSH_KEY= EXTRA=()
 . "$conf/config"
 export RESTIC_PASSWORD_FILE="$conf/password"
@@ -23,7 +39,6 @@ opts=()
 r() { restic "${opts[@]}" "$@"; }
 in_server() { docker exec "$CONTAINER" "$@"; }
 sql_check="const {DatabaseSync}=require('node:sqlite');const c=new DatabaseSync(process.argv[1],{readOnly:true}).prepare('PRAGMA quick_check').get();if(Object.values(c)[0]!=='ok')throw new Error('the database copy is damaged')"
-work=$HOME/.cache/offlinepress-backup
 snap=$work/snapshot # always the same path, so versions compare
 images=$(docker inspect "$CONTAINER" --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')/images
 
@@ -83,10 +98,10 @@ drop() { # days
 
 mkdir -p "$work"
 case "${1:-}" in
-  run|fetch|drop) exec 9> "$work/lock"; flock -w 3600 9 ;; # one at a time: the nightly one, or the admin's
+  run-now|fetch|drop) exec 9> "$work/lock"; flock -w 3600 9 || { echo 'another backup or restore is still going' >&2; exit 1; } ;; # one at a time: the nightly one, or the admin's
 esac
 case "${1:-}" in
-  run)
+  run-now) # by `run`, above
     save
     # Everything of the last 3 days, then one a day, a week and a month.
     r forget --quiet --tag offlinepress --group-by '' --keep-within 3d --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune

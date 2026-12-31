@@ -15,5 +15,5 @@ done
 
 docker build -q -t offlinepress:test . >/dev/null
 # shellcheck disable=SC2086
-docker run --rm --network none -v "$PWD/test/server:/app/test/server:ro" offlinepress:test \
+docker run --rm --network none -v "$PWD/test/server:/app/test/server:ro" -v "$PWD/scripts:/app/scripts:ro" offlinepress:test \
   node --test --test-force-exit --test-reporter=spec ${files:-test/server/*.test.mjs}

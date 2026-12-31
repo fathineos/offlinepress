@@ -131,7 +131,17 @@ class ScreensTest {
         assertNull(app.login("test@example.com")); until("signed in") { app.user?.admin == true }
         app.save(app.settings.copy(theme = "dark", language = "el")); app.go(Screen.Admin); until("the page") { serverPage != null }; delay(400)
         assertEquals(app.api.base + "?app&lang=el&theme=dark#/admin", serverPage!!.first)
-        serverPage!!.second(); shot("38-admin-failed"); app.save(app.settings.copy(theme = "auto", language = "en")); app.logout().join()
+        serverPage!!.second(); shot("38-admin-failed"); app.save(app.settings.copy(theme = "auto", language = "en"))
+        // The nightly backup failed: said to the admin, once; its bar opens the Backup page.
+        val backup = { ok: Boolean, error: String -> (java.net.URI(app.api.base + "api/helper/backup/last").toURL().openConnection() as java.net.HttpURLConnection).run {
+            requestMethod = "POST"; doOutput = true; setRequestProperty("authorization", "Bearer test-token"); setRequestProperty("content-type", "application/json")
+            outputStream.write("""{"ok":$ok,"at":${System.currentTimeMillis()},"error":"$error"}""".toByteArray()); assertEquals(200, responseCode) } }
+        app.home(); app.note = null; backup(false, "the NAS is off"); app.refresh().join()
+        assertTrue(Regex("The backup failed \\(.+\\): the NAS is off").matches(app.note!!.text), app.note!!.text); assertTrue(app.note!!.stays); shot("42-backup-failed")
+        app.note = null; app.refresh().join(); assertNull(app.note, "said once"); delay(20)
+        backup(false, "disk full"); app.refresh().join(); assertTrue("disk full" in app.note!!.text)
+        app.note!!.run(); assertEquals<Screen>(Screen.Admin, app.stack.last()); until("the Backup page") { serverPage?.first?.endsWith("#/admin/backup") == true }
+        app.home(); app.note = null; app.openAdmin(); assertEquals("", app.adminTab); delay(20); backup(true, ""); app.logout().join()
     }
 
     /** An episode played again goes on from where it stopped; an app Android closed opens where it was; text isn't as wide as a tablet. */

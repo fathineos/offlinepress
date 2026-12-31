@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); shortcut(intent) }
     private fun shortcut(i: Intent) { i.action?.removePrefix("app.offlinepress.")?.takeIf { it != i.action }?.let((application as OfflinePressApplication).app::open) }
-    override fun onStart() { super.onStart(); (application as OfflinePressApplication).platform.visible = true }
+    override fun onStart() { super.onStart(); (application as OfflinePressApplication).run { platform.visible = true; app.cameBack() } }
     override fun onStop() { (application as OfflinePressApplication).platform.visible = false; super.onStop() }
     override fun onDestroy() { (application as OfflinePressApplication).platform.askForNotifications = {}; super.onDestroy() }
 }

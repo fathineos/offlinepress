@@ -285,7 +285,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
 
-- *Backup*: when the last backup was, *Back up now*, *Restore* and *Delete old backups* (see [*Backup*](#backup)).
+- *Backup*: when the last backup was and whether it failed, *Back up now*, *Restore* and *Delete old backups* (see [*Backup*](#backup)).
 
 The same for requests from the server's command line, for you or your Claude:
 `docker exec -w /app offlinepress node server/admin-cli.js requests [--all] | add <id> [<link or default source's id> [<message>]] | decline <id> [<message>]`.
@@ -341,6 +341,10 @@ service (as for [*Check with Claude*](#suggested-feeds)) for the admin area's bu
 itself: the helper waits for a press (`POST /api/helper/backup/next`, with `ADMIN_TOKEN`) and only ever hears "back up",
 "list", "restore this one" or "delete those older than a week, a month or 3 months". *Delete old backups* never touches
 those of the last 7 days: `scripts/backup.sh` sees to that itself.
+
+When a backup fails, the admin gets a warning with the reason as they open the app, and *Backup* shows it until one works.
+`scripts/backup.sh run` writes how it ended to `~/.cache/offlinepress-backup/last`, the helper passes it on, and the server
+remembers it (`DATA_DIR/backups.json`). It also warns when none has worked for two days, so a timer or helper that stopped is noticed.
 
 *Restore* first backs up what is there now, then brings the chosen backup to `DATA_DIR/restore` (with the pictures the server
 no longer has) and checks the database. Once nobody is syncing, the server stops, and Docker's `--restart` starts it again; before opening

@@ -1783,7 +1783,7 @@ async function renderAdmin(tab) {
     // Its code comes only now: hardly anyone opens this page.
     adminCode ||= await import(`./admin.js?v=${APP_VERSION}`);
     if (box.isConnected) await adminCode.drawTab(tab, box, {
-      h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL,
+      h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble,
       get catalog() { return catalog; },
     });
   } catch (e) {
@@ -2168,12 +2168,27 @@ async function refreshAccount() {
     linkedEmail = null;
     account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since, admin: !!me.user.admin } : null,
       requests: me.requests || [], sourceMax: me.sourceMax || null };
-    if (!IN_APP) await takeAnsweredRequests();
+    if (!IN_APP) { await takeAnsweredRequests(); await warnOfBackup(me.backup); }
     if (JSON.stringify(account) === was) return;
     await OPDB.setMeta('account', account);
     // Redraw, unless they're typing in the form and nothing but that changed.
     if (accountBox?.isConnected && (account.user?.id !== whoWas || !document.activeElement?.closest?.('.account form'))) drawAccount();
   } catch { /* offline or server away: keep what we knew */ }
+}
+
+/** What's wrong with the backups, for the admin: the last run failed, or none has worked for days. */
+function backupTrouble(w) {
+  const when = (ms) => new Date(ms).toLocaleString(OPI18N.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (!w.at) return t('No backup for {n} days. The last one: {time}.', { n: Math.floor((Date.now() - w.good) / 86400e3), time: when(w.good) });
+  return [t('The backup failed ({time}): {error}', { time: when(w.at), error: w.error }), w.good ? t('The last good one: {time}.', { time: when(w.good) }) : null].filter(Boolean).join('\n');
+}
+/** The admin hears of it wherever they are; closed, not again until the next one fails, or another day goes by without any. */
+async function warnOfBackup(w) {
+  if (!w) { document.querySelector('.note-bar[data-kind="backup-warning"]')?.remove(); return; }
+  const what = w.at || `late ${Math.floor((Date.now() - w.good) / 86400e3)}`;
+  if (await OPDB.getMeta('backupWarned', null) === what) return;
+  showNote('backup-warning', h('span', { class: 'warned' }, h('span', { class: 'warn-icon' }, svg(WARN)), h('span', { class: 'said' }, backupTrouble(w))),
+    { label: t('Show'), href: '#/admin/backup' }, () => OPDB.setMeta('backupWarned', what));
 }
 
 /** Links they asked for that the admin has since added: turned on here, once. */
@@ -2609,7 +2624,7 @@ await render();
 if (!IN_APP) {
   refreshAccount().then(() => OPSync.sendVotes()); // who is signed in, and the votes of its other devices
   let last = Date.now(); // back in the app after a while: the votes again
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendVotes(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendVotes(); if (account?.user?.admin) refreshAccount(); } });
 }
 addEventListener('online', refreshAccount);
 renderStatus();

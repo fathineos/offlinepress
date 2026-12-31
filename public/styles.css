@@ -425,6 +425,10 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .sheet-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; }
 .sheet-choices select { font: inherit; padding: 10px 12px; margin-bottom: 6px; max-width: 100%; border-radius: 10px; border: 1px solid var(--faint); background: var(--paper); color: var(--ink); }
 .backup [role=status] { margin-top: 12px; }
+.backup-trouble { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; white-space: pre-line; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--star) 20%, transparent); border-left: 3px solid var(--star); color: var(--ink); }
+.backup-trouble span:last-child { min-width: 0; }
+.backup-trouble[hidden] { display: none; }
 .sheet-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* What's new */
@@ -592,6 +596,9 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .note-bar .note-line span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .note-bar .note-line .spin { flex: none; }
 .note-bar .note-line .answered { flex: 1 1 100%; }
+.note-bar .warned { display: flex; align-items: flex-start; gap: 8px; }
+.note-bar .note-line .warn-icon { flex: none; margin-top: 1px; }
+.note-bar .warned .said { white-space: pre-line; }
 .note-bar .answered .answer-note { display: block; margin-top: 4px; color: var(--muted); white-space: pre-line; }
 .note-bar .toast-action { flex: none; text-decoration: none; }
 .btn[hidden] { display: none; }

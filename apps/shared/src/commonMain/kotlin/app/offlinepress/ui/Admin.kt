@@ -16,6 +16,6 @@ import app.offlinepress.*
         if (failed) Column(Modifier.padding(16.dp)) {
             Hint(if (app.platform.connection() == Connection.OFFLINE) t("The admin area needs a connection.") else t("Could not load it from the server."))
             Btn(t("Try again"), { failed = false }, modifier = Modifier.padding(top = 10.dp))
-        } else if (signedIn != null) ServerPage(app.api.base, "?app&lang=$language&theme=${if (c.dark) "dark" else "light"}#/admin", signedIn, Modifier.fillMaxSize()) { failed = true }
+        } else if (signedIn != null) ServerPage(app.api.base, "?app&lang=$language&theme=${if (c.dark) "dark" else "light"}#/admin${if (app.adminTab.isEmpty()) "" else "/" + app.adminTab}", signedIn, Modifier.fillMaxSize()) { failed = true }
     }
 }

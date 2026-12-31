@@ -22,7 +22,7 @@ const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site,
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { logoOf, readLogo, saveLogo } from './logos.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves, helperThere, suggestionFor, findIcons } from './sources.js';
-import { askBackup, backupSaid, backupState, nextBackupJob } from './backups.js';
+import { askBackup, backupSaid, backupState, backupWarning, nextBackupJob } from './backups.js';
 import { askAppleForWaiting, askClaude, claudeSaid, nextForHelper } from './suggest.js';
 
 const TYPES = {
@@ -865,7 +865,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/me') {
       const m = me(req);
-      if (m.user) { m.requests = requestsOf(m.user.id); m.sourceMax = SOURCE_MAX; }
+      if (m.user) { m.requests = requestsOf(m.user.id); m.sourceMax = SOURCE_MAX; if (m.user.admin) m.backup = backupWarning(); }
       return send(req, res, 200, m, { 'cache-control': 'no-store' });
     }
     if (url.pathname === '/api/sync' && req.method === 'POST') return await apiSync(req, res);

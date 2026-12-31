@@ -2,7 +2,7 @@
 // time the admin opens one; what it uses of the app comes with drawTab (`app`).
 const OPI18N = self.OPI18N;
 const PICTURE = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01';
-let app, h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL;
+let app, h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble;
 let statsTimer = null;
 
 /** Another page or tab is opened: no more refreshing this one. */
@@ -11,7 +11,7 @@ export const stop = () => clearInterval(statsTimer);
 /** Fill `box` with a tab: overview, requests, sources or backup. */
 export async function drawTab(tab, box, from) {
   app = from; // its catalog is read each time: it changes
-  ({ h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL } = from);
+  ({ h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble } = from);
   const load = async (path) => {
     const r = await fetch(path, { cache: 'no-store' });
     if (r.status === 403 || r.status === 401) throw Object.assign(new Error('admin'), { admin: true });
@@ -88,11 +88,11 @@ function backupTab() {
   const STEPS = { deleting: t('Deleting old backups…'), saving: t('Backing up…'), fetching: t('Bringing the backup…'), pictures: t('Bringing its pictures…'), checking: t('Checking the copy…'), idle: t('Waiting for syncs to finish, then the server restarts…') };
   const when = (ms) => new Date(ms).toLocaleString(OPI18N.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const size = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + ' GB' : mb(b));
-  const last = h('p', { class: 'hint' }, t('Loading…')), past = h('p', { class: 'hint small' });
+  const last = h('p', { class: 'hint' }, t('Loading…')), past = h('p', { class: 'hint small' }), trouble = h('p', { class: 'backup-trouble', role: 'alert', hidden: true });
   const now = h('button', { class: 'btn', type: 'button', disabled: true, onclick: () => ask({ kind: 'backup' }) }, t('Back up now'));
   const back = h('button', { class: 'btn danger', type: 'button', disabled: true, onclick: async () => { const id = await chooseBackup(s.list.snapshots, when, size); if (id) ask({ kind: 'restore', snapshot: id }); } }, t('Restore…'));
   const drop = h('button', { class: 'btn secondary', type: 'button', disabled: true, onclick: async () => { const days = await chooseOld(s.list.snapshots); if (days) ask({ kind: 'delete', days }); } }, t('Delete old backups…'));
-  const box = h('section', { class: 'backup' }, adminTitle(t('Backup')), last, h('div', { class: 'actions' }, now, back, drop), past);
+  const box = h('section', { class: 'backup' }, adminTitle(t('Backup')), trouble, last, h('div', { class: 'actions' }, now, back, drop), past);
   let s = null, timer = null;
   const failed = (kind, error) => (kind === 'backup' ? t('The backup failed: {error}', { error }) : kind === 'delete' ? t('The old backups could not be deleted: {error}', { error }) : t('Nothing was restored: {error}', { error }));
   const show = () => {
@@ -100,6 +100,8 @@ function backupTab() {
     const soon = !s.helper && r && Date.now() - r.at < 60e3; // just restarted: the helper comes back in seconds
     last.textContent = soon ? t('Loading…') : !s.helper ? t('The backup helper isn’t running on the server’s computer.')
       : !all ? t('Loading…') : all.length ? [t('Last backup: {time}', { time: when(all[0].at) }), all[0].bytes ? size(all[0].bytes) : null, t.n(all.length, '{n} backup kept', '{n} backups kept')].filter(Boolean).join(' · ') : t('No backup yet.');
+    trouble.hidden = !s.warning;
+    if (s.warning) trouble.replaceChildren(h('span', { class: 'warn-icon' }, svg(WARN)), h('span', {}, backupTrouble(s.warning)));
     now.disabled = !s.helper || !!busy;
     back.disabled = !s.helper || !!busy || !all?.length;
     drop.disabled = !s.helper || !!busy || !all?.length || !olderThan(all, 7);

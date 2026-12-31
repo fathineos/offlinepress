@@ -96,7 +96,7 @@ import kotlinx.coroutines.launch
 
             if (app.user?.admin == true) {
                 Title(t("Admin area"))
-                Panel { Option(t("Admin area"), t("Usage, requested sources, and how each source syncs"), { app.go(Screen.Admin) }) { Icon(Icons.next, null, tint = c.muted) } }
+                Panel { Option(t("Admin area"), t("Usage, requested sources, and how each source syncs"), { app.openAdmin() }) { Icon(Icons.next, null, tint = c.muted) } }
             }
 
             Title(t("Server"))

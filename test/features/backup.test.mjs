@@ -126,3 +126,46 @@ feature('backup: delete the old ones', async ({ page, go, shot }) => {
   await page.getByText('2 backups kept').waitFor();
   await shot('backup-deleted');
 });
+
+feature('backup: the admin is warned when one fails', async ({ page, go, shot }) => {
+  const last = (ok, error) => say('last', { ok, at: Date.now(), error });
+  const bar = page.locator('.note-bar[data-kind=backup-warning]'), box = page.locator('.backup-trouble');
+  const home = async () => { await go('#/'); const me = page.waitForResponse('**/api/me'); await page.reload(); await me; await page.waitForTimeout(300); };
+  await list(3); await last(false, 'the NAS is off');
+  await home();
+  assert.equal(await bar.count(), 0, 'nobody else hears of it');
+  assert.equal(await page.evaluate(async () => 'backup' in await (await fetch('api/me')).json()), false);
+  await go('#/sites');
+  await page.fill('input[type=email]', 'test@example.com');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('input[name=source]');
+  await bar.getByText(/The backup failed \(.+\): the NAS is off/).waitFor();
+  await bar.getByText(/The last good one: .+\./).waitFor();
+  await home();
+  await bar.waitFor(); // until it's closed
+  assert.ok(await bar.evaluate((e) => e.getBoundingClientRect().right <= innerWidth), 'fits the screen');
+  await shot('backup-warning');
+  await bar.getByRole('link', { name: 'Show' }).click();
+  await box.getByText(/the NAS is off/).waitFor();
+  assert.equal(await bar.count(), 0);
+  await shot('backup-warning-page');
+  await home();
+  assert.equal(await bar.count(), 0, 'seen: not again');
+  await last(false, 'disk full'); // the next night
+  await home();
+  await bar.getByText(/disk full/).waitFor();
+  await last(true);
+  await home();
+  assert.equal(await bar.count(), 0, 'one worked');
+  await go('#/admin/backup');
+  await page.locator('.backup').getByText(/Last backup/).waitFor();
+  assert.ok(await box.isHidden());
+
+  // Nothing heard for days: the timer or the helper stopped.
+  await page.route('**/api/me', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...await res.json(), backup: { good: Date.now() - 3.2 * 24 * HOUR } } }); });
+  await home();
+  await bar.getByText(/No backup for 3 days\. The last one: .+/).waitFor();
+  await bar.getByLabel('Dismiss').click();
+  await home();
+  assert.equal(await bar.count(), 0, 'once a day');
+});
