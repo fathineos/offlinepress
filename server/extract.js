@@ -131,7 +131,30 @@ function lastLeaf(root) {
   return el;
 }
 
-function rewriteContent(html, baseUrl, title) {
+// Letters and digits only: a repeat may differ in quotes, dots, accents or links.
+const words = (t) => ` ${t.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toUpperCase()} `;
+const REPEAT_MIN = 40; // shorter ones are left
+
+/**
+ * Text the page shows twice: the introduction under the title, or a pull quote, that is
+ * also in the text itself. Only a whole one goes, when every sentence of it is there too.
+ * Repeats inside the text stay: a summary quotes the statement that follows, a song has a
+ * refrain, pictures share a credit.
+ */
+function dropRepeats(root) {
+  const leaves = [...root.querySelectorAll('p, li, h2, h3, h4, h5, h6, td')].filter((el) => !el.querySelector('p, li'));
+  const quotes = [...root.querySelectorAll('blockquote, aside')].filter((el) => !el.parentElement.closest('blockquote, aside'));
+  const intro = leaves.filter((el) => el.tagName === 'P' && el.closest('header'));
+  const body = leaves.filter((el) => !el.closest('header, blockquote, aside'));
+  const text = body.map((el) => words(el.textContent)).join('\n');
+  for (const el of [...intro, ...quotes]) {
+    if (el.querySelector('img') || words(el.textContent).length < REPEAT_MIN) continue;
+    const said = el.textContent.split(/(?<=[.!?;·…»])\s+|\n+/).map(words).filter((x) => x.trim());
+    if (said.every((x) => text.includes(x.trimEnd()))) el.remove();
+  }
+}
+
+function rewriteContent(html, baseUrl, titles) {
   const clean = DOMPurify.sanitize(html, {
     FORBID_TAGS: ['style', 'dialog', 'form', 'input', 'button', 'iframe', 'object', 'embed', 'video', 'audio', 'source', 'svg'],
     FORBID_ATTR: ['style', 'class', 'id', 'srcset', 'sizes', 'width', 'height', 'loading'],
@@ -156,10 +179,10 @@ function rewriteContent(html, baseUrl, title) {
   dropBoilerplate(frag.body);
   dropTrailingRelated(frag.body, baseUrl);
   // The reader shows the title itself; drop headings that repeat it.
-  const norm = (t) => t.replace(/\s+/g, ' ').trim().toLowerCase();
   for (const h of frag.querySelectorAll('h1, h2')) {
-    if (title && norm(h.textContent) === norm(title)) h.remove();
+    if (titles.some((t) => t && words(t) === words(h.textContent))) h.remove();
   }
+  dropRepeats(frag.body);
   // Drop empty wrappers left after stripping media.
   for (const el of [...frag.querySelectorAll('figure, p, div, span, section')].reverse()) {
     if (!el.textContent.trim() && !el.querySelector('img')) el.remove();
@@ -210,7 +233,7 @@ export function extractArticle(html, url, feedItem = {}, site = {}) {
   dom.window.close();
   if (!article || !article.content) return null;
 
-  const content = rewriteContent(article.content, url, article.title || feedItem.title);
+  const content = rewriteContent(article.content, url, [article.title, feedItem.title]);
   const text = DOMPurify.sanitize(content, { ALLOWED_TAGS: [] });
   const wordCount = text.split(/\s+/).filter(Boolean).length;
   if (wordCount < 60) return null;
