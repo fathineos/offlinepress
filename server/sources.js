@@ -105,10 +105,14 @@ async function get(url, accept = 'text/html,application/xhtml+xml,application/xm
   }
   const chunks = [];
   let size = 0;
-  for await (const c of res.body || []) {
-    size += c.length;
-    if (size > MAX_BYTES) { res.body.cancel().catch(() => {}); throw new ImportError('unreachable', `${url}: over ${MAX_BYTES} bytes`); }
-    chunks.push(c);
+  try {
+    for await (const c of res.body || []) {
+      size += c.length;
+      if (size > MAX_BYTES) throw new ImportError('unreachable', `${url}: over ${MAX_BYTES} bytes`); // leaving the loop ends the download
+      chunks.push(c);
+    }
+  } catch (e) { // it stopped in the middle, or took too long
+    throw e instanceof ImportError ? e : new ImportError('unreachable', `${url}: ${e.message}`);
   }
   const text = Buffer.concat(chunks).toString('utf8');
   if (/<title>\s*(Just a moment|Attention Required|Access denied)/i.test(text.slice(0, 5000))) {
