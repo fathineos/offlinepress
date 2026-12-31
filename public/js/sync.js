@@ -239,7 +239,7 @@
   const keepFor = (settings, kind) => kind === 'video' ? settings.keepVideos ?? settings.keepEpisodes : settings.keepEpisodes;
 
   /** 'low', 'medium' or 'high'. Phones that had the old "Data saver" switch on start on low. */
-  const quality = (settings) => settings.quality || (settings.dataSaver ? 'low' : 'high');
+  const quality = (settings) => settings.quality || (settings.dataSaver ? 'low' : 'medium');
   const withQuality = (url, settings) => quality(settings) === 'high' ? url : `${url}?q=${quality(settings)}`;
   /** Images: low on mobile data when "Lower image quality on mobile data" is on. */
   const imageUrl = (url, settings) => settings.lowImagesOnCellular !== false && connection() === 'cellular'

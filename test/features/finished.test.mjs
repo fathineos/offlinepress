@@ -13,7 +13,12 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     }, at);
     assert.equal(await files(), 1);
 
-    // Off (the default): stays.
+    // On unless turned off; off: stays.
+    const sw = page.locator('label.row', { hasText: 'Delete finished episodes' }).locator('input');
+    await go('#/sites');
+    assert.equal(await sw.isChecked(), true);
+    await sw.click();
+    await page.waitForFunction(() => OPDB.getSettings().then((s) => { window.off = !s.deleteFinished; }) && window.off);
     const [{ id }] = await articles();
     const open = async () => { await go('#/a/' + id); await page.waitForSelector(`${kind}.player`); };
     await open();
@@ -22,7 +27,6 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     assert.equal(await files(), 1);
 
     // Starred: stays when turned on. Not starred: goes.
-    const sw = page.locator('label.row', { hasText: 'Delete finished episodes' }).locator('input');
     await page.evaluate((id) => OPDB.updateArticle(id, { starred: true }), id);
     await sw.click();
     await page.waitForTimeout(400);
@@ -71,6 +75,17 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     await page.waitForFunction(async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length);
   });
 }
+
+feature('finished: gone by itself in a new app, without touching Settings', { sources: ['talks'] }, async ({ page, go, articles }) => {
+  const files = () => page.evaluate(async () => (await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length);
+  assert.equal(await files(), 1);
+  await go('#/a/' + (await articles())[0].id); await page.waitForSelector('audio.player');
+  await page.evaluate(async () => { const m = document.querySelector('.player'); m.muted = true; await m.play(); m.currentTime = 119; await new Promise((r) => m.addEventListener('ended', r, { once: true })); });
+  await page.waitForTimeout(300); assert.equal(await files(), 1, 'its page is still open');
+  await go('#/');
+  await page.waitForFunction(() => { caches.open(OPSync.MEDIA_CACHE).then((c) => c.keys()).then((k) => { window.left = k.length; }); return window.left === 0; });
+  assert.equal((await articles()).length, 1, 'still listed');
+});
 
 feature('an episode from search: how far its download is, in the pop-up bar', { sources: ['morning'] }, async ({ page, go, shot }) => {
   const id = await page.evaluate(async () => (await (await fetch('api/articles?site=talks&since=0')).json()).articles[0].id);

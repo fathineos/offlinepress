@@ -183,7 +183,8 @@ class FlowsTest {
         }
     }
 
-    @Test fun episodes() = test("talks", change = { copy(deleteFinished = true) }) {
+    @Test fun episodes() = test("talks") {
+        app.settings.let { assertTrue(it.deleteFinished, "on unless turned off"); assertEquals("medium", it.quality); assertEquals(2, it.keepEpisodes); assertEquals(2, it.keepVideos) }
         val talk = of("talks").single(); val file = talk.article.media!!.url!!; val playing = desk.player.state as MutableStateFlow
         press("Episode one"); press("Play"); assertEquals(app.store.file(file).toString(), desk.played); until("from the device") { seen("Saved on this device") }; app.back(); until("it goes on under the list") { button("Pause") != null }
         // Played to the end: its file goes once it's no longer playing, the episode stays, and no sync brings the file back.

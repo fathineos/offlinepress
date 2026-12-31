@@ -80,3 +80,16 @@ feature('settings: stress-free hides how many are unread', { sources: ['morning'
   await go('#/sites'); await stressFree.click(); await page.waitForFunction(() => OPDB.getSettings().then((s) => { window.sf = s.stressFree; }) && window.sf === false);
   await go('#/'); await page.waitForSelector('.chip'); assert.ok((await numbers()).length, 'and back');
 });
+
+feature('settings: what a new app starts with', { line: true }, async (app) => {
+  await app.go('#/sites');
+  const row = (label) => app.page.locator('label.row', { hasText: label });
+  assert.equal(await row('Download quality').locator('select').inputValue(), 'medium');
+  for (const label of ['Keep podcast episodes', 'Keep videos']) assert.equal(await row(label).locator('select option:checked').innerText(), 'Latest 2');
+  assert.equal(await row('Delete finished episodes').locator('input').isChecked(), true);
+  // And it's what a sync asks for.
+  await app.eval(() => OPDB.saveSettings({ sites: ['morning', 'talks'] })); app.line.asked.length = 0;
+  await app.eval(() => OPSync.run({ manual: true }));
+  const files = app.line.asked.filter((x) => /\/(img|media)\//.test(x));
+  assert.ok(files.some((x) => x.includes('/img/')) && files.some((x) => x.includes('/media/'))); assert.deepEqual(files.filter((x) => !x.includes('q=medium')), []);
+});

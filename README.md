@@ -45,7 +45,7 @@ news sites directly (CORS blocks it).
   server makes three WebP versions of each image, then deletes the
   original: **high** (at most 1080 px wide, quality 70, about 85% smaller than the original
   and no visible difference on a phone), **medium** (720 px, quality 55) and **low** (480 px,
-  quality 40, about 96% smaller). The app's *Download quality* setting picks one
+  quality 40, about 96% smaller). The app's *Download quality* setting picks one, medium unless changed
   (`/img/<hash>?q=medium`). Animated images, and ones that wouldn't get smaller, are kept as
   they are.
 - News articles sync to phones for `RETENTION_DAYS`, or the site's own `"keepDays"` if it has
@@ -57,7 +57,7 @@ news sites directly (CORS blocks it).
   as an article still syncing uses it; the rest go. Podcasts and video channels keep their
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
   On the phone, *Keep podcast episodes* and *Keep videos* choose how many of those to keep (default 2 each).
-  *Delete finished episodes* (off by default) deletes an episode's file once it was played to the end and its page is left; the episode itself stays listed, starred ones keep their file, and later syncs don't bring it again.
+  *Delete finished episodes* (on by default) deletes an episode's file once it was played to the end and its page is left; the episode itself stays listed, starred ones keep their file, and later syncs don't bring it again.
   *Sync automatically* (off by default: a phone syncs only when asked) syncs every 1, 4, 12 or 24 hours, quietly, once there was a
   first sync by hand. The web app does it while it's open or when it's opened; with it closed, only an installed app in browsers with
   Periodic Background Sync (Chrome, Edge) can, at moments the browser picks. The Android app does it closed too, at about the time asked.
