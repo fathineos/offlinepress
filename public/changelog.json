@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.70.1",
+    "date": "2026-12-31",
+    "changes": [
+      "Settings show each source's icon next to its name.",
+      "Fixed: with \"Only on Wi-Fi\", episodes kept downloading on mobile data if Wi-Fi went away during a sync.",
+      "Fixed: when the connection was lost during a sync, some pictures never came, and it could say \"Already up to date\".",
+      "Episodes you choose to download wait for a connection and go on by themselves."
+    ],
+    "el": [
+      "Οι Ρυθμίσεις δείχνουν το εικονίδιο κάθε πηγής δίπλα στο όνομά της.",
+      "Διορθώθηκε: με το «Μόνο με Wi-Fi», τα επεισόδια συνέχιζαν να κατεβαίνουν με δεδομένα κινητής αν χανόταν το Wi-Fi στη μέση ενός συγχρονισμού.",
+      "Διορθώθηκε: όταν χανόταν η σύνδεση στη μέση ενός συγχρονισμού, κάποιες εικόνες δεν έρχονταν ποτέ, και μπορεί να έλεγε ότι όλα είναι ενημερωμένα.",
+      "Τα επεισόδια που διαλέγετε να κατεβούν περιμένουν τη σύνδεση και συνεχίζουν μόνα τους."
+    ]
+  },
+  {
     "version": "0.70.0",
     "date": "2026-12-30",
     "changes": [
