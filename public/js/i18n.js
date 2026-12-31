@@ -512,6 +512,7 @@
     'or': 'ή',
     'Looking for a picture…': 'Αναζήτηση εικόνας…',
     'No picture found for it. Choose one yourself.': 'Δεν βρέθηκε εικόνα. Επιλέξτε μία εσείς.',
+    'This site doesn’t let the server read its page. Choose a picture yourself.': 'Ο ιστότοπος δεν αφήνει τον διακομιστή να διαβάσει τη σελίδα του. Επιλέξτε εσείς μια εικόνα.',
     'Found in Apple Podcasts': 'Βρέθηκε στα Apple Podcasts',
     'Who is it for?': 'Για ποιον είναι;',
     'For the requester': 'Για όποιον τη ζήτησε',

@@ -55,6 +55,12 @@ feature('requests: answered with a source already here, and a message', { source
   await have.selectOption({ label: 'Test Talks' });
   await make.click();
   await card.getByText('No picture found for it').waitFor();
+  // A site that refuses the server: said so, not that there is none.
+  await page.route('**/api/admin/icon', (r) => r.fulfill({ status: 404, json: { error: 'blocked' } }));
+  await make.click();
+  await card.getByText('This site doesn\u2019t let the server read its page').waitFor();
+  await make.scrollIntoViewIfNeeded();
+  await shot('request-icon-blocked');
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#0a7'; x.fillRect(0, 0, 200, 200); return c.toDataURL('image/png').split(',')[1]; });
   let wanted = null;
   await page.route('**/api/admin/icon', (r) => { wanted = r.request().postDataJSON(); return r.fulfill({ json: { images: [png, png] } }); });

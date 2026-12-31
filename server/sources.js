@@ -441,6 +441,7 @@ export function findIcons(body) {
       const cover = [feed?.itunes?.image, feed?.image?.url].filter((x) => typeof x === 'string');
       const home = (video && youtubePage(known?.feed || found.url)) || known?.url || feed?.link || u.origin;
       const site = [];
+      let shut = null;
       try {
         const { res, text } = await get(home);
         const base = res.url || home;
@@ -448,7 +449,7 @@ export function findIcons(body) {
           const og = /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)/i.exec(text)?.[1];
           if (og) site.push(og.replace(/&amp;/g, '&'));
         } else site.push(...pageIcons(text, base), new URL('/apple-touch-icon.png', base).href);
-      } catch (e) { if (!(e instanceof ImportError)) throw e; } // the page is closed to us: the feed's picture, if any
+      } catch (e) { if (!(e instanceof ImportError)) throw e; shut = e; } // the page is closed to us: the feed's picture, if any
       const show = known ? known.type === 'podcast' : feed?.items?.slice(0, 10).some(isAudio);
       const images = [];
       for (const url of new Set(show ? [...cover, ...site] : [...site, ...cover])) {
@@ -456,7 +457,9 @@ export function findIcons(body) {
         if (png && !images.includes(png)) images.push(png);
         if (images.length >= ICONS) break;
       }
-      return images.length ? [200, { images }] : [404, { error: 'noicon' }];
+      if (images.length) return [200, { images }];
+      log(`sources: no icon for ${JSON.stringify(body?.source || body?.url)}: ${shut?.message || `none of use at ${home}`}`);
+      return [404, { error: shut?.code === 'blocked' ? 'blocked' : 'noicon' }];
     } catch (e) {
       log(`sources: no icon for ${JSON.stringify(body?.source || body?.url)}: ${e.message}`);
       return [500, { error: 'failed' }];

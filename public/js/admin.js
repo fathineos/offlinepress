@@ -593,12 +593,15 @@ function iconPicker(target, now = null) {
       if (made.for !== key) {
         make.textContent = t('Looking for a picture…');
         const r = await fetch('api/admin/icon', { method: 'POST', headers: { 'content-type': 'application/json' }, body: key });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
         made = { for: key, images: (await r.json()).images, next: 0 };
       }
       const bytes = Uint8Array.from(atob(made.images[made.next++ % made.images.length]), (c) => c.charCodeAt(0));
       await use(new Blob([bytes], { type: 'image/png' }));
-    } catch { err.textContent = t('No picture found for it. Choose one yourself.'); }
+    } catch (e) {
+      err.textContent = e.message === 'blocked' ? t('This site doesn’t let the server read its page. Choose a picture yourself.')
+        : t('No picture found for it. Choose one yourself.');
+    }
     check();
   };
   file.onchange = async () => {

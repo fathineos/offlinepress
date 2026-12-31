@@ -204,3 +204,10 @@ test('articles but no sources: the server does not start, as it would delete the
   db.prepare("INSERT INTO articles (id, site_id, url, title, content, published_at, fetched_at) VALUES ('x', 'one', 'u', 't', 'c', 1, 1)").run();
   assert.throws(() => S.importDefaults(), /no sources/);
 });
+
+test('an icon: no picture there, or a site that refuses the server, said apart', async () => {
+  fs.writeFileSync(file, JSON.stringify([{ ...entry('one', '/news1/feed'), url: web.url + '/none1' }, { ...entry('two', '/news2/feed'), url: web.url + '/shut2/story' }]));
+  S.importDefaults();
+  assert.deepEqual(await S.findIcons({ source: 'one' }), [404, { error: 'noicon' }]);
+  assert.deepEqual(await S.findIcons({ source: 'two' }), [404, { error: 'blocked' }]);
+});
