@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.flowOf
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.nio.file.Files
@@ -219,5 +220,25 @@ class ScreensTest {
         assertTrue(about("clips").startsWith("Synced 1 of 1 episode · Uses"), about("clips")); assertTrue(about("evening").startsWith("Needs ~"), about("evening"))
         app.go(Screen.Options); shot("31-synced-counts")
         app.save(app.settings.copy(keepDays = 14)); app.askNeeds(); assertTrue(about("morning").startsWith("Synced ${all - 1} of $all articles"), about("morning"))
+    }
+
+    /** Back with the gesture: the finger took the article away, so it doesn't come back to leave once more. With the arrow it slides off. */
+    @Test fun backWithTheGesture() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning"), true)
+        until("synced") { app.note?.stays == true && app.progress == null && app.items.any { it.article.siteId == "morning" } }; app.back(); app.note = null
+        val first = app.items.first { it.article.siteId == "morning" }
+        /** How much of the screen differs between two pictures, looking at one point in every 20 by 20. */
+        fun differs(a: Bitmap, b: Bitmap): Double { var n = 0; var d = 0; for (y in 200 until a.height step 20) for (x in 0 until a.width step 20) { n++; if (a.getColor(x, y) != b.getColor(x, y)) d++ }; return d.toDouble() / n }
+        fun frame() = Bitmap.makeFromImage(scene.render(System.nanoTime()))
+        suspend fun leave(back: () -> Unit): List<Double> {
+            app.go(Screen.Read(first.id)); shot("46-before-going-back", 20); back()
+            until("went back") { app.stack.last() == Screen.Home }
+            val seen = buildList { repeat(14) { add(frame()); delay(16) } }; repeat(20) { frame(); delay(30) }
+            return frame().let { last -> seen.map { differs(it, last) } }
+        }
+        val finger = leave { backGesture.value = flowOf(BackSwipe(.4f, true), BackSwipe(.9f, true)) }; backGesture.value = null
+        assertTrue(finger.all { it < .02 }, "the list stays as it is: $finger")
+        val arrow = leave { app.back() }
+        assertTrue(arrow.first() > .02 && arrow.max() > .05, "the page slides off: $arrow")
     }
 }

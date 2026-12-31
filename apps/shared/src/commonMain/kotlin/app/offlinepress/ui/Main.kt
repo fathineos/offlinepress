@@ -56,18 +56,19 @@ import kotlinx.coroutines.flow.map
                 val under = app.stack.getOrNull(app.stack.lastIndex - 1)?.takeIf { it != screen }
                 // Going back with the gesture: the screen follows the finger, with the one before it showing underneath.
                 val pulled = remember { Animatable(0f) }
+                val turn = remember { Turn(screen, app.stack.size) }
                 var fromLeft by remember { mutableStateOf(true) }
                 OnBack(app.stack.size == 1 && app.source != null) { app.source = null }
                 OnBackGesture(app.stack.size > 1) { swipe ->
                     try {
                         swipe.collect { fromLeft = it.fromLeft; pulled.snapTo(it.part * .5f) }
                         if (pulled.value > 0f) pulled.animateTo(1f, tween(140))
+                        turn.byFinger = pulled.value > 0f // already gone: it doesn't slide away once more
                         app.back(); pulled.snapTo(0f)
                     } catch (e: CancellationException) { withContext(NonCancellable) { pulled.animateTo(0f, tween(140)) }; throw e }
                 }
                 // Going on, the next page comes in from the right over this one; going back, this one leaves to the right.
-                val turn = remember { Turn(screen, app.stack.size) }
-                if (turn.to != screen) turn.to(screen, app.stack.size, animate = pulled.value == 0f)
+                if (turn.to != screen) turn.to(screen, app.stack.size)
                 val leaving = turn.from
                 LaunchedEffect(turn.count) { if (turn.from != null) repeat(2) { withFrameNanos { } } /* the page is drawn first: that can take a moment */; turn.part.animateTo(1f, tween(300, easing = FastOutSlowInEasing)); turn.end() }
                 // Each screen keeps its place (how far it was scrolled) while another is over it.
@@ -119,8 +120,11 @@ private class Turn(var to: Screen, private var depth: Int) {
     var on = true; private set
     var count = 0; private set
     var part = Animatable(1f); private set
-    /** Said while drawing, so that the new page isn't seen in its place for a moment first. [animate]: not when a finger already did it. */
-    fun to(screen: Screen, size: Int, animate: Boolean) {
+    /** The back gesture has just moved the page away itself. */
+    var byFinger = false
+    /** Said while drawing, so that the new page isn't seen in its place for a moment first. */
+    fun to(screen: Screen, size: Int) {
+        val animate = !byFinger; byFinger = false
         on = size >= depth; from = if (animate) to else null; part = Animatable(if (animate) 0f else 1f)
         to = screen; depth = size; count++
     }
