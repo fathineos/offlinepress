@@ -21,8 +21,8 @@ import { mediaDue, parseHours } from './night.js';
 import { startNotices } from './notices.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
-import { logoOf, readLogo, saveLogo } from './logos.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, addDefault, importDefaults, sourceMoves, helperThere, suggestionFor, findIcons } from './sources.js';
+import { dropLogo, logoOf, readLogo, saveLogo } from './logos.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, editSource, addDefault, importDefaults, sourceMoves, helperThere, suggestionFor, findIcons } from './sources.js';
 import { askBackup, backupSaid, backupState, backupWarning, nextBackupJob } from './backups.js';
 import { askAppleForWaiting, askClaude, claudeSaid, nextForHelper } from './suggest.js';
 
@@ -616,7 +616,7 @@ function adminSources() {
     sources: loadSites().map((s) => {
       const st = status.get(s.id), d = people.get(s.id);
       return {
-        id: s.id, name: s.name, kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
+        id: s.id, name: s.name, short: s.short || null, description: s.description || null, logo: logoOf(s.id), kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
         browser: s.limited ? browserPermitted(s.url || s.feed) : undefined,
         // Sites resting after refusing us (the circuit breakers): downloads, the crawl.
         resting: [...mediaBreaker.restingFor(s.id), ...crawlBreaker.restingFor(s.id)],
@@ -838,6 +838,12 @@ const server = http.createServer(async (req, res) => {
       }
       // A source's icon: the picture is the body.
       const li = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})\/logo$/);
+      if (li && req.method === 'DELETE') { dropLogo(li[1]); return send(req, res, 200, { ok: true }, { 'cache-control': 'no-store' }); }
+      const es = url.pathname.match(/^\/api\/admin\/sources\/([\w-]{1,40})$/);
+      if (es && req.method === 'POST') {
+        const [status, body] = editSource(es[1], await readJson(req, 4096));
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
+      }
       if (li && req.method === 'PUT') {
         if (!loadSites().some((x) => x.id === li[1])) return send(req, res, 404, { error: 'notfound' }, { 'cache-control': 'no-store' });
         const buf = await readBody(req, LOGO_MAX_BYTES);

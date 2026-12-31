@@ -272,7 +272,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   added (`site_status.added_total`, counted per run, started from what's on record), and
   people who downloaded from it in 7 and 30 days (the server doesn't know which sources a
   phone has on); for sources people added, the accounts that have it. A source being worked on
-  says what and at which step. *Add a default source*, at the top, takes any link people may
+  says what and at which step. The pencil on each changes its name, short name, description and icon. *Add a default source*, at the top, takes any link people may
   add (the same checks, robots.txt's *Add anyway* too) and offers it to everyone, with no
   limits and no request when it fails; a link someone already added becomes the default. A picture chosen
   there, or made with *Generate icon* from the publisher's own (a show's cover, a channel's picture, the site's icon; remove it and press

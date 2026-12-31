@@ -660,8 +660,9 @@ const initials = (name) => {
   return (from.length > 1 ? from.slice(0, 2).map((w) => [...w][0]) : [...from[0]].slice(0, 2)).join('').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 };
 /** Its icon, over its initials: they stay if it has none, or it can't be loaded. */
-const sourceFace = (id) => h('span', { class: `source-face ${sourceColor(id)}`, 'aria-hidden': 'true' }, initials(siteShort(id)),
-  site(id)?.logo ? h('img', { src: site(id).logo, alt: '', draggable: 'false',
+const sourceFace = (id) => faceOf(id, siteShort(id), site(id)?.logo);
+const faceOf = (id, name, logo) => h('span', { class: `source-face ${sourceColor(id)}`, 'aria-hidden': 'true' }, initials(name),
+  logo ? h('img', { src: logo, alt: '', draggable: 'false',
     onload: (e) => e.target.parentNode?.classList.add('logo'), onerror: (e) => e.target.remove() }) : null);
 
 const KINDS = [['news', t('Articles')], ['podcast', t('Podcasts')], ['video', t('Video')]];
@@ -1785,7 +1786,7 @@ async function renderAdmin(tab) {
     // Its code comes only now: hardly anyone opens this page.
     adminCode ||= await import(`./admin.js?v=${APP_VERSION}`);
     if (box.isConnected) await adminCode.drawTab(tab, box, {
-      h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble,
+      h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf,
       get catalog() { return catalog; },
     });
   } catch (e) {

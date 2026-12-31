@@ -34,6 +34,7 @@ const q = {
   byId: db.prepare('SELECT * FROM custom_sources WHERE id = ?'),
   byFeed: db.prepare('SELECT * FROM custom_sources WHERE feed = ?'),
   all: db.prepare('SELECT * FROM custom_sources'),
+  setSite: db.prepare('UPDATE custom_sources SET site = ? WHERE id = ?'),
   makeShared: db.prepare('UPDATE custom_sources SET shared = 1, site = ? WHERE id = ?'),
   addShared: db.prepare('INSERT INTO custom_sources (id, feed, site, created_at, shared) VALUES (?, ?, ?, ?, 1)'),
   // A default from sources.json: new, or its entry updated (its place in the list kept).
@@ -613,6 +614,18 @@ export function makeDefault(id) {
   const name = JSON.parse(row.site).name;
   log(`sources: ${id} (${name}) made a default; out of ${people} people's own lists`);
   return [200, { ok: true, name }];
+}
+
+/** The admin's {name, short, description} for a source; an empty short or description goes. */
+export function editSource(id, body) {
+  const row = q.byId.get(id);
+  if (!row) return [404, { error: 'notfound' }];
+  const name = clean(body?.name, 80), short = clean(body?.short, 24), description = clean(body?.description, 160);
+  if (!name) return [400, { error: 'name' }];
+  const { short: a, description: b, ...site } = JSON.parse(row.site);
+  q.setSite.run(JSON.stringify({ ...site, name, ...(short ? { short } : {}), ...(description ? { description } : {}) }), id);
+  log(`sources: ${id} edited by the admin`);
+  return [200, { ok: true }];
 }
 
 /**

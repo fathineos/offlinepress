@@ -1,8 +1,9 @@
 // The admin area's tabs: Overview, Requested sources, Sources. Loaded by app.js the first
 // time the admin opens one; what it uses of the app comes with drawTab (`app`).
 const OPI18N = self.OPI18N;
+const PENCIL = 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20zM14.5 6l3.5 3.5';
 const PICTURE = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01';
-let app, h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble;
+let app, h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf;
 let statsTimer = null;
 
 /** Another page or tab is opened: no more refreshing this one. */
@@ -11,7 +12,7 @@ export const stop = () => clearInterval(statsTimer);
 /** Fill `box` with a tab: overview, requests, sources or backup. */
 export async function drawTab(tab, box, from) {
   app = from; // its catalog is read each time: it changes
-  ({ h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble } = from);
+  ({ h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf } = from);
   const load = async (path) => {
     const r = await fetch(path, { cache: 'no-store' });
     if (r.status === 403 || r.status === 401) throw Object.assign(new Error('admin'), { admin: true });
@@ -339,8 +340,18 @@ async function adminSourcesTab(box, data) {
     };
     return btn;
   };
-  const row = (s) => h('div', { class: 'row' + (s.lastError ? ' failing' : '') },
-    h('span', { class: 'label' },
+  const row = (s) => {
+    const edit = h('button', { class: 'icon-btn edit', type: 'button', 'aria-label': t('Edit {name}', { name: s.name }), title: t('Edit {name}', { name: s.name }), 'aria-expanded': 'false' }, svg(PENCIL));
+    const el = h('div', { class: 'row source-row' + (s.lastError ? ' failing' : '') }, faceOf(s.id, s.short || s.name, s.logo), info(s), edit);
+    edit.onclick = () => {
+      const open = el.querySelector('.source-edit');
+      edit.setAttribute('aria-expanded', String(!open));
+      if (open) open.remove();
+      else { el.append(editSource(s, () => edit.click())); el.querySelector('.source-edit input').focus({ preventScroll: true }); }
+    };
+    return el;
+  };
+  const info = (s) => h('span', { class: 'label' },
       h('span', {}, s.name, s.custom ? h('small', { class: 'tag' }, t.n(s.accounts, '{n} account', '{n} accounts')) : null,
         s.limited ? h('small', { class: 'tag limited' }, s.browser ? t('Browser permitted') : t('Limited access')) : null,
         ...(s.resting || []).map((r) => h('small', { class: 'tag limited', title: r.key },
@@ -351,7 +362,7 @@ async function adminSourcesTab(box, data) {
         `${t('Stored')}: ${num(s.stored)}${s.kind === 'podcast' && s.listed ? ` / ${num(s.listed)}` : ''}`,
         `${t('Ever added')}: ${num(s.addedTotal)}`].join(' · ')),
       h('small', {}, `${t('People')}: ${t('{n} in 7 days', { n: s.devices.week })} · ${t('{n} in 30 days', { n: s.devices.month })}`),
-      ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null, s.limited ? permit(s) : null), log.list])(sourceLogBox(s))));
+      ...((log) => [h('div', { class: 'row-actions' }, log.btn, s.custom ? makeDefault(s) : null, s.limited ? permit(s) : null), log.list])(sourceLogBox(s)));
   box.replaceChildren(
     adminTitle(t('Add a default source')),
     addDefaultSource(),
@@ -371,13 +382,41 @@ async function adminSourcesTab(box, data) {
     statsTimer = setInterval(async () => {
       const r = route();
       if (r.name !== 'admin' || r.tab !== 'sources') { clearInterval(statsTimer); return; }
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || box.querySelector('.source-edit')) return; // not while one is edited
       try {
         const res = await fetch('api/admin/sources', { cache: 'no-store' });
-        if (res.ok && box.isConnected) { clearInterval(statsTimer); await adminSourcesTab(box, await res.json()); }
+        if (res.ok && box.isConnected && !box.querySelector('.source-edit')) { clearInterval(statsTimer); await adminSourcesTab(box, await res.json()); }
       } catch { /* next time */ }
     }, 10e3);
   }
+}
+
+/** A source's name, description and icon, changed by the admin. Phones have them with their next look at the list. */
+function editSource(s, close) {
+  const icon = iconPicker(() => ({ source: s.id }), s.logo);
+  icon.check();
+  const input = (label, value, max, more = {}) => { const i = h('input', { type: 'text', value: value || '', maxlength: String(max), autocomplete: 'off', ...more }); return { i, el: h('label', {}, h('small', {}, label), i) }; };
+  const name = input(t('Name'), s.name, 80), short = input(t('Short name (optional)'), s.short, 24), about = input(t('Description (optional)'), s.description, 160);
+  const msg = h('p', { class: 'err', role: 'alert' });
+  name.i.addEventListener('input', () => { msg.textContent = ''; });
+  const save = h('button', { class: 'btn', type: 'submit' }, t('Save'));
+  const at = `api/admin/sources/${encodeURIComponent(s.id)}`;
+  const send = async () => {
+    if (!name.i.value.trim()) { msg.textContent = t('It needs a name.'); name.i.focus(); return; }
+    save.disabled = true; msg.textContent = '';
+    try {
+      const r = await fetch(at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.i.value, short: short.i.value, description: about.i.value }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (icon.picked() ? !await saveIcon(s.id, icon.picked()) : icon.removed() && !(await fetch(`${at}/logo`, { method: 'DELETE' })).ok) throw new Error('icon');
+    } catch (e) { save.disabled = false; msg.textContent = e.message === 'icon' ? t('Its icon could not be saved. Please try again.') : t('Could not do it. Please try again.'); return; }
+    await refreshCatalog(); // home's circles show it at once
+    toast(t('{name} was saved', { name: name.i.value.trim() }));
+    const y = scrollY;
+    await render();
+    scrollTo(0, y);
+  };
+  return h('form', { class: 'signin source-edit', onsubmit: (e) => { e.preventDefault(); send(); } }, name.el, short.el, about.el, icon.el, msg,
+    h('div', { class: 'actions' }, save, h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Cancel'))));
 }
 
 /**
@@ -437,10 +476,11 @@ async function saveIcon(source, picture) {
 /**
  * A source's icon, chosen from this device or made from the publisher's own picture: shown
  * round, as it will be. picked() is the picture to send, or null. `target()`: what to make it
- * for ({url} or {source}), or null when there's no link yet.
+ * for ({url} or {source}), or null when there's no link yet. `now`: the address of the icon it
+ * has; removed() then says it was taken away.
  */
-function iconPicker(target) {
-  let blob = null;
+function iconPicker(target, now = null) {
+  let blob = null, had = !!now;
   const face = h('span', { class: 'icon-face', 'aria-hidden': 'true' }, svg(PICTURE));
   const err = h('small', { class: 'err', role: 'alert' });
   const label = h('span', {}, t('Choose an icon'));
@@ -453,7 +493,7 @@ function iconPicker(target) {
     // Picked: only the picture and Remove; removed, another can be chosen.
     make.hidden = label.hidden = or.hidden = choose.disabled = !!canvas; remove.hidden = !canvas;
   };
-  remove.onclick = () => { blob = null; err.textContent = ''; show(null); };
+  remove.onclick = () => { blob = null; had = false; err.textContent = ''; show(null); };
   const use = async (f) => {
     const canvas = await roundIcon(f);
     blob = await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('no picture'))), 'image/png'));
@@ -491,7 +531,8 @@ function iconPicker(target) {
     try { await use(f); } catch { err.textContent = t('That file can’t be read as a picture. Try a PNG or JPG.'); }
   };
   const el = h('div', { class: 'icon-pick' }, make, or, choose, remove, file, err);
-  return { el, check, picked: () => blob };
+  if (now) show(h('img', { src: now, alt: '' }));
+  return { el, check, picked: () => blob, removed: () => !!now && !had && !blob };
 }
 
 /**
