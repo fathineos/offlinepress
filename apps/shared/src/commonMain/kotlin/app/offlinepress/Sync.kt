@@ -41,9 +41,10 @@ class Sync(private val api: Api, private val store: Store, private val platform:
             sync(only).also { completed = true }
         } finally {
             beat?.cancel()
-            progress.value = null
+            if (!completed) progress.value = null // stopped: at once
             // Let the next device in, also when this sync was stopped.
-            withContext(NonCancellable) { withTimeoutOrNull(5000) { runCatching { api.turn(if (completed) "done" else "leave") } } }
+            withContext(NonCancellable) { withTimeoutOrNull(if (completed) 2000 else 5000) { runCatching { api.turn(if (completed) "done" else "leave") } } }
+            progress.value = null
         }
     }
 

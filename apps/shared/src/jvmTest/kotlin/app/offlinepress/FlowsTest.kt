@@ -266,4 +266,42 @@ class FlowsTest {
             asked.clear(); app.refresh().join(); delay(300); assertEquals(emptyList(), asked.filter { it.startsWith("logo/") })
         }
     }
+
+    /** The sources' sync buttons and the one at the top stop together, and none is left turning. */
+    @Test fun syncButtonsStopTogether() {
+        val slow = MutableStateFlow(""); val from = MutableStateFlow(0L)
+        test("morning", "evening", answers = { path, sent ->
+            if (slow.value == "goodbye" && path == "/api/sync" && "done" in sent) { from.value = now(); Thread.sleep(1200) }
+            if (slow.value == "votes" && "vote" in path) Thread.sleep(3000)
+            if (slow.value == "articles" && path == "/api/articles/batch") Thread.sleep(900)
+            null
+        }) {
+            val rows = { listOf("morning", "evening").filter(app::isSyncing) }
+            // The server is slow to hear that it's over.
+            slow.value = "goodbye"; app.syncNow(); until("under way") { app.progress != null }; assertEquals(listOf("morning", "evening"), rows())
+            until("the top one stopped") { app.progress == null }; assertEquals(emptyList(), rows(), "stopped with it"); assertTrue(from.value > 0)
+            // Pressed as a sync has just ended, with the votes still on their way: it syncs, and stops.
+            slow.value = "votes"; app.syncNow(); until("under way") { app.progress != null }; until("over") { app.progress == null }
+            app.syncOne("morning"); until("its turn") { app.progress != null }; until("over") { app.progress == null }; delay(200); assertEquals(emptyList(), rows())
+            // One waits for another, which is turned off: the one that waited goes on, and stops.
+            slow.value = "articles"; app.syncOne("morning"); until("under way") { app.progress != null }; app.syncOne("evening"); assertEquals(listOf("morning", "evening"), rows())
+            app.note = null; app.turn(listOf("morning"), false); until("the other one's turn") { app.progress != null && rows() == listOf("evening") }
+            until("over") { app.progress == null }; delay(200); assertEquals(emptyList(), rows()); assertTrue(of("morning").isEmpty())
+            // Stopped before it began.
+            app.syncNow(); assertNotNull(app.progress); app.stopSync(); until("stopped") { app.progress == null }; delay(300); assertEquals(emptyList(), rows())
+            // Stopped by hand: none waits.
+            app.turn(listOf("morning"), true); until("under way") { app.progress != null }; app.syncOne("evening"); app.stopSync(); until("stopped") { app.progress == null }; delay(1500); assertEquals(emptyList(), rows()); assertNull(app.progress)
+        }
+    }
+
+    /** Settings, a sync, home and back: once it's over nothing on the screen moves. */
+    @Test fun nothingTurnsAfterComingBack() = test("morning", "evening", answers = { path, _ -> if (path == "/api/articles/batch") Thread.sleep(2500); null }) {
+        val frame = { scene.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes }
+        val moves = suspend { val a = frame(); draw(150); !a.contentEquals(frame()) }
+        app.go(Screen.Options); draw(800)
+        press("Sync now"); assertNotNull(app.progress); app.home(); draw(500); app.go(Screen.Options); draw(700)
+        assertNotNull(app.progress, "still under way"); assertTrue(moves(), "turning"); shot("44-back-while-syncing")
+        until("over") { app.progress == null }; app.note = null; draw(1500)
+        assertFalse(moves(), "still"); shot("45-back-after-sync")
+    }
 }

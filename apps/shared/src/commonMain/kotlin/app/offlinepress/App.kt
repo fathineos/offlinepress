@@ -238,9 +238,8 @@ class App(val platform: Platform) {
     private val waiting = mutableStateSetOf<String>()
     /** What the sync under way is for; null: all. */
     private var only by mutableStateOf<Set<String>?>(null)
-    private var underWay by mutableStateOf(false)
-    /** This source is syncing, or waits to. */
-    fun isSyncing(id: String) = id in waiting || underWay && (only?.contains(id) ?: true)
+    /** This source is syncing, or waits to. Ends together with the sync button at the top. */
+    fun isSyncing(id: String) = id in waiting || progress != null && (only?.contains(id) ?: true)
     /** Its own sync button: at once, or when the sync under way ends. */
     fun syncOne(id: String) {
         if (job?.isActive == true) waiting += id else startSync(setOf(id))
@@ -274,10 +273,11 @@ class App(val platform: Platform) {
     private fun startSync(only: Set<String>?, alone: Boolean = false) {
         if (settings.sites.isEmpty()) { go(Screen.Options); return }
         if (platform.connection() == Connection.OFFLINE) { say(t("You are offline. Saved articles are still readable.")); return }
-        this.only = only; underWay = true; bySelf = alone; cut = false
+        progress = Progress("articles") // at once: the buttons turn from the press
+        this.only = only; bySelf = alone; cut = false
         val ended = { text: String, action: String?, stays: Boolean, run: () -> Unit -> if (!alone) ended(text, action, stays, run) }
+        scope.launch { votes.send(user != null); votes.refresh() } // of its own: the sync's end doesn't wait for it
         job = scope.launch {
-            launch { votes.send(user != null); votes.refresh() }
             try {
                 val r = withContext(Dispatchers.Default) { sync.run(only) }
                 lastSync = store.meta("lastSync")?.toLong()
@@ -296,14 +296,19 @@ class App(val platform: Platform) {
             } catch (e: CancellationException) { if (!cut) say(t("Sync stopped")); throw e }
             catch (e: Exception) { ended(t("Sync failed: {error}", "error" to (if (platform.connection() == Connection.OFFLINE) t("You are offline") else e.message ?: "?")), null, false) {} }
             finally {
-                underWay = false; bySelf = false
+                bySelf = false; if (cut) waiting.clear()
                 planSync(HOUR) // sooner only if this one failed
                 settings = store.settings(); catalog = store.catalog()
             }
-            // Sources added meanwhile.
-            val next = waiting.filter { it in settings.sites }.toSet(); waiting.clear()
-            if (next.isNotEmpty()) startSync(next)
+            startWaiting()
         }
+        val mine = job
+        mine?.invokeOnCompletion { if (job === mine && sync.progress.value == null) progress = null } // also if it was stopped before it began
+    }
+    /** Sources added, or their button pressed, during a sync that has now ended. */
+    private fun startWaiting() {
+        val next = waiting.filter { it in settings.sites }.toSet(); waiting.clear()
+        if (next.isNotEmpty()) startSync(next)
     }
 
     /* ---- sources and settings ---- */
@@ -320,7 +325,7 @@ class App(val platform: Platform) {
         soon?.cancel()
         soon = scope.launch {
             delay(1200)
-            if (job?.isActive != true) { val next = waiting.toSet(); waiting.clear(); if (next.isNotEmpty()) startSync(next) }
+            if (job?.isActive != true) startWaiting()
         }
     }
     /** Sources the server still reads for the first time: downloaded when it has. */
@@ -351,6 +356,7 @@ class App(val platform: Platform) {
                 ids.forEach { store.setMeta("cursor:$it", null) }
                 store.collectGarbage()
                 if (source in ids) source = null
+                if (job?.isActive != true) startWaiting() // those that waited for the sync this one stopped
                 if (gone.isNotEmpty() && !quiet) say(tn(gone.size, "Removed {n} article from {source}", "Removed {n} articles from {source}", "source" to siteName(ids.first())))
             }
         }
@@ -450,12 +456,12 @@ class App(val platform: Platform) {
         if (n > 0) say(tn(n, "Deleted {n} finished episode", "Deleted {n} finished episodes"))
     }
     fun clearDownloads() = scope.launch {
-        job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null; planSync()
+        waiting.clear(); job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null; planSync()
         say(t("Offline data deleted"))
     }
     /** Another server: everything of the old one goes. */
     fun leaveServer() = scope.launch {
-        job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget()
+        waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget()
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
         user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
