@@ -150,7 +150,7 @@ private fun dayLabel(app: App, day: Long): String {
     }
 
 @Composable fun Face(app: App, id: String) {
-    val site = app.site(id); val logo = site?.logo?.takeIf { app.store.has(it) }
+    val site = app.site(id); val logo = remember(site?.logo, app.logos, app.files) { site?.logo?.takeIf { app.store.has(it) } }
     if (logo != null) coil3.compose.AsyncImage(app.store.file(logo), null, Modifier.fillMaxSize().clip(CircleShape))
     else Box(Modifier.fillMaxSize().background(faceColor(id)), Alignment.Center) { Text(initials(site?.label ?: id), color = Color.White, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
 }

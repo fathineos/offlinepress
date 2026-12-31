@@ -248,4 +248,22 @@ class FlowsTest {
             app.syncNow(); until("synced") { app.settings.sites == listOf("morning") && app.progress == null }; until("its articles went") { of("evening").isEmpty() }; assertTrue(of("morning").isNotEmpty())
         }
     }
+
+    /** The sources' icons are there before anything is synced: Settings shows them first. */
+    @Test fun iconsBeforeASync() {
+        val asked = java.util.concurrent.ConcurrentLinkedQueue<String>(); val broken = MutableStateFlow(true)
+        val sites = """{"sites":[{"id":"morning","name":"Morning Paper","articles":6,"logo":"logo/morning.webp?v=1"},{"id":"evening","name":"Other Paper","articles":6,"logo":"logo/evening.webp?v=1"},{"id":"talks","name":"Plain Talks","kind":"podcast","articles":2}]}"""
+        test(answers = { path, _ -> asked += path.trimStart('/'); if (path == "/api/sites") sites else if (path == "/logo/morning.webp" || (path == "/logo/evening.webp" && !broken.value)) "an icon" else null }) {
+            val shows = { initials: String -> words().any { it == initials } }
+            app.go(Screen.Options); until("the first icon, without going anywhere") { seen("Morning Paper") && !shows("MP") }
+            assertTrue(shows("OP"), "one that failed shows its letters"); assertTrue(shows("PT"), "one without an icon too")
+            // The connection is back: only the one that's missing is asked for.
+            asked.clear(); broken.value = false; desk.net = Connection.OFFLINE; desk.net = Connection.CELLULAR
+            until("the other icon") { !shows("OP") }; assertTrue(shows("PT"))
+            assertEquals(listOf("logo/evening.webp"), asked.filter { it.startsWith("logo/") })
+            assertFalse(asked.any { it.startsWith("api/articles") || it.startsWith("api/sync") || it.startsWith("api/batch") }, "$asked"); assertTrue(app.items.isEmpty()); assertNull(app.lastSync)
+            // Opened again: they are here, and not asked for.
+            asked.clear(); app.refresh().join(); delay(300); assertEquals(emptyList(), asked.filter { it.startsWith("logo/") })
+        }
+    }
 }

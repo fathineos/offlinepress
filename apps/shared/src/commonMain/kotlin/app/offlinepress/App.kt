@@ -44,6 +44,8 @@ class App(val platform: Platform) {
     var items by mutableStateOf<List<Item>>(emptyList()); private set
     /** Goes up when files may have come or gone, also when the articles are the same. */
     var files by mutableStateOf(0); private set
+    /** Goes up as the sources' icons come, for those on the screen to be drawn again. */
+    var logos by mutableStateOf(0); private set
     var lastSync by mutableStateOf<Long?>(null); private set
     var progress by mutableStateOf<Progress?>(null); private set
     var note by mutableStateOf<Note?>(null)
@@ -83,7 +85,7 @@ class App(val platform: Platform) {
             ready = true; opened.complete(Unit)
             planSync()
             if (server != null) { refresh(); picks.resume() }
-            platform.whenOnline { scope.launch { if (server != null) { votes.send(user != null); picks.resume() } } }
+            platform.whenOnline { scope.launch { if (server != null) { fetchLogos(); votes.send(user != null); picks.resume() } } }
             store.changes.collectLatest {
                 if (it == seen) return@collectLatest // read above
                 delay(50); reads++; reading = true
@@ -94,6 +96,7 @@ class App(val platform: Platform) {
         scope.launch {
             sync.progress.collectLatest { progress = it }
         }
+        scope.launch { sync.logosCame.collect { logos = it } }
         // The app is kept going, with a notification, by a sync or an episode downloaded by hand.
         scope.launch {
             snapshotFlow { progress?.takeIf { !bySelf }?.let { describe(it) to it.part } ?: (fetching.values.firstOrNull()?.let { it.text to it.part }) ?: picks.states.values.filter { it.going }.let { l -> (l.find { it.part != null } ?: l.firstOrNull())?.let { it.text to it.part } } }.collect { platform.syncing(it?.first, it?.second) }
@@ -173,10 +176,13 @@ class App(val platform: Platform) {
     /** The catalog and who is signed in. */
     fun refresh() = scope.launch {
         quietly { readCatalog() }
+        fetchLogos()
         refreshed = now()
         quietly { val me = api.me(); know(me); store.setMeta("account", json.encodeToString(me.copy(backup = null))); takeAnswered(); warnOfBackup(me.backup) }
         votes.send(user != null)
     }
+    /** The sources' icons: at once, not only with a sync, as Settings shows them before the first one. */
+    private fun fetchLogos() = scope.launch { quietly { sync.logos(catalog) } }
     private var refreshed = 0L
     /** On the screen again, after an hour or more. */
     fun cameBack() { if (server != null && now() - refreshed > HOUR) refresh() }

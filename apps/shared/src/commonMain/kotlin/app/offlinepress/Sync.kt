@@ -104,7 +104,7 @@ class Sync(private val api: Api, private val store: Store, private val platform:
 
         // Off: they stay marked as without pictures, for a sync after it's on again.
         if (settings.downloadImages) pictures(settings, sites.mapTo(HashSet()) { it.id })
-        for (s in answer.sites) s.logo?.let { fetchLogo(it) }
+        logos(answer.sites)
 
         var media = 0; var skipped = 0
         if (settings.downloadMedia) {
@@ -183,11 +183,24 @@ class Sync(private val api: Api, private val store: Store, private val platform:
     /** A picture inside an older article, when it's opened with a connection. */
     suspend fun picture(path: String) { if (!store.has(path)) api.download(withQuality(path, imageQuality(store.settings())), store.file(path)) }
 
-    /** A source's icon; its address changes when the picture does. */
-    private suspend fun fetchLogo(logo: String) {
-        val key = "logo:" + logo.substringBefore('?')
-        if (store.has(logo) && store.meta(key) == logo) return
-        runCatching { api.download(logo, store.file(logo)); store.setMeta(key, logo) }.onFailure { if (it is CancellationException) throw it }
+    /** Goes up with every source's icon that comes. */
+    val logosCame = MutableStateFlow(0)
+    private val fetchingLogos = Mutex()
+    /** The sources' icons not here yet; an icon's address changes when the picture does. One that fails is asked for the next time. */
+    suspend fun logos(sites: List<Site>) {
+        if (!fetchingLogos.tryLock()) return // under way
+        try {
+            val atOnce = Semaphore(6)
+            coroutineScope {
+                for (logo in sites.mapNotNull { it.logo }) launch {
+                    atOnce.withPermit {
+                        val key = "logo:" + logo.substringBefore('?')
+                        if (store.has(logo) && store.meta(key) == logo) return@withPermit
+                        try { api.download(logo, store.file(logo)); store.setMeta(key, logo); logosCame.update { it + 1 } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                    }
+                }
+            }
+        } finally { fetchingLogos.unlock() }
     }
 
     /** What's past its time goes, and what belongs to sources turned off. Starred ones stay. */
