@@ -64,6 +64,25 @@ feature('auto sync: with the app closed', over, async (app) => {
   assert.equal(await notes(app), 0, 'an open page shows them, quietly');
 });
 
+feature('auto sync: opening the app keeps the browser\'s own turn, until it\'s off', over, async (app) => {
+  // Browsers allow it to installed apps only: one that does, and remembers what it was asked.
+  await app.context.addInitScript(() => {
+    const note = (x) => localStorage.setItem('turns', JSON.stringify([...JSON.parse(localStorage.getItem('turns') || '[]'), x]));
+    const periodicSync = { register: async (tag, o) => note(`${tag} every ${o.minInterval / 3600e3}`), unregister: async (tag) => note(`${tag} off`) };
+    Object.defineProperty(ServiceWorkerRegistration.prototype, 'periodicSync', { get: () => periodicSync, configurable: true });
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async (p) => p.name === 'periodic-background-sync' ? { state: 'granted' } : query(p);
+  });
+  const turns = () => app.eval(() => JSON.parse(localStorage.getItem('turns') || '[]'));
+  const opened = async () => { await app.eval(() => localStorage.removeItem('turns')); await reopen(app); await until(app, 'a turn', () => !!localStorage.getItem('turns')); await app.page.waitForTimeout(1500); return turns(); };
+  await ready(app, 4, 1);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await opened(), ['op-sync every 4'], 'asked for, and never taken back');
+  await app.go('#/sites'); const choice = app.page.locator('label.row', { hasText: 'Sync automatically' }).locator('select');
+  await choice.selectOption('12'); await until(app, 'the new hours', () => localStorage.getItem('turns').includes('every 12'));
+  await choice.selectOption('0'); await until(app, 'off', () => localStorage.getItem('turns').includes('off')); assert.equal((await turns()).at(-1), 'op-sync off');
+  assert.deepEqual([...new Set(await opened())], ['op-sync off']);
+});
+
 feature('auto sync: connection lost midway, tried again an hour later', over, async (app) => {
   await ready(app, 1, 2); const before = await lastSync(app);
   app.line.speed = 20e3; let cut; const lost = new Promise((ok) => { cut = ok; });

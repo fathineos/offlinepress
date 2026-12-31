@@ -2077,10 +2077,8 @@ async function toggleSite(id, on) {
 
 if ('serviceWorker' in navigator && !IN_APP) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    // Older versions registered background sync: take it back.
     .then((reg) => {
       reg.update().catch(() => {});
-      reg.periodicSync?.unregister('op-sync').catch(() => {});
       // An app left open looks for a new version when you come back to it, and every 30 minutes.
       const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
