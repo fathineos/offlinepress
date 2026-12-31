@@ -96,6 +96,9 @@ export const config = {
   // Who may open the admin area (comma-separated addresses). They sign in like
   // anyone; the server compares the scrambled form, as it keeps no addresses.
   adminEmails: (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
+  // The hour (Greek time) of the daily email to them about sources that failed to
+  // refresh, on days some did; -1: none.
+  reportHour: num(process.env.REPORT_HOUR, 8),
   // The address people open the app at, without the sub-path (https://example.org),
   // for the link in sign-in emails. Unset: taken from the request (Host and
   // X-Forwarded-Proto/Host).

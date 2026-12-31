@@ -18,6 +18,7 @@ import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
 import { mediaBreaker, mediaHeld } from './throttle.js';
 import { count, trafficStats } from './traffic.js';
 import { mediaDue, parseHours } from './night.js';
+import { startNotices } from './notices.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { logoOf, readLogo, saveLogo } from './logos.js';
@@ -952,6 +953,7 @@ server.listen(config.port, config.host, () => {
     fetchNews().catch((e) => log('fetch error', e));
     setInterval(() => fetchNews().catch((e) => log('fetch error', e)), config.fetchIntervalMin * 60e3);
   }
+  startNotices(); // emails to the admin
   startCrawl(); // sites that agreed to a real browser: slowly, their articles nobody opened yet
   const hours = parseHours(config.mediaHours);
   if (hours) {

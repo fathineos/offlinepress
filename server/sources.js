@@ -10,6 +10,7 @@
  * (ignoreRobots), which the log records.
  * Every try is logged in source_imports, failed ones with the reason.
  */
+import { mailRequests } from './notices.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -590,6 +591,7 @@ async function adding(userId, body, request, asDefault = false) {
         q.addRequest.run(out.request, userId, input, code, String(e.message).slice(0, 1000), Date.now());
         log(`sources: request ${out.request} waits for the admin`);
         askApple(out.request, input); // a suggestion for them, meanwhile
+        mailRequests();
       }
     }
     return [code === 'failed' ? 500 : 400, out];

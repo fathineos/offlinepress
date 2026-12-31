@@ -89,6 +89,16 @@ const transport = () => (mailer ||= config.smtpUrl === 'log'
   ? nodemailer.createTransport({ jsonTransport: true }) // to the server log, for trying it out locally
   : nodemailer.createTransport(config.smtpUrl));
 
+/** Can the admin be emailed? Never from staging (NO_EXTERNAL), which has the live server's settings. */
+export const mailsAdmins = () => Boolean(config.smtpUrl && config.mailFrom && config.adminEmails.length && (!config.noExternal || config.smtpUrl === 'log'));
+/** An email to the addresses in ADMIN_EMAILS, each on its own. */
+export async function mailAdmins({ subject, text }) {
+  for (const to of config.adminEmails) {
+    const info = await transport().sendMail({ from: config.mailFrom, to, subject, text });
+    if (config.smtpUrl === 'log') log('mail (SMTP_URL=log):', info.message);
+  }
+}
+
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

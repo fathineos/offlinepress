@@ -210,7 +210,8 @@ Screen*), and turn on some sources. A new server has none: see [*Adding a site*]
 | `NO_EXTERNAL` | unset | `1`: never contact another server (staging): no scheduled runs, no yt-dlp, `fetch()` only to this machine, `POST /api/fetch` refused |
 | `SMTP_URL` | unset | the mail server for sign-in emails (see *Accounts*): `smtps://user:password@host:465` or `smtp://…:587`; `log`: to the server log. Unset: no signing in |
 | `MAIL_FROM` | unset | the sender of sign-in emails, e.g. `OfflinePress <news@example.org>` |
-| `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the link in sign-in emails |
+| `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the links in emails |
+| `REPORT_HOUR` | `8` | the hour (Greek time) of the daily email to `ADMIN_EMAILS`; `-1`: none |
 | `ADMIN_EMAILS` | unset | sign-in addresses (comma-separated) that may open the admin area; compared as HMACs, like every address |
 | `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>`; it also reads `GET /api/stats` and `GET /api/admin/activity` (else admin only) |
 | `SIGNIN_NO_CODE` | unset | `1`: signing in takes only an address, **the admin's too**. For staging, never for a server others can use |
@@ -512,6 +513,17 @@ versions (see the table above). Episode notes become the article text.
 - `"feedType": "nts"`: `feed` is an NTS Radio show's API URL
   (`https://www.nts.live/api/v2/shows/<show>`). The audio is on SoundCloud or Mixcloud,
   so yt-dlp downloads it; the tracklist is added under the episode notes.
+
+## Emails to the admin
+
+With `SMTP_URL`, `MAIL_FROM` and `ADMIN_EMAILS` set, the server writes to those addresses, in Greek (`server/notices.js`):
+
+- **Every morning** (`REPORT_HOUR`), the sources that failed to refresh in the last 24 hours: how many times, the last
+  error, and whether each works again. No email when none failed.
+- **When someone asks for a source** the server couldn't add by itself: the link and why. At once; more of them within
+  10 minutes come together. It doesn't say who asked.
+
+Their links to the admin area need `PUBLIC_URL`. Staging (`NO_EXTERNAL`) never sends them.
 
 ## Rate limits
 
