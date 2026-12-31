@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.72.0",
+    "date": "2026-12-31",
+    "changes": [
+      "A new news source is coming to Settings.",
+      "Fixed: in Settings, a source waiting to sync could keep turning if the connection dropped."
+    ],
+    "el": [
+      "Μια νέα πηγή ειδήσεων έρχεται στις Ρυθμίσεις.",
+      "Διορθώθηκε: στις Ρυθμίσεις, το κουμπί συγχρονισμού μιας πηγής που περίμενε τη σειρά της μπορούσε να γυρίζει συνέχεια αν χανόταν η σύνδεση."
+    ]
+  },
+  {
     "version": "0.71.0",
     "date": "2026-12-31",
     "changes": [
