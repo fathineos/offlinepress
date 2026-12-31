@@ -43,7 +43,7 @@ feature('episodes: the ones on this device can be removed from the list', { sour
   await shot('episodes-on-device');
   await row.getByRole('button', { name: 'Remove' }).click();
   await row.getByRole('button', { name: 'Download' }).waitFor();
-  assert.equal(await files(page), 0);
+  await page.waitForFunction(async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length); // the file goes just after its entry
   await row.getByRole('button', { name: 'Download' }).click();
   await row.getByText('✓ On device').waitFor({ timeout: 20e3 });
   assert.equal(await files(page), 1);
