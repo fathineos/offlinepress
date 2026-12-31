@@ -31,7 +31,13 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
     private suspend fun wanted() = store.list("picks")
     private suspend fun change(block: (List<String>) -> List<String>) = lock.withLock { store.setList("picks", block(wanted())) }
 
+    /** Asked for while on mobile data: they may use it. */
+    private val anyway = HashSet<String>()
+    /** On mobile data the others wait for Wi-Fi, if episodes are only for it. */
+    private suspend fun may(id: String) = id in anyway || platform.connection() != Connection.CELLULAR || !store.settings().wifiOnly
+
     fun pick(ids: List<String>) = scope.launch {
+        if (platform.connection() == Connection.CELLULAR) anyway += ids
         for (id in ids) if (states[id]?.going != true) states[id] = Pick(Pick.State.PREPARING)
         change { (it + ids).distinct() }
         go()
@@ -48,7 +54,7 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
     suspend fun resume() {
         if (job?.isActive == true) return
         val left = wanted()
-        if (platform.connection() == Connection.OFFLINE || (platform.connection() == Connection.CELLULAR && store.settings().wifiOnly)) left.forEach { states[it] = Pick(Pick.State.WAITING) }
+        if (platform.connection() == Connection.OFFLINE) left.forEach { states[it] = Pick(Pick.State.WAITING) }
         else if (left.isNotEmpty()) go()
     }
 
@@ -56,7 +62,9 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
         if (job?.isActive == true) return
         job = scope.launch {
             while (true) {
-                val ids = wanted().take(500)
+                val (free, held) = wanted().partition { may(it) }
+                held.forEach { states[it] = Pick(Pick.State.WAITING) }
+                val ids = free.take(500)
                 if (ids.isEmpty()) break
                 for (id in ids) if (states[id]?.going != true) states[id] = Pick(Pick.State.PREPARING)
                 val answer = try { api.prepare(ids) } catch (e: CancellationException) { throw e } catch (_: Exception) {
@@ -69,7 +77,7 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
                     if (id !in wanted()) continue // dropped meanwhile
                     val a = answer[id]
                     if (a?.state == "preparing") { states[id] = Pick(Pick.State.PREPARING, a.position); later = true }
-                    else if (a?.state == "ready" && a.article != null) bring(a.article)
+                    else if (a?.state == "ready" && a.article != null) { if (may(id)) bring(a.article) }
                     else failed(id, a?.error ?: t("not available any more"))
                 }
                 if (later) delay(5000)
@@ -98,7 +106,10 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
             withContext(NonCancellable) { runCatching { file.join() }; if (new) { store.delete(listOf(a.id)); store.collectGarbage() } }
             states.remove(a.id)
             currentCoroutineContext().ensureActive() // only this one was dropped: on to the next
-        } catch (e: Exception) { failed(a.id, e.message ?: "?") }
+        } catch (e: Exception) {
+            delay(1000) // the phone says a moment later that the connection went
+            if (platform.connection() == Connection.OFFLINE || !may(a.id)) states[a.id] = Pick(Pick.State.WAITING) else failed(a.id, e.message ?: "?")
+        }
         finally { downloading = null }
     }
 }

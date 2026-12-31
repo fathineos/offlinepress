@@ -97,8 +97,9 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         var media = 0; var skipped = 0
         if (settings.downloadMedia) {
             val pending = store.items().filter { it.article.siteId in sites.map { s -> s.id } && it.article.media?.url != null && !it.fileDeleted && !store.has(it.article.media.url) }
-            if (settings.wifiOnly && platform.connection() == Connection.CELLULAR) skipped = pending.size
-            else pending.forEachIndexed { i, item ->
+            for ((i, item) in pending.withIndex()) {
+                // Asked before each one: Wi-Fi may be gone since the last.
+                if (settings.wifiOnly && platform.connection() == Connection.CELLULAR) { skipped = pending.size - i; break }
                 try {
                     episode(item, settings) { got, total -> progress.value = Progress("media", i, pending.size, got, total, item.article.title) }
                     media++

@@ -480,6 +480,7 @@
           const sizes = pending.map((a) => mediaSize(a, settings));
           for (const [i, a] of pending.entries()) {
             stopped();
+            if (settings.wifiOnly && connection() === 'cellular') { result.mediaSkipped = pending.length - i; break; } // Wi-Fi went away meanwhile
             const total = sizes[i];
             const kind = a.media.type.startsWith('video') ? 'video' : 'episode';
             const later = sizes.slice(i + 1).reduce((t, x) => t + x, 0);

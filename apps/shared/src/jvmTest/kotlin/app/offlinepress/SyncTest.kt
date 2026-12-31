@@ -63,6 +63,23 @@ class SyncTest {
         val r = sync.run()
         assertTrue(r.mediaSkipped > 0); assertEquals(0, r.media)
     }
+    /** Out of the house in the middle of a sync: the episode under way comes, the others wait. */
+    @Test fun wifiGoneMeanwhile() = test(listOf("talks", "clips")) {
+        val leave = CoroutineScope(Dispatchers.Default).launch { sync.progress.collect { if (it?.phase == "media") desk.net = Connection.CELLULAR } }
+        val r = sync.run(); leave.cancel()
+        assertEquals(1, r.media); assertEquals(1, r.mediaSkipped)
+        desk.net = Connection.WIFI; assertEquals(1, sync.run().media)
+        // Chosen by hand: they wait for Wi-Fi too, unless they were chosen on mobile data.
+        val e = store.items().first { it.article.siteId == "talks" }.article
+        store.delete(listOf(e.id)); store.collectGarbage(); store.setList("picks", listOf(e.id)); desk.net = Connection.CELLULAR
+        val picks = Picks(CoroutineScope(SupervisorJob() + Dispatchers.Main), api, store, sync, desk)
+        withContext(Dispatchers.Main) {
+            picks.resume(); while (picks.states[e.id]?.state != Pick.State.WAITING) delay(20)
+            delay(300); assertFalse(store.has(e.media!!.url!!))
+            picks.pick(listOf(e.id)).join(); while (picks.states[e.id] != null) delay(20)
+            assertTrue(store.has(e.media.url))
+        }
+    }
     @Test fun aSourceTurnedOffLeavesNothing() = test(listOf("morning", "evening")) {
         sync.run()
         val star = store.items().first { it.article.siteId == "morning" }; store.setStarred(star.id, true)

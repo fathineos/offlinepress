@@ -87,3 +87,17 @@ feature('storage: deleting offline data frees the space, and only this app\'s is
   await page.waitForTimeout(1500);
   assert.equal(await used(), 0);
 });
+
+// Out of the house in the middle of a sync: the episode under way comes, the others wait for Wi-Fi.
+feature('storage: Wi-Fi gone during a sync', async ({ eval: run }) => {
+  const r = await run(async () => {
+    const net = { type: 'wifi' };
+    Object.defineProperty(navigator, 'connection', { value: net, configurable: true });
+    await OPDB.saveSettings({ sites: ['talks', 'clips'], wifiOnly: true });
+    const first = await OPSync.run({ onProgress: (p) => { if (p.phase === 'media') net.type = 'cellular'; } });
+    net.type = 'wifi';
+    const second = await OPSync.run();
+    return { got: first.media, waiting: first.mediaSkipped, later: second.media };
+  });
+  assert.deepEqual(r, { got: 1, waiting: 1, later: 1 });
+});
