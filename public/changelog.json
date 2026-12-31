@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.71.0",
+    "date": "2026-12-31",
+    "changes": [
+      "New in Settings: \"Sync automatically\", every 1, 4, 12 or 24 hours. It's off unless you turn it on, and works while the app is open or when you open it. In some browsers, the installed app also syncs while closed.",
+      "New in Settings: \"Stress-free\" hides how many unread you have.",
+      "For new installs, finished episodes are deleted from the device by default. You can change it in Settings.",
+      "The download quality is now medium, unless you had chosen another. It applies to what downloads from now on.",
+      "Fixed: some articles could be missing after a sync, or never arrive if they had failed once."
+    ],
+    "el": [
+      "Νέο στις Ρυθμίσεις: «Αυτόματος συγχρονισμός», κάθε 1, 4, 12 ή 24 ώρες. Είναι κλειστός αν δεν τον ανοίξετε, και γίνεται όσο η εφαρμογή είναι ανοιχτή ή όταν την ανοίγετε. Σε ορισμένους browser, η εγκατεστημένη εφαρμογή συγχρονίζει και κλειστή.",
+      "Νέο στις Ρυθμίσεις: το «Stress-free» κρύβει πόσα αδιάβαστα έχετε.",
+      "Σε νέες εγκαταστάσεις, τα ολοκληρωμένα επεισόδια διαγράφονται από τη συσκευή από προεπιλογή. Αλλάζει από τις Ρυθμίσεις.",
+      "Η ποιότητα λήψης είναι πλέον μεσαία, εκτός αν είχατε διαλέξει άλλη. Ισχύει για όσα κατεβαίνουν από εδώ και πέρα.",
+      "Διορθώθηκε: κάποια άρθρα μπορεί να έλειπαν μετά από έναν συγχρονισμό, ή να μην έρχονταν ποτέ αν είχαν αποτύχει μία φορά."
+    ]
+  },
+  {
     "version": "0.70.1",
     "date": "2026-12-31",
     "changes": [
