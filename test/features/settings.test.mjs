@@ -1,0 +1,63 @@
+import { feature, assert } from '../lib.mjs';
+
+const pick = (page, label) => page.locator('label.row', { hasText: label }).locator('select');
+
+feature('settings: theme, text size and language, kept', { sources: ['morning'] }, async ({ page, go, shot }) => {
+  const paper = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await go('#/sites');
+  const light = await paper();
+  await pick(page, 'Theme').selectOption('dark');
+  await page.waitForFunction((was) => getComputedStyle(document.body).backgroundColor !== was, light);
+  const dark = await paper();
+  await pick(page, 'Text size').selectOption('1.3');
+  await pick(page, 'Changes the app’s own text').selectOption('el');
+  await page.getByText('Ρυθμίσεις', { exact: false }).or(page.getByText('Λογαριασμός')).first().waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'el');
+  assert.equal(await paper(), dark, 'also after the reload');
+  await page.waitForTimeout(300);
+  await shot('settings-greek-dark');
+  await go('#/');
+  await page.locator('.chip', { hasText: 'Αδιάβαστα' }).waitFor();
+  assert.equal(await page.locator('.item h2').first().getAttribute('lang'), 'en', 'articles stay in their language');
+  await page.locator('.item a').first().click();
+  await page.waitForSelector('.reader h1');
+  await shot('settings-greek-article');
+  assert.equal(await page.evaluate(async () => (await OPDB.getSettings()).fontScale), 1.3);
+  await go('#/sites');
+  await pick(page, 'Γλώσσα').selectOption('en');
+  await page.getByText('Account', { exact: true }).waitFor();
+});
+
+feature('settings: how long articles and episodes are kept', { sources: ['morning', 'talks'] }, async ({ page, go, articles, eval: run }) => {
+  const ids = await run(async () => {
+    const all = await OPDB.listArticles(), news = ['New tram line announced', 'Library stays open late'].map((title) => all.find((a) => a.title === title)); // not ones another test gives a 👍: those stay
+    for (const a of news) await OPDB.updateArticle(a.id, { fetchedAt: Date.now() - 5 * 86400e3 });
+    await OPDB.updateArticle(news[1].id, { starred: true });
+    const talk = await OPDB.getArticle(all.find((a) => a.siteId === 'talks').id); // two older episodes of the same show
+    await OPDB.addArticles([1, 2].map((n) => ({ ...talk, id: String(n).repeat(24), title: 'Before ' + n, publishedAt: talk.publishedAt - n * 86400e3 })));
+    await OPDB.saveSettings({ keepEpisodes: 3 });
+    return { old: news[0].id, starred: news[1].id };
+  });
+  await page.reload();
+  await page.waitForSelector('.item');
+  await go('#/sites');
+  await pick(page, 'Keep articles for').selectOption('3');
+  await page.waitForTimeout(500);
+  let left = (await articles()).map((a) => a.id);
+  assert.ok(!left.includes(ids.old), 'older than 3 days: gone');
+  assert.ok(left.includes(ids.starred), 'starred: kept');
+  assert.equal((await articles()).filter((a) => a.site === 'morning').length, 5);
+  await pick(page, 'Keep podcast episodes').selectOption('1');
+  await page.getByText('Removed 2 older episodes').waitFor();
+  left = await articles();
+  assert.deepEqual(left.filter((a) => a.site === 'talks').map((a) => a.title), ['Episode one']);
+});
+
+feature('settings: turning a source off keeps what is starred', { sources: ['morning'] }, async ({ page, go, articles }) => {
+  const [a] = await articles();
+  await page.evaluate((id) => OPDB.updateArticle(id, { starred: true }), a.id);
+  await go('#/sites');
+  await page.locator('.site-row', { hasText: 'Morning Paper' }).locator('.switch').uncheck();
+  await page.getByText('Removed 5 articles from Morning Paper').waitFor();
+  assert.deepEqual((await articles()).map((x) => x.id), [a.id]);
+});
