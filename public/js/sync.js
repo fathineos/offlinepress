@@ -41,7 +41,42 @@
     }
     return deviceId;
   }
-  const get = async (url, opts = {}) => fetch(url, { ...opts, headers: { ...opts.headers, 'x-op-device': await device() } });
+  let patience = 45e3; // how long a line may say nothing before it's given up (ms)
+  /** fetch, as this device. A line gone silent fails like a broken one, while waiting for the answer or in its middle. */
+  async function get(url, { signal, ...opts } = {}) {
+    const own = new AbortController();
+    const stop = () => own.abort(signal.reason);
+    let timer;
+    const heard = () => { clearTimeout(timer); timer = setTimeout(() => own.abort(new TypeError('no answer')), patience); };
+    const over = () => { clearTimeout(timer); signal?.removeEventListener('abort', stop); };
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop);
+    heard();
+    try {
+      const r = await fetch(url, { ...opts, signal: own.signal, headers: { ...opts.headers, 'x-op-device': await device() } });
+      if (!r.body) { over(); return r; }
+      const reader = r.body.getReader();
+      const body = new ReadableStream({
+        async pull(ctl) {
+          heard(); // only while someone reads
+          try { const { done, value } = await reader.read(); if (done) { over(); ctl.close(); } else { clearTimeout(timer); ctl.enqueue(value); } }
+          catch (e) { over(); ctl.error(own.signal.aborted ? own.signal.reason : e); }
+        },
+        cancel(why) { over(); return reader.cancel(why); },
+      });
+      return new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+    } catch (e) { over(); throw e; }
+  }
+  /** The connection broke (not an answer of the server's, a full device or a stop). */
+  const isLost = (e) => e instanceof TypeError || !!e?.lost;
+  /** A connection that broke, as when the phone goes from Wi-Fi to mobile data: tried once more, if there still is one (and `may()`). */
+  async function steady(run, signal, may = () => true) {
+    try { return await run(); } catch (e) {
+      if (!isLost(e) || e.message === 'no answer') throw e; // waited long enough
+      await sleep(1500, signal);
+      if (!navigator.onLine || !may()) throw e;
+      return run();
+    }
+  }
   const sleep = (ms, signal) => new Promise((ok, fail) => {
     const t = setTimeout(ok, ms);
     signal.addEventListener('abort', () => { clearTimeout(t); fail(new DOMException('Sync stopped', 'AbortError')); }, { once: true });
@@ -253,12 +288,14 @@
     try {
       await cache.put(url, new Response(counted, { status: 200, headers }));
     } catch (e) {
-      throw new Error(e.name === 'QuotaExceededError' ? t('not enough storage on this device') : e.message || String(e));
+      if (signal?.aborted) throw e;
+      const full = e.name === 'QuotaExceededError';
+      throw Object.assign(new Error(full ? t('not enough storage on this device') : e.message || String(e)), { lost: !full });
     }
     // A connection that drops mid-way can end the stream "cleanly": don't keep half a video.
     if (expected && got !== expected) {
       await cache.delete(url);
-      throw new Error(`download incomplete (${Math.round(got / 1048576)} of ${Math.round(expected / 1048576)} MB)`);
+      throw Object.assign(new Error(`download incomplete (${Math.round(got / 1048576)} of ${Math.round(expected / 1048576)} MB)`), { lost: true });
     }
   }
 
@@ -312,13 +349,15 @@
   /**
    * Download one article's video/audio into the cache (the small version in
    * data saver mode, stored under the plain URL so the player finds it).
+   * `may()`: whether the connection there is may still be used, asked before a second try.
    */
-  function downloadMedia(a, onBytes = () => {}, signal) {
+  function downloadMedia(a, onBytes = () => {}, signal, may) {
     if (downloading.has(a.id)) return downloading.get(a.id);
     const p = (async () => {
       navigator.storage?.persist?.();
       const settings = await OPDB.getSettings();
-      await cacheWithProgress(await caches.open(MEDIA_CACHE), a.media.url, onBytes, withQuality(a.media.url, settings), signal);
+      const cache = await caches.open(MEDIA_CACHE);
+      await steady(() => cacheWithProgress(cache, a.media.url, onBytes, withQuality(a.media.url, settings), signal), signal, may);
     })().finally(() => { downloading.delete(a.id); measureSoon(); });
     downloading.set(a.id, p);
     return p;
@@ -341,6 +380,7 @@
     controller = new AbortController();
     const { signal } = controller;
     const newArticles = [];
+    const refreshed = []; // articles we had, sent again with corrected pictures
     const stopped = () => { if (signal.aborted) throw new DOMException('Sync stopped', 'AbortError'); };
     let beat = null, completed = false;
     // Every progress report carries `eta`: seconds this sync still needs, from
@@ -372,7 +412,7 @@
 
       // Refresh the site catalog so it's available offline.
       try {
-        const r = await get('api/sites', { cache: 'no-store', signal });
+        const r = await steady(() => get('api/sites', { cache: 'no-store', signal }), signal);
         if (r.ok) {
           const { sites: catalog, moved = {} } = await r.json();
           await OPDB.setMeta('catalog', catalog);
@@ -395,22 +435,22 @@
       let ask = await cursorsFor(scope(), isShow);
       const total = scope().sites.length;
       let finished = 0;
-      const refreshed = []; // articles we had, sent again with corrected pictures
       while (Object.keys(ask).length) {
         stopped();
         onProgress({ phase: 'articles', done: finished, total, found: newArticles.length, eta: planned });
         let answer;
         try {
-          const r = await get('api/articles/batch', {
-            method: 'POST', cache: 'no-store', signal,
-            headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sites: ask }),
-          });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          answer = (await r.json()).sites;
+          answer = await steady(async () => {
+            const r = await get('api/articles/batch', {
+              method: 'POST', cache: 'no-store', signal,
+              headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sites: ask }),
+            });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return (await r.json()).sites;
+          }, signal);
         } catch (e) {
           stopped();
-          result.errors.push(`articles: ${e.message}`);
-          break;
+          throw e; // not "up to date"
         }
         const again = {};
         for (const [siteId, page] of Object.entries(answer)) {
@@ -451,18 +491,24 @@
         : plan ? plan.imageBytes * (wanted.length / Math.max(1, plan.images)) : wanted.length * 30e3;
       const imageRate = () => Date.now() - imagesStart > 2000 && imageBytes ? imageBytes / ((Date.now() - imagesStart) / 1000) : rates.image;
       // HTTP/2 carries these over one connection: many at once hides the round trips.
+      let lost = null; // the connection: the pictures left wait for the next sync
       await mapLimit(wanted, 16, async (url) => {
-        if (signal.aborted) return;
+        if (signal.aborted || lost) return;
         if (!(await images.match(url))) {
           // Stored under the plain URL whatever the quality, so articles find it.
-          const r = await get(imageUrl(url, settings), { signal });
-          if (r.ok) { imageBytes += Number(r.headers.get('content-length') || 0); await images.put(url, r); result.images++; }
+          try {
+            await steady(async () => {
+              const r = await get(imageUrl(url, settings), { signal });
+              if (r.ok) { await images.put(url, r); imageBytes += Number(r.headers.get('content-length') || 0); result.images++; }
+            }, signal);
+          } catch (e) { if (isLost(e)) lost = e; throw e; }
         }
         n++;
         onProgress({ phase: 'images', done: n, total: wanted.length, bytes: imageBytes, low: lowImages,
           eta: etaFrom(Math.max(0, imageTotal() - imageBytes), mediaPlanned, imageRate()) });
       });
       stopped();
+      if (lost) throw lost;
       rates.image = learn(rates.image, imageBytes, Date.now() - imagesStart, 500e3);
       // None wanted now: the articles are remembered, for a sync after "Download images" is on again.
       if (noImages) await OPDB.setMeta('imagesPending', [...new Set([...(only ? await OPDB.getMeta('imagesPending', []) : leftover.map((a) => a.id)), ...newArticles.map((a) => a.id)])]);
@@ -472,7 +518,8 @@
       // and ones skipped earlier on mobile data). One at a time, newest first.
       if (hasCache && settings.downloadMedia) {
         const pending = await pendingMedia(scope());
-        if (settings.wifiOnly && connection() === 'cellular') {
+        const waits = () => settings.wifiOnly && connection() === 'cellular';
+        if (waits()) {
           result.mediaSkipped = pending.length;
         } else {
           const mediaStart = Date.now();
@@ -480,7 +527,7 @@
           const sizes = pending.map((a) => mediaSize(a, settings));
           for (const [i, a] of pending.entries()) {
             stopped();
-            if (settings.wifiOnly && connection() === 'cellular') { result.mediaSkipped = pending.length - i; break; } // Wi-Fi went away meanwhile
+            if (waits()) { result.mediaSkipped = pending.length - i; break; } // Wi-Fi went away meanwhile
             const total = sizes[i];
             const kind = a.media.type.startsWith('video') ? 'video' : 'episode';
             const later = sizes.slice(i + 1).reduce((t, x) => t + x, 0);
@@ -495,11 +542,13 @@
               await downloadMedia(a, (bytes, size) => {
                 last = bytes;
                 onProgress({ phase: 'media', done: i, total: pending.length, bytes, size: size || total, title: a.title, kind, eta: etaAt(bytes, size) });
-              }, signal);
+              }, signal, () => !waits());
               mediaGot += last;
               result.media++;
             } catch (e) {
               stopped();
+              if (waits()) { result.mediaSkipped = pending.length - i; break; }
+              if (!navigator.onLine) throw e; // no use in trying the others
               result.errors.push(`media ${a.id}: ${e.message}`);
               result.mediaErrors = [...(result.mediaErrors || []), e.message];
             }
@@ -517,12 +566,10 @@
       completed = true;
       return result;
      } catch (e) {
-      if (signal.aborted) {
-        // Articles saved before the stop still need their images next time.
-        const prev = await OPDB.getMeta('imagesPending', []);
-        await OPDB.setMeta('imagesPending', [...new Set([...prev, ...newArticles.map((a) => a.id)])]);
-        return { stopped: true, added: newArticles.length };
-      }
+      // Articles saved before the stop, or before the connection went, still need their images next time.
+      const prev = await OPDB.getMeta('imagesPending', []);
+      await OPDB.setMeta('imagesPending', [...new Set([...prev, ...[...newArticles, ...refreshed].map((a) => a.id)])]);
+      if (signal.aborted) return { stopped: true, added: newArticles.length };
       throw e;
      }
     })().finally(() => {
@@ -640,7 +687,7 @@
 
   // Episodes asked for stay in the 'picks' meta list until they're on the
   // device (or failed), so a closed app carries on next time it opens.
-  // pickState: id -> { state: 'preparing' | 'downloading' | 'failed', position, bytes, size, error }
+  // pickState: id -> { state: 'preparing' | 'downloading' | 'waiting' (for a connection) | 'failed', position, bytes, size, error }
   const pickState = new Map();
   let picking = null, pickController = null;
   const changed = () => self.dispatchEvent(new Event('op-picks'));
@@ -662,7 +709,7 @@
   /** Download these episodes to the device (the server fetches older ones first). */
   async function pick(ids) {
     await setPicks((p) => [...new Set([...p, ...ids])]);
-    for (const id of ids) if (!pickState.has(id) || pickState.get(id).state === 'failed') pickState.set(id, { state: 'preparing' });
+    for (const id of ids) if (!pickState.has(id) || ['failed', 'waiting'].includes(pickState.get(id).state)) pickState.set(id, { state: 'preparing' });
     changed();
     return runPicks();
   }
@@ -690,10 +737,11 @@
           });
           if (!r.ok) throw new Error('HTTP ' + r.status);
           states = (await r.json()).states;
-        } catch {
-          break; // offline or stopped: carries on next time
+        } catch (e) {
+          if (!signal.aborted && isLost(e)) for (const id of pending) pickState.set(id, { state: 'waiting' });
+          break; // offline or stopped: carries on with a connection, or next time
         }
-        let waitingOnServer = false;
+        let waitingOnServer = false, gone = false;
         for (const id of pending) {
           if (signal.aborted) break;
           if (!(await OPDB.getMeta('picks', [])).includes(id)) continue; // cancelled meanwhile
@@ -722,16 +770,28 @@
             await setPicks((p) => p.filter((x) => x !== id));
           } catch (e) {
             if (signal.aborted) break;
+            if (isLost(e)) {
+              for (const x of await OPDB.getMeta('picks', [])) pickState.set(x, { state: 'waiting' });
+              gone = true;
+              break;
+            }
             pickState.set(id, { state: 'failed', error: e.message });
             await setPicks((p) => p.filter((x) => x !== id));
           }
           changed();
         }
         changed();
+        if (gone) break;
         if (waitingOnServer) { try { await sleep(5000, signal); } catch { break; } }
       }
     })().finally(() => { picking = null; pickController = null; changed(); });
     return picking;
+  }
+
+  /** There's a connection again, or another one: go on with the episodes that waited. */
+  async function resumePicks() {
+    await picking; // still finding out that the last one is gone
+    if (navigator.onLine) runPicks();
   }
 
   /** Take an episode off the device (and out of the picks). */
@@ -755,7 +815,7 @@
   self.OPSync = {
     run, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
     isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
-    episodes, pick, unpick, runPicks, removeEpisode, pickState, get picking() { return !!picking; },
+    episodes, pick, unpick, runPicks, resumePicks, set patience(ms) { patience = ms; }, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };
 })();

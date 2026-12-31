@@ -483,7 +483,7 @@ async function sync({ manual = false, only = null } = {}) {
     if (only && r.errors.length) toast(t('Sync failed: {error}', { error: r.errors[0] }));
     if (r.mediaErrors?.length) setTimeout(() => toast(t('Video download failed: {error}', { error: r.mediaErrors[0] }), 6000), 3200);
   } catch (e) {
-    toast(t('Sync failed: {error}', { error: e.message }));
+    toast(t('Sync failed: {error}', { error: navigator.onLine ? e.message : t('offline') }));
   } finally {
     progress = null; syncing = null;
     // Done: nothing left in the background (a note that just came stays a few seconds, to be read).
@@ -1506,7 +1506,7 @@ async function renderEpisode(id) {
       const btn = h('button', { class: 'btn', type: 'button', onclick: () => OPSync.pick([id]) }, t('Try again'));
       box.replaceChildren(h('span', {}, t('Download failed: {error}', { error: st.error }) + '. '), btn);
     } else {
-      const what = st.state === 'preparing'
+      const what = st.state === 'waiting' ? t('Waiting for a connection…') : st.state === 'preparing'
         ? (st.position > 1 ? t('The server is getting it ({n} ahead)…', { n: st.position - 1 }) : t('The server is getting it…'))
         : t('Downloading… {got}', { got: st.size ? t('{got} of {size}', { got: mb(st.bytes || 0), size: mb(st.size) }) : mb(st.bytes || 0) });
       (note ||= progressNote('download')).set(what);
@@ -1657,6 +1657,9 @@ async function renderShow(siteId) {
         h('button', { class: 'ep-btn quiet', type: 'button', onclick: async () => { await OPSync.removeEpisode(e.id); onDevice.delete(e.id); paintAll(); } }, t('Remove')));
     } else if (st?.state === 'preparing') {
       cell.replaceChildren(h('span', { class: 'ep-wait' }, st.position > 1 ? t('Server: {pos} in line', { pos: OPI18N.ordinal(st.position) }) : t('Server is getting it…')),
+        h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, t('Cancel')));
+    } else if (st?.state === 'waiting') {
+      cell.replaceChildren(h('span', { class: 'ep-wait' }, t('Waiting for a connection…')),
         h('button', { class: 'ep-btn quiet', type: 'button', onclick: () => OPSync.unpick([e.id]) }, t('Cancel')));
     } else if (st?.state === 'downloading') {
       const pct = st.size ? Math.round((st.bytes / st.size) * 100) : 0;
@@ -2602,5 +2605,9 @@ if (!IN_APP) {
   }
   if (stored !== APP_VERSION) OPDB.setMeta('seenVersion', APP_VERSION); // first install too, so its next update is noted
 }
-if (!IN_APP) OPSync.runPicks(); // carry on with episodes asked for before the app was closed
+if (!IN_APP) {
+  OPSync.runPicks(); // carry on with episodes asked for before the app was closed
+  addEventListener('online', OPSync.resumePicks);
+  navigator.connection?.addEventListener?.('change', OPSync.resumePicks);
+}
 setInterval(renderStatus, 60e3);

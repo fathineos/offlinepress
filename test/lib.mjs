@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as playwright from 'playwright-core';
+import { openLine } from './line.mjs';
 
 export { assert };
 export const APP = process.env.APP_URL || 'http://localhost:8080/';
@@ -14,12 +15,14 @@ let browser = null;
 /**
  * One case, in a clean browser (a new device): feature('name', { sources: [...] }, async (app) => {}).
  * `sources`: turned on and synced before it starts. Other options go to the browser
- * (viewport, colorScheme, locale). Any script error or blocked content fails it.
+ * (viewport, colorScheme, locale). `line`: the app is reached over a line that can be slowed,
+ * cut or silent (test/line.mjs), given as `line`. Any script error or blocked content fails it.
  */
 export function feature(name, options, run) {
   if (!run) [options, run] = [{}, options];
-  const { sources = [], ...context } = options;
+  const { sources = [], line: overLine = false, ...context } = options;
   test(`${name} [${BROWSER}]`, { timeout: 60e3 }, async () => {
+    const line = overLine ? await openLine(APP) : null;
     browser ||= await playwright[BROWSER].launch();
     const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', ...context });
     const page = await c.newPage(), problems = [];
@@ -27,7 +30,7 @@ export function feature(name, options, run) {
     page.on('pageerror', (e) => problems.push('script error: ' + e.message));
     page.on('console', (m) => { if (/Content.Security.Policy/i.test(m.text())) problems.push(m.text().slice(0, 200)); });
     const app = {
-      page, context: c,
+      page, context: c, line,
       /** Run in the page: OPDB and OPSync are there. */
       eval: (f, a) => page.evaluate(f, a),
       /** Go to a page of the app: '#/search'. */
@@ -39,7 +42,7 @@ export function feature(name, options, run) {
       settings: () => page.evaluate(() => OPDB.getSettings()),
     };
     try {
-      await page.goto(APP);
+      await page.goto(line?.address || APP);
       await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
       await page.waitForSelector('#view > *');
       if (sources.length) {
@@ -63,6 +66,7 @@ export function feature(name, options, run) {
       // One device syncs at a time: a closed one would keep its place for two minutes.
       const device = await page.evaluate(() => OPDB.getMeta('deviceId', null)).catch(() => null);
       await c.close();
+      line?.close();
       if (device) await fetch(new globalThis.URL('api/sync', APP), { method: 'POST', headers: { 'x-op-device': device, 'content-type': 'application/json' }, body: '{"op":"leave"}' }).catch(() => {});
     }
   });

@@ -652,6 +652,10 @@ BROWSERS=firefox npm test      # one browser
 
 Screenshots go to `test-results/<browser>/` (a failed case's is `FAILED ….png`).
 
+With `{ line: true }` the app is reached over a line that can be slowed, cut, silent or changed for another
+network (`test/line.mjs`): `connection.test.mjs` tries syncs and downloads that way. Android has the same
+in `ConnectionTest.kt`.
+
 **Each new feature gets a test**, in `test/features/<feature>.test.mjs`:
 
 ```js

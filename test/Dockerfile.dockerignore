@@ -2,4 +2,5 @@
 *
 !package-lock.json
 !test/lib.mjs
+!test/line.mjs
 !test/features

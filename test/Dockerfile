@@ -9,7 +9,7 @@ RUN v=$(node -p "require('/tmp/lock.json').packages['node_modules/playwright-cor
  && npx playwright-core install --with-deps --only-shell chromium firefox \
  && rm -rf /var/lib/apt/lists/* /tmp/.npm /usr/share/doc
 RUN mkdir /results && chown node:node /results
-COPY test/lib.mjs ./
+COPY test/lib.mjs test/line.mjs ./
 COPY test/features ./features
 USER node
 CMD ["node", "--test", "--test-concurrency=1", "--test-reporter=spec", "features/*.test.mjs"]

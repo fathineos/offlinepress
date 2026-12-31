@@ -72,7 +72,7 @@ async function imageFirst(req) {
     if (res.ok) cache.put(req.url, res.clone());
     return res;
   } catch {
-    return new Response('', { status: 504 });
+    return Response.error(); // a lost connection, not the server's answer: a sync asks for it again
   }
 }
 
