@@ -69,7 +69,7 @@ export function mailRequests() {
     if (!list.length) return;
     lastSent = Date.now();
     const text = list.map((r) => `${line(r.input, 500)}\n   ${WHY[r.error] || 'κάτι πήγε στραβά'} (${when.format(r.created_at)})\n   ${line(r.detail)}`).join('\n\n');
-    await mailAdmins({ subject: list.length === 1 ? 'OfflinePress: ζητήθηκε μια πηγή' : `OfflinePress: ζητήθηκαν ${list.length} πηγές`, text: text + admin('requests') });
+    await mailAdmins({ subject: list.length === 1 ? 'OfflinePress: ζητήθηκε μια πηγή' : `OfflinePress: ζητήθηκαν ${list.length} πηγές`, text: text + admin('sources') });
     q.set.run('requests', list.at(-1).created_at);
   })().catch((e) => log('request email failed:', e.message)).finally(() => { sending = null; }));
 }

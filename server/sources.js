@@ -21,7 +21,7 @@ import { db } from './db.js';
 import { extract } from './extract-pool.js';
 import { fetchOne, loadSites, purgeSite, shortDescription } from './fetcher.js';
 import { listVideos, youtubePage } from './youtube.js';
-import { askApple, helperThere, suggestionOf } from './suggest.js';
+import { askApple, suggestionOf } from './suggest.js';
 import { fetchWithTimeout, log } from './util.js';
 
 const MAX_PER_USER = 10; // sources one person can have, of which…
@@ -505,8 +505,8 @@ function roomFor(userId, site) {
  * `request`: the admin adding a link for a request (the person's, or the feed
  * they found): no try limit, and the request's own place under the limit.
  */
-function add(userId, body, request = null, asDefault = false) {
-  return importing.run({ ignoreRobots: body?.ignoreRobots === true }, () => adding(userId, body, request, asDefault));
+function add(userId, body, request = null, asDefault = false, byAdmin = asDefault) {
+  return importing.run({ ignoreRobots: body?.ignoreRobots === true }, () => adding(userId, body, request, asDefault, byAdmin));
 }
 
 /**
@@ -517,10 +517,15 @@ export function addDefault(userId, body) {
   return online.run(true, () => add(userId, body, null, true));
 }
 
+/** The admin adds one just for themselves: as anybody's own, but nothing waits for a request when it fails. */
+export function addForAdmin(userId, body) {
+  return online.run(true, () => add(userId, body, null, false, true));
+}
+
 // A default keeps as many episodes as EPISODES_PER_SHOW (people's own: SHOW_EPISODES).
 const asDefaultSite = (site) => { const { maxItems, ...rest } = site; return rest; };
 
-async function adding(userId, body, request, asDefault = false) {
+async function adding(userId, body, request, asDefault, byAdmin) {
   const input = String(body?.url || '').slice(0, 2000);
   const done = (source, error, detail) => {
     q.log.run(Date.now(), userId, input, source, error,
@@ -529,7 +534,7 @@ async function adding(userId, body, request, asDefault = false) {
     const had = source && !request && q.pendingFor.get(userId, input);
     if (had) { q.resolve.run('added', source, null, Date.now(), had.id); log(`sources: request ${had.id} added as ${source} (tried again)`); }
   };
-  if (!request && !asDefault && q.tries.get(userId, Date.now() - 3600e3).n >= TRIES_PER_HOUR) return [429, { error: 'wait' }];
+  if (!request && !byAdmin && q.tries.get(userId, Date.now() - 3600e3).n >= TRIES_PER_HOUR) return [429, { error: 'wait' }];
   const u = toUrl(input);
   if (!u) { done(null, 'url'); return [400, { error: 'url' }]; }
   // Waiting requests count: each may become a source.
@@ -585,7 +590,7 @@ async function adding(userId, body, request, asDefault = false) {
     log(`sources: could not add ${JSON.stringify(input)}: ${code}: ${e.message}`);
     const out = { error: code, ...(code.startsWith('limit-') ? { max: MAX_KIND[code.slice(6)] } : {}) };
     // The admin may find a way: it waits for them (once per link and person).
-    if (!request && !asDefault && REQUESTABLE.has(code)) {
+    if (!request && !byAdmin && REQUESTABLE.has(code)) {
       const had = q.pendingFor.get(userId, input);
       out.request = had?.id || 'r' + crypto.randomBytes(6).toString('hex');
       if (!had) {
@@ -713,12 +718,12 @@ export function listRequests(all) {
 }
 
 /** A request's suggested feed; `have`: the default source that has it already. */
-export function suggestionFor(id) {
-  const s = suggestionOf(id);
-  const have = s?.feed && loadSites().find((x) => !x.custom && sameFeed(x.feed, s.feed));
-  return have ? { ...s, have: have.id } : s;
+function suggestionFor(id) {
+  const s = suggestionOf(id), have = haveFeed(s?.feed);
+  return have ? { ...s, have } : s;
 }
-export { helperThere };
+/** The default source with this feed, or null. */
+export const haveFeed = (feed) => (feed && loadSites().find((x) => !x.custom && sameFeed(x.feed, feed))?.id) || null;
 
 /** GET /api/admin/requests: also the failed tries of the last 30 days that aren't requests. */
 export const listFailures = () => q.failures.all(Date.now() - 30 * 86400e3);

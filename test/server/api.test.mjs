@@ -212,6 +212,8 @@ test('adding and removing sources takes an account; the admin\'s and the helpers
   assert.equal((await post('/api/admin/sources', { url: 'https://example.org' }, user)).status, 403);
   assert.equal((await post('/api/admin/sources/c00000001/default', {}, user)).status, 403);
   assert.equal((await post('/api/admin/sources/n4', { name: 'Mine' }, user)).status, 403);
+  assert.equal((await post('/api/admin/chat/main', { text: 'hello' }, user)).status, 403);
+  assert.equal((await get('/api/admin/chat/main', user)).status, 403);
   assert.equal((await get('/api/admin/sources/n4/logo', user, { method: 'DELETE' })).status, 403);
   assert.equal((await post('/api/helper/next', {}, user)).status, 403);
   assert.equal((await post('/api/fetch', {})).status, 403);

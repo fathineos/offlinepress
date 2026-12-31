@@ -45,7 +45,7 @@ test('a request is emailed at once, more of them soon after come together, and o
     ask('r0', 'https://before.example', Date.now() - 1000); startNotices();
     mock.timers.tick(1000); ask('r1', 'https://one.example'); await mailRequests();
     assert.equal(mails.length, 1); assert.match(mails[0].subject, /ζητήθηκε μια πηγή/);
-    assert.match(mails[0].text, /^https:\/\/one\.example\n\s+δεν βρέθηκε feed \(.*\)\n\s+no feed on the page\n\nhttps:\/\/example\.org\/news\/#\/admin\/requests$/);
+    assert.match(mails[0].text, /^https:\/\/one\.example\n\s+δεν βρέθηκε feed \(.*\)\n\s+no feed on the page\n\nhttps:\/\/example\.org\/news\/#\/admin\/sources$/);
     assert.doesNotMatch(mails[0].text, /someone|before/, 'nor who asked');
     mock.timers.tick(1000); ask('r2', 'https://two.example'); await mailRequests(); mock.timers.tick(1000); ask('r3', 'https://three.example'); await mailRequests();
     assert.equal(mails.length, 1, 'not one each');

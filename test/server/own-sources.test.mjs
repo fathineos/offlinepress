@@ -136,6 +136,17 @@ test('the admin adds it for everyone', async () => {
   assert.equal(S.requestsOf('ann')[0].status, 'added');
 });
 
+test('one the admin adds for themselves is only theirs, and leaves no request when it fails', async () => {
+  const [, no] = await S.addForAdmin('ann', { url: web.url + '/none1/' });
+  assert.equal(no.error, 'nofeed');
+  assert.equal(no.request, undefined);
+  assert.equal(S.requestsOf('ann').length, 0);
+  const [, d] = await S.addForAdmin('ann', { url: web.url + '/news1/feed' });
+  assert.deepEqual(S.mySourceIds('ann') instanceof Set ? [...S.mySourceIds('ann')] : S.mySourceIds('ann'), [d.source]);
+  assert.equal(db.prepare('SELECT shared FROM custom_sources WHERE id = ?').get(d.source).shared, 0);
+  await S.firstFetches();
+});
+
 test('a link of the admin\'s that does not work leaves the request waiting', async () => {
   const { request } = await add('ann', '/none1/');
   const [status, out] = await S.answerRequest(request, { action: 'add', url: web.url + '/none2/' });

@@ -130,7 +130,7 @@ feature('admin area: inside the Android app', { sources: ['morning'] }, async (a
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'el');
   await shot('in-app');
-  await page.locator('.admin-tabs a').nth(2).click();
+  await page.locator('.admin-tabs a').nth(1).click();
   await page.waitForFunction(() => location.hash === '#/admin/sources' && document.querySelector('.admin')?.textContent.includes('Morning Paper'));
   assert.equal(await page.locator('#bar').isVisible(), false, 'still without the header');
   assert.deepEqual(await devices(), before, 'not another device');

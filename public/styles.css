@@ -516,8 +516,7 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .admin .btn:disabled { opacity: .4; cursor: default; }
 .admin .request input:disabled { opacity: .45; }
 .admin .request .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
-.admin .request .check { align-self: flex-start; padding: 8px 10px; font-size: .8rem; }
-.admin .request .tip:empty { display: none; }
+.chat .check { padding: 8px 10px; font-size: .8rem; }
 .admin .request .tip { padding: 8px 10px; border-radius: 8px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .admin .request details { font-size: .8rem; color: var(--muted); }
 .admin .tries { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
@@ -562,6 +561,36 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .admin .row-actions .linkbtn { font-size: .82rem; padding: 2px 0; }
 /* Admin, Sources: add a default source, above the list. */
 .admin .admin-add { margin: 0 0 18px; }
+.chat { margin: 0 0 18px; }
+.folded > summary { cursor: pointer; overflow-wrap: anywhere; }
+.admin .request.folded { display: block; padding: 0; }
+.admin .request > summary { padding: 13px 16px; }
+.admin .request > .folded-body { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 14px; }
+.admin .row.folded { display: block; }
+.admin .row > .folded-body { display: grid; gap: 4px; padding-top: 6px; font-size: .9rem; }
+.admin .row > .folded-body p { margin: 0; }
+.admin .row > .folded-body small { color: var(--muted); overflow-wrap: anywhere; }
+.admin .request .chat { margin: 0; }
+.chat .chat-panel { margin-top: 10px; }
+.chat .chat-panel[hidden] { display: none; }
+.chat-list { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-bottom: 10px; }
+.chat-list:empty { display: none; }
+.chat .chat-msg { max-width: 88%; padding: 9px 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--faint); align-self: flex-start; }
+.admin .request .chat-msg { background: var(--paper); }
+.chat .chat-msg.admin, .admin .request .chat-msg.admin { align-self: flex-end; background: var(--faint); }
+.chat .chat-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .95rem; line-height: 1.45; }
+.chat-feed { margin-top: 8px; display: grid; gap: 6px; justify-items: start; }
+.chat-feed small, .chat-try small { color: var(--muted); overflow-wrap: anywhere; }
+.chat-feed .btn { padding: 8px 10px; font-size: .82rem; }
+.chat .chat-try { padding: 8px 10px; border-left: 3px solid var(--star); font-size: .85rem; overflow-wrap: anywhere; }
+.chat-try small { display: block; margin-top: 2px; }
+.signin textarea { display: block; width: 100%; font: inherit; font-size: 1rem; padding: 10px 52px 10px 14px; border-radius: 12px; border: 1px solid var(--faint); background: var(--card); color: var(--ink); resize: vertical; }
+.signin textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.chat .signin .inline-send .send { top: auto; bottom: 6px; width: 38px; height: 38px; }
+.chat .err { color: var(--accent); margin: 6px 0; }
+.chat .err:empty { display: none; }
+.chat .chat-panel > .linkbtn { font-size: .85rem; margin-top: 8px; }
+.chat .chat-panel > .linkbtn[hidden] { display: none; }
 .admin .source-row { flex-wrap: wrap; align-items: flex-start; }
 .admin .source-row > .label { flex: 1 1 0; }
 .admin .source-row > .source-face { flex: none; width: 36px; height: 36px; margin: 2px 0 0; font-size: .85rem; }

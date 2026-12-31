@@ -579,7 +579,7 @@ function route() {
   if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
   if ((m = hash.match(/^\/sites(?:\?login=([\w-]+))?$/))) return { name: 'sites', login: m[1] || null }; // ?login: back from the email's link
   if (hash === '/stats') return { name: 'admin', tab: 'overview' }; // stats are the admin area's first tab now
-  if ((m = hash.match(/^\/admin(?:\/(requests|sources|backup))?$/))) return { name: 'admin', tab: m[1] || 'overview' };
+  if ((m = hash.match(/^\/admin(?:\/(requests|sources|backup))?$/))) return { name: 'admin', tab: m[1] === 'requests' ? 'sources' : m[1] || 'overview' }; // requests: older links
   if (hash === '/search') return { name: 'search' };
   if (hash === '/whatsnew') return { name: 'whatsnew' };
   if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
@@ -1770,7 +1770,11 @@ async function renderShow(siteId) {
 /* ---------- admin area (ADMIN_EMAILS only; the server checks): the tabs are in admin.js ---------- */
 
 let adminCode = null;
-const ADMIN_TAB_LABEL = { overview: 'Overview', requests: 'Requested sources', sources: 'Sources', backup: 'Backup' };
+const adminTools = () => ({
+  h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf, sourceError, turnOnAdded,
+  get catalog() { return catalog; },
+});
+const ADMIN_TAB_LABEL = { overview: 'Overview', sources: 'Sources', backup: 'Backup' };
 
 async function renderAdmin(tab) {
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back to settings'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
@@ -1785,10 +1789,7 @@ async function renderAdmin(tab) {
   try {
     // Its code comes only now: hardly anyone opens this page.
     adminCode ||= await import(`./admin.js?v=${APP_VERSION}`);
-    if (box.isConnected) await adminCode.drawTab(tab, box, {
-      h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf,
-      get catalog() { return catalog; },
-    });
+    if (box.isConnected) await adminCode.drawTab(tab, box, adminTools());
   } catch (e) {
     box.replaceChildren(h('p', { class: 'hint' }, e.admin ? t('Only the admin can open this.') : t('Could not load it from the server.')));
   }
@@ -2271,6 +2272,24 @@ const SOURCE_ERROR_LABEL = {
   offline: 'Adding a source needs a connection.',
 };
 
+/** Why a source wasn't added, from the server's answer. */
+const sourceError = (r) => (r.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: r.max })
+  : r.error === 'limit-video' ? t.n(r.max, 'You can add {n} video source. Remove it to add another.', 'You can add up to {n} video sources. Remove one to add another.')
+  : r.error === 'limit-audio' ? t.n(r.max, 'You can add {n} podcast. Remove it to add another.', 'You can add up to {n} podcasts. Remove one to add another.')
+  : t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed));
+
+/** One just added for this person: on, and its latest downloaded. Inside the Android app, that's for the app's own Settings. */
+async function turnOnAdded(r) {
+  if (IN_APP) { toast(t('Added {name}. Turn it on in the app’s Settings.', { name: r.name })); await refreshCatalog(); return; }
+  settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, r.source])] });
+  navigator.storage?.persist?.();
+  toast(r.builtin ? t('{name} is already here: turned it on', { name: r.name })
+    : r.limited ? t('Added {name}, with limited access: the site blocks its full articles, so you get titles and the start of each', { name: r.name })
+    : addedText(r.name));
+  await refreshCatalog(); // with the new source in its section
+  syncSources([r.source]);
+}
+
 /** Signed in: add a source of your own by its link, and the ones you added (to remove). */
 function ownSources() {
   const msg = h('p', { class: 'err', role: 'alert' });
@@ -2324,21 +2343,12 @@ function ownSources() {
       return;
     }
     if (!r.source) {
-      msg.textContent = r.error === 'limit' ? t('You can add up to {n} sources. Remove one to add another.', { n: r.max })
-        : r.error === 'limit-video' ? t.n(r.max, 'You can add {n} video source. Remove it to add another.', 'You can add up to {n} video sources. Remove one to add another.')
-        : r.error === 'limit-audio' ? t.n(r.max, 'You can add {n} podcast. Remove it to add another.', 'You can add up to {n} podcasts. Remove one to add another.')
-        : t(SOURCE_ERROR_LABEL[r.error] || SOURCE_ERROR_LABEL.failed);
+      msg.textContent = sourceError(r);
       if (r.error === 'signin') refreshAccount();
       return;
     }
     msg.textContent = '';
-    settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, r.source])] });
-    navigator.storage?.persist?.();
-    toast(r.builtin ? t('{name} is already here: turned it on', { name: r.name })
-      : r.limited ? t('Added {name}, with limited access: the site blocks its full articles, so you get titles and the start of each', { name: r.name })
-      : addedText(r.name));
-    await refreshCatalog(); // with the new source in its section
-    syncSources([r.source]);
+    await turnOnAdded(r);
     await render();
   };
   const form = h('form', { class: 'signin', onsubmit: (e) => { e.preventDefault(); send(); } }, h('label', { class: 'field' }, h('span', {}, t('Add a website, an RSS feed, a podcast, or a YouTube channel or playlist'), ' ', h('small', { class: 'try-tag' }, t('(works with most sites)'))),

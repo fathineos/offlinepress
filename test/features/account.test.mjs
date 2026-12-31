@@ -13,7 +13,7 @@ feature('account: sign in, the admin pages, sign out', async ({ page, go, shot }
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => /can’t add sources/.test(document.querySelector('#view').innerText));
   assert.equal(asked.length, 0); // the admin pages' code comes only when one is opened
-  for (const [tab, has] of [['', '.tile'], ['/requests', '.admin'], ['/sources', '.admin .row']]) {
+  for (const [tab, has] of [['', '.tile'], ['/sources', '.admin .row']]) {
     await go('#/admin' + tab);
     await page.waitForSelector(has);
     await shot('admin' + tab.replace('/', '-'));

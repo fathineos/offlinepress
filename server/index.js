@@ -22,9 +22,10 @@ import { startNotices } from './notices.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { dropLogo, logoOf, readLogo, saveLogo } from './logos.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, editSource, addDefault, importDefaults, sourceMoves, helperThere, suggestionFor, findIcons } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, editSource, addDefault, addForAdmin, importDefaults, sourceMoves, haveFeed, findIcons } from './sources.js';
 import { askBackup, backupSaid, backupState, backupWarning, nextBackupJob } from './backups.js';
-import { askAppleForWaiting, askClaude, claudeSaid, nextForHelper } from './suggest.js';
+import { CHAT_ID, chatAnswer, endChat, helperThere, nextForHelper, noteTry, readChat, say } from './chat.js';
+import { askAppleForWaiting } from './suggest.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -809,7 +810,7 @@ const server = http.createServer(async (req, res) => {
         const job = await nextForHelper(res);
         return res.destroyed ? undefined : job ? send(req, res, 200, job, { 'cache-control': 'no-store' }) : res.writeHead(204, { 'cache-control': 'no-store' }).end();
       }
-      const [status, body] = claudeSaid(url.pathname.slice('/api/helper/'.length), await readJson(req, 4096));
+      const [status, body] = chatAnswer(url.pathname.slice('/api/helper/chat-'.length), await readJson(req, 16384));
       return send(req, res, status, body, { 'cache-control': 'no-store' });
     }
     // The admin area: ADMIN_EMAILS, signed in.
@@ -826,10 +827,12 @@ const server = http.createServer(async (req, res) => {
         return send(req, res, 200, { lines }, { 'cache-control': 'no-store' });
       }
       if (url.pathname === '/api/admin/sources' && req.method === 'GET') {
-        return send(req, res, 200, { ...adminSources(), activity: adminActivity() }, { 'cache-control': 'no-store' });
+        return send(req, res, 200, { ...adminSources(), activity: adminActivity(), helper: helperThere() }, { 'cache-control': 'no-store' });
       }
       if (url.pathname === '/api/admin/sources' && req.method === 'POST') {
-        const [status, body] = await addDefault(userOf(req), await readJson(req, 4096));
+        const asked = await readJson(req, 4096), since = Date.now();
+        const [status, body] = await (asked?.mine === true ? addForAdmin : addDefault)(userOf(req), asked);
+        if (body.error) noteTry('main', String(asked?.url || '').slice(0, 2000), body.error, since);
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
       if (url.pathname === '/api/admin/icon' && req.method === 'POST') {
@@ -866,15 +869,17 @@ const server = http.createServer(async (req, res) => {
         const [status, body] = makeDefault(md[1]);
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
-      const ck = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})\/check$/);
-      if (ck && req.method === 'GET') return send(req, res, 200, { suggestion: suggestionFor(ck[1]) }, { 'cache-control': 'no-store' });
-      if (ck && req.method === 'POST') {
-        const [status, body] = askClaude(ck[1], (await readJson(req, 4096))?.lang);
+      const ch = url.pathname.match(/^\/api\/admin\/chat\/(\w+)$/);
+      if (ch && CHAT_ID.test(ch[1])) {
+        const [status, body] = req.method === 'POST' ? say(ch[1], await readJson(req, 16384)) : req.method === 'DELETE' ? endChat(ch[1]) : readChat(ch[1]);
+        for (const m of body.messages || []) if (m.feed) m.have = haveFeed(m.feed); // it's a default already
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
       const ar = url.pathname.match(/^\/api\/admin\/requests\/(r[a-f0-9]{12})$/);
       if (ar && req.method === 'POST') {
-        const [status, body] = await answerRequest(ar[1], await readJson(req, 4096));
+        const asked = await readJson(req, 4096), since = Date.now();
+        const [status, body] = await answerRequest(ar[1], asked);
+        if (body.error && asked?.url) noteTry(ar[1], String(asked.url).slice(0, 2000), body.error, since);
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
       return send(req, res, 404, { error: 'not found' });

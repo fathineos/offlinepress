@@ -259,22 +259,26 @@ else gets 403 from `/api/admin/*`. Three tabs:
   import or asked for by a device, and its step: MB so far of the size yt-dlp expects, or
   smaller version 1 of 2), what waits in line, and whether a news or media run is going
   (`GET /api/admin/activity`, also with `ADMIN_TOKEN`).
-- *Requested sources*: links people pasted that the server couldn't add by itself (see below):
-  why, the server's detail, their last tries. *Add* takes the pasted link or another one (the
+- *Sources*, from top to bottom: requested sources, *Add a source*, every source, and the answered requests.
+
+  Requested sources are links people pasted that the server couldn't add by itself (see below). Each shows only its
+  address; press it for the rest: why, the server's detail, their last tries. *Add* takes the pasted link or another one (the
   feed you found) and adds it for them through the same checks; or picks *A source already here*, for one you added as
   a default, perhaps from another link. For a link, *Add* asks who it's for: only that person, or everyone (it becomes a default). *Decline* refuses it. A message is optional with each, and they see it.
   The same icon picker is there; without an icon, a source shows two letters of its name.
   Each may have a suggested feed, filled in for you (see [*Suggested feeds*](#suggested-feeds)).
-  Below, *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
+  At the end of the tab, *Answered requests* and *Other failed tries*: the last 30 days' refused links that aren't requests (robots.txt,
   limits, typos), with the reason (`source_imports`).
-- *Sources*: every source the server fetches: its last good sync, the last failure (if the
+
+  For every source the server fetches: its last good sync, the last failure (if the
   last run failed) and when it last worked, articles or episodes stored now, articles ever
   added (`site_status.added_total`, counted per run, started from what's on record), and
   people who downloaded from it in 7 and 30 days (the server doesn't know which sources a
   phone has on); for sources people added, the accounts that have it. A source being worked on
-  says what and at which step. The pencil on each changes its name, short name, description and icon. *Add a default source*, at the top, takes any link people may
-  add (the same checks, robots.txt's *Add anyway* too) and offers it to everyone, with no
-  limits and no request when it fails; a link someone already added becomes the default. A picture chosen
+  says what and at which step. The pencil on each changes its name, short name, description and icon. *Add a source*, at the top, takes any link people may
+  add (the same checks, robots.txt's *Add anyway* too) and asks who it's for. *For me*: one of your own, within the usual
+  limits, turned on (in the Android app, turn it on in its Settings). *For everyone*: a default, with no
+  limits. Neither makes a request when it fails; a link someone already added becomes the default. A picture chosen
   there, or made with *Generate icon* from the publisher's own (a show's cover, a channel's picture, the site's icon; remove it and press
   again for the next; `POST /api/admin/icon`), becomes the source's round icon (for one that's a default already, paste its link again with the picture).
   A site that is resting (see [*Circuit breaker*](#circuit-breaker)) says until when.
@@ -293,25 +297,29 @@ The same for requests from the server's command line, for you or your Claude:
 
 ### Suggested feeds
 
-For a link that waits in *Requested sources*, `server/suggest.js` keeps one suggestion
+For a link that waits in the admin area's *Sources*, `server/suggest.js` keeps one suggestion
 (`source_suggestions`). It only fills in the form: you still press *Add*, and the same checks run.
 
 - **Apple's podcast directory**, by itself when the request comes in: it looks for the show's name as
   the link has it (`…/the-money-show/`), and takes only a show whose name has all of it. Apple gets
   those words, nothing else.
-- **Check with Claude**, only when you press it. The container has no Claude sign-in, so a small helper
-  runs outside it, on a computer signed in to [Claude Code](https://code.claude.com/docs): `npm run claude-helper`
-  (add server addresses to serve others than `127.0.0.1:8080`). It waits for a press (`POST /api/helper/next`, with
-  `ADMIN_TOKEN`), runs `claude -p` once and sends the answer back; it uses that account's allowance. Claude gets
-  the link and the server's error, never who asked. The link and its pages come from strangers, so Claude has web search
-  and page reading only: no commands, files or settings. Without the helper there is no button.
+- **Add with Claude**, on each request, and under *Add a source* (`server/chat.js`): the button opens a
+  conversation and has Claude check the link; you can then go on writing. The container has no Claude sign-in, so a
+  small helper runs outside it, on a computer signed in to [Claude Code](https://code.claude.com/docs): `npm run claude-helper`
+  (add server addresses to serve others than `127.0.0.1:8080`). It waits for a message (`POST /api/helper/next`, with
+  `ADMIN_TOKEN`), runs `claude -p` once for each and sends the answer back; it uses that account's allowance. Claude gets
+  the conversation so far, the link and the server's error, never who asked. The link and its pages come from strangers, so
+  Claude has web search and page reading only: no commands, files or settings. Without the helper there is no button.
+  A feed it finds goes in the form; you add it. If that fails, the reason is noted in the conversation, and Claude
+  has it with your next message. Conversations are deleted after 30 days without a message, when you next send
+  one, or with *New conversation*.
 
 To keep the helper running, a systemd user service (`~/.config/systemd/user/offlinepress-claude.service`),
 then `systemctl --user enable --now offlinepress-claude`:
 
 ```ini
 [Unit]
-Description=OfflinePress: Check with Claude
+Description=OfflinePress: Add with Claude
 
 [Service]
 WorkingDirectory=/path/to/offlinepress
@@ -338,7 +346,7 @@ newest again. It runs outside the container. In `~/.config/offlinepress-backup/`
 - `known_hosts`: `ssh-keyscan <host> > known_hosts`, for SFTP.
 
 Then `scripts/backup.sh init` once, `scripts/backup.sh run` from a nightly timer, and `npm run backup-helper` as a
-service (as for [*Check with Claude*](#suggested-feeds)) for the admin area's buttons. The server can't reach the backups
+service (as for [*Add with Claude*](#suggested-feeds)) for the admin area's buttons. The server can't reach the backups
 itself: the helper waits for a press (`POST /api/helper/backup/next`, with `ADMIN_TOKEN`) and only ever hears "back up",
 "list", "restore this one" or "delete those older than a week, a month or 3 months". *Delete old backups* never touches
 those of the last 7 days: `scripts/backup.sh` sees to that itself.
@@ -412,7 +420,7 @@ home page is behind a challenge may still have an open feed. Then:
 
 The code comes with no sources: they live in the database (`custom_sources`; `shared` marks
 the defaults, offered to everyone). A new server starts empty. Add defaults in the admin area
-(*Add a default source*), or many at once with a file, `sources.json`, in the data folder:
+(*Add a source*), or many at once with a file, `sources.json`, in the data folder:
 
 ```json
 [
