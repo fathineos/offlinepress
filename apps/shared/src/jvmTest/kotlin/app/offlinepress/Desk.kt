@@ -7,11 +7,13 @@ import okio.Path
 /** This computer, as the "phone" of the tests. */
 class Desk(override val dataDir: Path) : Platform {
     var net = Connection.WIFI
+    /** Where the last thing played started. */
+    var from = 0.0
     override val engine = OkHttp
     override var language = "en"
     override val player = object : Player {
         override val state = MutableStateFlow(Playing())
-        override fun play(item: Item, source: String, artwork: String?, siteName: String, from: Double) { state.value = Playing(item.id, true, 65.0, item.article.media?.duration ?: 100.0) }
+        override fun play(item: Item, source: String, artwork: String?, siteName: String, from: Double) { this@Desk.from = from; state.value = Playing(item.id, true, 65.0, item.article.media?.duration ?: 100.0) }
         override fun toggle() {}
         override fun seek(to: Double) {}
         override fun stop() {}

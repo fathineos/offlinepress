@@ -97,15 +97,16 @@ class SyncService : Service() {
     override fun onCreate() {
         super.onCreate(); running = this
         awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "offlinepress:sync").apply { acquire(3 * 3600_000L) }
+        begin() // at once: a sync that ended by now stops this before onStartCommand, and Android closes an app that hasn't said it
     }
     override fun onDestroy() { running = null; awake?.takeIf { it.isHeld }?.release(); super.onDestroy() }
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         if (i?.action == "stop") { stop(); if (text == null) stopSelf(); return START_NOT_STICKY }
-        // Android wants this said even when the sync ended meanwhile.
-        ServiceCompat.startForeground(this, 1, notification(this, text ?: ""), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
+        begin()
         if (text == null) stopSelf()
         return START_NOT_STICKY
     }
+    private fun begin() = ServiceCompat.startForeground(this, 1, notification(this, text ?: ""), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
     /** Android gives such work a few hours a day. */
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
@@ -150,13 +151,15 @@ class AndroidPlayer(private val context: Context, private val first: () -> Unit)
     internal val exo: ExoPlayer by lazy {
         ExoPlayer.Builder(context).setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).setSeekBackIncrementMs(15_000).setSeekForwardIncrementMs(30_000).build().also { p ->
-                p.addListener(object : androidx.media3.common.Player.Listener { override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = tell() })
+                p.addListener(object : androidx.media3.common.Player.Listener { override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) { tell(); if (p.isPlaying) tick(p) } })
                 PlayerService.session = MediaSession.Builder(context, p).setSessionActivity(openApp(context)).setMediaButtonPreferences(listOf(
                     CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15).setDisplayName(t("Back 15 seconds")).setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK).build(),
                     CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30).setDisplayName(t("Forward 30 seconds")).setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD).build())).build()
-                scope.launch { while (true) { delay(500); if (p.isPlaying) tell() } }
             }
     }
+    private var ticking: Job? = null
+    /** Where it is, only while it plays. */
+    private fun tick(p: ExoPlayer) { if (ticking?.isActive != true) ticking = scope.launch { while (p.isPlaying) { delay(500); tell() } } }
     private fun tell() {
         val id = exo.currentMediaItem?.mediaId
         state.value = if (id == null) Playing() else Playing(id, exo.playWhenReady && exo.playbackState != androidx.media3.common.Player.STATE_ENDED && exo.playerError == null, exo.currentPosition / 1000.0,

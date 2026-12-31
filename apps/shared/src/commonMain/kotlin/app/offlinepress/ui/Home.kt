@@ -19,7 +19,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +64,7 @@ val KINDS = listOf("news" to "Articles", "podcast" to "Podcasts", "video" to "Vi
         LaunchedEffect(pulled) { if (pulled) { delay(600); pulled = false } }
         val pull = rememberPullToRefreshState()
         PullToRefreshBox(pulled, { pulled = true; app.syncNow() }, Modifier.fillMaxSize(), pull, indicator = { PullToRefreshDefaults.Indicator(pull, pulled, Modifier.align(Alignment.TopCenter), containerColor = c.card, color = c.accent) }) {
-        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 80.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = sides(), end = sides(), bottom = 80.dp)) {
             item("status") { Status(app) }
             item("chips") { Chips(app, all) }
             item("sources") { Sources(app, all) }
@@ -73,7 +76,7 @@ val KINDS = listOf("news" to "Articles", "podcast" to "Podcasts", "video" to "Vi
             }
             items(rows, { if (it is Item) it.id else "day$it" }, { it is Item }) { r ->
                 if (r is Item) Box(Modifier.animateItem()) { Row(app, r) }
-                else Text(capitals(dayLabel(app, r as Long)), Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp), color = c.muted, fontSize = 13.sp, letterSpacing = 1.sp)
+                else Text(capitals(dayLabel(app, r as Long)), Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp).semantics { heading() }, color = c.muted, fontSize = 13.sp, letterSpacing = 1.sp)
             }
         }
         }
@@ -154,7 +157,10 @@ private fun dayLabel(app: App, day: Long): String {
 @Composable private fun Row(app: App, i: Item) {
     val a = i.article
     Swipe(onLeft = { app.setRead(listOf(i.id), !i.read) }, onRight = { app.setStarred(i.id, !i.starred) }, starred = i.starred, rowBackground = true) {
-        Column(Modifier.background(c.paper).clickable { app.go(Screen.Read(i.id)) }.padding(horizontal = 16.dp)) {
+        Column(Modifier.background(c.paper).clickable { app.go(Screen.Read(i.id)) }.semantics {
+            // What the swipes do, for a screen reader.
+            customActions = listOf(CustomAccessibilityAction(if (i.read) t("Mark as unread") else t("Mark as read")) { app.setRead(listOf(i.id), !i.read); true }, CustomAccessibilityAction(if (i.starred) t("Unstar") else t("Star")) { app.setStarred(i.id, !i.starred); true })
+        }.padding(horizontal = 16.dp)) {
             Row(Modifier.padding(vertical = 14.dp).graphicsLayer { alpha = if (i.read) .6f else 1f }, Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

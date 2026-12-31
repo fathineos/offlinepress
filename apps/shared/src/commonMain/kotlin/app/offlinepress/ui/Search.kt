@@ -45,7 +45,7 @@ import kotlinx.coroutines.delay
             OutlinedTextField(q, { q = it }, Modifier.weight(1f).padding(end = 10.dp).focusRequester(focus), placeholder = { Text(t("Search sources and articles"), color = c.muted) }, singleLine = true, shape = CircleShape,
                 trailingIcon = if (q.isEmpty()) null else ({ IconBtn(Icons.close, t("Clear"), c.muted) { q = "" } }))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 80.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp + sides(), end = 16.dp + sides(), bottom = 80.dp)) {
             if (sources.isNotEmpty()) {
                 item { Title(t("Sources")) }
                 items(sources, { "s" + it.id }) { s ->

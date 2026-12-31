@@ -13,7 +13,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -78,7 +81,10 @@ object Icons {
 @Composable fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 14.sp, onClick: () -> Unit) =
     Text(text, modifier.clickable(onClick = onClick).padding(vertical = 6.dp), color = c.accent, fontSize = size, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
 
-@Composable fun Title(text: String, modifier: Modifier = Modifier) = Text(text, modifier.padding(top = 24.dp, bottom = 6.dp), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+/** Beside the text on a wide screen, so that lines stay as long as on the web (760). */
+@Composable fun sides(): Dp { val wide = LocalWindowInfo.current.containerSize.width; return with(LocalDensity.current) { ((wide.toDp() - 760.dp) / 2).coerceAtLeast(0.dp) } }
+
+@Composable fun Title(text: String, modifier: Modifier = Modifier) = Text(text, modifier.padding(top = 24.dp, bottom = 6.dp).semantics { heading() }, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp)
 @Composable fun Hint(text: String, modifier: Modifier = Modifier, color: Color = c.muted, size: TextUnit = 14.sp) = Text(text, modifier, color = color, fontSize = size, lineHeight = size * 1.4)
 
 /** A card with rows, as in the web app's settings. */

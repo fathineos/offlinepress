@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
     Column(Modifier.fillMaxSize()) {
         TopBar(app, s?.flagged ?: id)
         val all = list
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 110.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp + sides(), end = 16.dp + sides(), top = 12.dp, bottom = 110.dp)) {
             s?.description?.let { item { Hint(it, Modifier.padding(bottom = 10.dp)) } }
             if (failed) item { Hint(if (app.platform.connection() == Connection.OFFLINE) t("The full list of episodes needs a connection.") else t("Could not load the episodes from the server.")) }
             if (all == null) return@LazyColumn

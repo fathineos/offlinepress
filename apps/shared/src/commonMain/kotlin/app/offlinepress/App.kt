@@ -100,10 +100,15 @@ class App(val platform: Platform) {
                 if (p.duration <= 0 || (p.playing && !p.ended && kotlin.math.abs(p.position - saved) < 5)) return@collect
                 saved = p.position
                 val finished = p.ended || p.duration - p.position < minOf(60.0, p.duration * 0.05)
-                store.setPosition(id, if (p.ended) 0.0 else p.position, finished)
+                positions[id] = if (p.ended) 0.0 else p.position
+                store.setPosition(id, positions[id]!!, finished)
             }
         }
     }
+
+    /** Where episodes stopped since the list was read. */
+    private val positions = mutableStateMapOf<String, Double>()
+    fun positionOf(i: Item) = positions[i.id] ?: i.position
 
     fun site(id: String) = catalog.find { it.id == id }
     fun siteName(id: String) = site(id)?.name ?: id
@@ -125,6 +130,17 @@ class App(val platform: Platform) {
             "search" -> go(Screen.Search)
             "starred" -> { chip = "starred"; source = null }
         }
+    }
+    /** Where they are, for Android to keep when it closes the app to save memory. */
+    fun place() = listOf(chip, source ?: "", if (withRead) "1" else "") + stack.drop(1).map { when (it) { is Screen.Read -> "read " + it.id; is Screen.Show -> "show " + it.id; Screen.Search -> "search"; Screen.Options -> "options"; Screen.Admin -> "admin"; Screen.Home -> "" } }
+    private var placed = false
+    /** Back there, once, when the app is opened again from nothing. */
+    fun returnTo(place: List<String>) {
+        if (placed) return
+        placed = true
+        if (place.size < 3 || stack.size > 1) return
+        chip = place[0]; source = place[1].ifEmpty { null }; withRead = place[2] == "1"
+        for (p in place.drop(3)) when (p.substringBefore(' ')) { "read" -> go(Screen.Read(p.substringAfter(' '))); "show" -> go(Screen.Show(p.substringAfter(' '))); "search" -> go(Screen.Search); "options" -> go(Screen.Options); "admin" -> go(Screen.Admin) }
     }
     fun go(s: Screen) { if (stack.last() != s) stack.add(s) }
     fun back() {
@@ -381,12 +397,12 @@ class App(val platform: Platform) {
         if (n > 0) say(tn(n, "Deleted {n} finished episode", "Deleted {n} finished episodes"))
     }
     fun clearDownloads() = scope.launch {
-        job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); lastSync = null
+        job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null
         say(t("Offline data deleted"))
     }
     /** Another server: everything of the old one goes. */
     fun leaveServer() = scope.launch {
-        job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); votes.forget()
+        job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget()
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
         user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
@@ -475,7 +491,7 @@ class App(val platform: Platform) {
             m.url?.let(api::url) ?: m.streamUrl ?: return
         }
         val art = item.article.image?.let { if (store.has(it)) store.file(it).toString() else null }
-        player.play(item, source, art, siteName(item.article.siteId), item.position.takeIf { it > 5 && it < (m.duration ?: 1e9) - 10 } ?: 0.0)
+        player.play(item, source, art, siteName(item.article.siteId), positionOf(item).takeIf { it > 5 && it < (m.duration ?: 1e9) - 10 } ?: 0.0)
     }
 
     /** Episodes being downloaded by hand, by id, and how far each is: it goes on while other pages are open. */

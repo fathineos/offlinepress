@@ -13,7 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -31,12 +31,13 @@ import kotlinx.coroutines.launch
     LaunchedEffect(Unit) { app.refresh() }
     // What each source needs with these settings, asked again when one of them changes.
     LaunchedEffect(app.catalog.map { it.id }, s.downloadMedia, s.quality, s.downloadImages, s.inlineImageDays, s.keepDays, s.keepEpisodes, s.keepVideos) { delay(150); app.askNeeds() }
-    LaunchedEffect(app.items, app.files, app.progress == null) { if (app.progress == null) { delay(300); app.measure() } }
+    val idle by remember { derivedStateOf { app.progress == null } } // not every step of a download
+    LaunchedEffect(app.items, app.files, idle) { if (idle) { delay(300); app.measure() } }
     val importing = app.catalog.any { it.importing }
     if (importing) LaunchedEffect(Unit) { while (true) { delay(15_000); app.refresh() } }
     Column(Modifier.fillMaxSize()) {
         TopBar(app, t("Settings")) { SyncButton(app) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 96.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp + sides()).padding(bottom = 96.dp)) {
             Title(t("Account")); Account(app)
             if (app.user != null) { Title(t("Your sources")); OwnSources(app) }
             val mine = remember(app.items) { app.items.groupBy { it.article.siteId } }
@@ -86,7 +87,7 @@ import kotlinx.coroutines.launch
 
             Title(t("Storage"))
             var used by remember { mutableStateOf<Long?>(null) }
-            LaunchedEffect(app.items, app.progress == null) { used = app.store.bytesUsed() }
+            LaunchedEffect(app.items, idle) { used = app.store.bytesUsed() }
             used?.let { Hint(t("{size} used on this device", "size" to mb(it))) }
             var ask by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
             val clear = t("Delete all downloaded articles, images and videos from this device? Your site choices are kept.")
@@ -122,8 +123,8 @@ import kotlinx.coroutines.launch
 /** Syncs only this source; turns while it does, or waits to. */
 @Composable private fun SyncOne(app: App, x: Site) {
     val on = app.isSyncing(x.id)
-    val angle = if (on) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing))).value else 0f
-    IconButton({ if (!on) app.syncOne(x.id) }, Modifier.size(40.dp)) { Icon(Icons.sync, t("Sync {name}", "name" to x.name), Modifier.size(20.dp).rotate(angle), tint = if (on) c.accent else c.muted) }
+    val turn = if (on) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing))) else null
+    IconButton({ if (!on) app.syncOne(x.id) }, Modifier.size(40.dp)) { Icon(Icons.sync, t("Sync {name}", "name" to x.name), Modifier.size(20.dp).graphicsLayer { rotationZ = turn?.value ?: 0f }, tint = if (on) c.accent else c.muted) }
 }
 
 @Composable private fun Switched(label: String, hint: String?, on: Boolean, last: Boolean = false, set: (Boolean) -> Unit) { Option(label, hint, { set(!on) }) { Toggle(on, change = set) }; if (!last) Line() }

@@ -134,6 +134,22 @@ class ScreensTest {
         serverPage!!.second(); shot("38-admin-failed"); app.save(app.settings.copy(theme = "auto", language = "en")); app.logout().join()
     }
 
+    /** An episode played again goes on from where it stopped; an app Android closed opens where it was; text isn't as wide as a tablet. */
+    @Test fun whereItWas() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "talks"), true)
+        until("synced") { app.note?.stays == true && app.progress == null && app.items.map { it.article.siteId }.toSet().size == 2 }; app.home(); app.note = null
+        val talk = app.items.first { it.article.siteId == "talks" }; assertEquals(0.0, app.positionOf(talk))
+        app.play(talk); until("noted") { app.positionOf(talk) == 65.0 }
+        app.play(talk); assertEquals(65.0, desk.from)
+        app.chip = "news"; app.source = "morning"; app.go(Screen.Read(talk.id)); app.go(Screen.Show("talks"))
+        val again = App(desk); again.returnTo(app.place())
+        assertEquals(app.stack.toList(), again.stack.toList()); assertEquals("news", again.chip); assertEquals("morning", again.source)
+        again.home(); again.returnTo(app.place()); assertEquals(1, again.stack.size, "only once"); again.scope.cancel()
+        app.home(); app.chip = "unread"; app.source = null; (desk.player.state as kotlinx.coroutines.flow.MutableStateFlow).value = Playing(); scene.close()
+        scene = ImageComposeScene(2560, 1600, Density(2f)) { OfflinePress(app) }; shot("39-tablet-home")
+        app.go(Screen.Read(app.items.first { it.article.siteId == "morning" }.id)); shot("40-tablet-article"); app.home(); app.go(Screen.Options); shot("41-tablet-settings")
+    }
+
     @Test fun oneSourceByItself() = test {
         until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "evening", "talks"), true)
         until("synced") { app.note?.stays == true && app.progress == null }; app.note = null

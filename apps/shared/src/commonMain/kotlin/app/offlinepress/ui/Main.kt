@@ -8,16 +8,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -29,8 +31,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.offlinepress.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable fun OfflinePress(app: App) = Theme(app.settings.theme) {
+    var place by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    remember { app.returnTo(place) }
+    LaunchedEffect(Unit) { snapshotFlow { app.place() }.collect { place = it } }
     if (inSmallWindow()) { VideoSurface(app.player, Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black), false) {}; return@Theme }
     if (app.fullscreen) {
         val playing by app.player.state.collectAsState()
@@ -45,6 +52,7 @@ import kotlinx.coroutines.*
             app.server == null -> Welcome(app)
             else -> {
                 val screen = app.stack.last()
+                val playing by remember { app.player.state.map { it.id }.distinctUntilChanged() }.collectAsState(app.player.state.value.id) // not where it is, twice a second
                 val under = app.stack.getOrNull(app.stack.lastIndex - 1)?.takeIf { it != screen }
                 // Going back with the gesture: the screen follows the finger, with the one before it showing underneath.
                 val pulled = remember { Animatable(0f) }
@@ -96,7 +104,7 @@ import kotlinx.coroutines.*
                         }
                         NoteBars(app, Modifier.align(Alignment.BottomCenter).zIndex(2f))
                     }
-                    if ((screen as? Screen.Read)?.id != app.player.state.collectAsState().value.id) MiniPlayer(app)
+                    if ((screen as? Screen.Read)?.id != playing) MiniPlayer(app)
                 }
             }
         }
@@ -126,7 +134,7 @@ private fun Modifier.noTouch() = pointerInput(Unit) { awaitPointerEventScope { w
 @Composable fun TopBar(app: App, title: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Column {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = if (title == null) 16.dp else 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (title == null) Brand() else { IconBtn(Icons.back, t("Back")) { app.back() }; Text(title, Modifier.padding(start = 6.dp), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+            if (title == null) Brand() else { IconBtn(Icons.back, t("Back")) { app.back() }; Text(title, Modifier.padding(start = 6.dp).semantics { heading() }, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp) }
             Spacer(Modifier.weight(1f)); actions()
         }
         Line()
@@ -136,9 +144,9 @@ private fun Modifier.noTouch() = pointerInput(Unit) { awaitPointerEventScope { w
 /** The sync button: it turns while syncing, and stops it. */
 @Composable fun SyncButton(app: App) {
     val on = app.progress != null
-    val angle = if (on) rememberInfiniteTransition().animateFloat(0f, 360f,
-        infiniteRepeatable(tween(1200, easing = LinearEasing))).value else 0f
-    IconBtn(Icons.sync, if (on) t("Stop syncing") else t("Sync now"), if (on) c.accent else c.ink, modifier = Modifier.rotate(angle)) { app.toggleSync() }
+    // Turned while drawing: the button isn't made again at every step.
+    val turn = if (on) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing))) else null
+    IconBtn(Icons.sync, if (on) t("Stop syncing") else t("Sync now"), if (on) c.accent else c.ink, modifier = Modifier.graphicsLayer { rotationZ = turn?.value ?: 0f }) { app.toggleSync() }
 }
 
 /** First opening: which server. */

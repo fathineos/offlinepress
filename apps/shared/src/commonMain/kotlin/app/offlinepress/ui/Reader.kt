@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
@@ -60,11 +61,12 @@ import kotlinx.coroutines.withContext
         val scale = app.settings.fontScale
         val lead = a.image?.takeIf { a.media != null || blocks.take(2).none { it is Block.Picture } }
         val more = !load && remember(a, blocks) { (listOfNotNull(lead) + blocks.filterIsInstance<Block.Picture>().map { it.path }).any { !app.store.has(it) } }
+        val side = sides()
         val page = @Composable {
-            LazyColumn(Modifier.fillMaxSize().background(c.paper), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)) {
+            LazyColumn(Modifier.fillMaxSize().background(c.paper), contentPadding = PaddingValues(start = 16.dp + side, end = 16.dp + side, top = 12.dp, bottom = 96.dp)) {
                 item {
                     Text(capitals(app.siteName(a.siteId)), color = c.accent, fontSize = 13.sp, letterSpacing = 1.sp)
-                    Text(a.title, Modifier.padding(vertical = 6.dp), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp * scale, lineHeight = 34.sp * scale)
+                    Text(a.title, Modifier.padding(vertical = 6.dp).semantics { heading() }, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp * scale, lineHeight = 34.sp * scale)
                     Hint(listOfNotNull(a.byline?.ifBlank { null }, app.platform.date(a.publishedAt, language, false), if (a.media != null) lengthOf(a) else t("{n} min read", "n" to a.minutes)).joinToString(" · "))
                     if (app.site(a.siteId)?.isShow == true) Link(if (app.site(a.siteId)?.kind == "video") t("All videos of {show} ›", "show" to app.siteName(a.siteId)) else t("All episodes of {show} ›", "show" to app.siteName(a.siteId))) { app.go(Screen.Show(a.siteId)) }
                     if (more) Link(t("Load images")) { if (app.platform.connection() == Connection.OFFLINE) app.say(t("Connect to the internet to load them")) else asked = true }
@@ -134,7 +136,7 @@ import kotlinx.coroutines.withContext
 @Composable private fun ColumnScope.Controls(app: App, item: Item, m: app.offlinepress.Media, mine: Boolean, now: Playing) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val length = if (mine && now.duration > 0) now.duration else m.duration ?: 0.0
-    val at = if (mine) now.position else item.position
+    val at = if (mine) now.position else app.positionOf(item)
     Slider(drag ?: if (length > 0) (at / length).toFloat().coerceIn(0f, 1f) else 0f, { drag = it }, enabled = mine, onValueChangeFinished = { drag?.let { app.player.seek(it * length) }; drag = null },
         colors = SliderDefaults.colors(c.accent, c.accent, inactiveTrackColor = c.faint, disabledThumbColor = c.muted, disabledActiveTrackColor = c.muted, disabledInactiveTrackColor = c.faint))
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Hint(clock(drag?.let { it * length } ?: at)); Hint(clock(length)) }
@@ -167,7 +169,7 @@ import kotlinx.coroutines.withContext
     when (b) {
         is Block.Paragraph -> if (b.quote) { val line = c.accent; Text(rich(b.text), Modifier.padding(vertical = 8.dp).drawBehind { drawRect(line, size = size.copy(width = 3.dp.toPx())) }.padding(start = 16.dp), color = c.muted, style = body) }
             else Text(rich(b.text), Modifier.padding(vertical = 8.dp), style = body)
-        is Block.Heading -> Text(rich(b.text), Modifier.padding(top = 18.dp, bottom = 4.dp), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = (if (b.level <= 2) 22 else 19).sp * scale, lineHeight = 28.sp * scale)
+        is Block.Heading -> Text(rich(b.text), Modifier.padding(top = 18.dp, bottom = 4.dp).semantics { heading() }, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = (if (b.level <= 2) 22 else 19).sp * scale, lineHeight = 28.sp * scale)
         is Block.Bullet -> Row(Modifier.padding(start = (b.depth * 14 - 8).dp, top = 3.dp, bottom = 3.dp)) { Text(b.mark, Modifier.widthIn(min = 22.dp).padding(end = 6.dp), style = body); Text(rich(b.text), style = body) }
         is Block.Picture -> Picture(app, b.path, Modifier.fillMaxWidth().padding(vertical = 10.dp).clip(RoundedCornerShape(10.dp)), false, b.alt, load)
         is Block.Caption -> Text(rich(b.text), Modifier.padding(bottom = 10.dp), color = c.muted, fontSize = 14.sp * scale, lineHeight = 20.sp * scale)

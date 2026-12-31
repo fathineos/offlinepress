@@ -1,0 +1,7 @@
+<!-- The icon as lines, for phones that colour icons to match the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX=".1379" android:scaleY=".1379" android:translateX="18.7" android:translateY="19.2">
+        <path android:pathData="M72,140l184,-52 184,52v262l-184,52 -184,-52zM256,88v366" android:strokeWidth="24" android:strokeColor="#000" android:strokeLineJoin="round" />
+        <path android:pathData="M122,206l84,-23M122,268l84,-23M122,322l50,-14M348,190v138m-50,-48l50,50 50,-50" android:strokeWidth="26" android:strokeColor="#000" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

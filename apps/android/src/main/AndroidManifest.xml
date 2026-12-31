@@ -12,6 +12,7 @@
     <application
         android:name=".OfflinePressApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/not_copied"
         android:icon="@mipmap/ic_launcher"
         android:label="OfflinePress"
         android:localeConfig="@xml/languages"
