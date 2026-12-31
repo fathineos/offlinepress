@@ -1,11 +1,15 @@
 package app.offlinepress
 
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import okio.IOException
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -53,13 +57,21 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         }
     }
 
+    /** A connection that broke, as when the phone goes from Wi-Fi to mobile data: tried once more, if there still is one (and [may]). */
+    private suspend fun <T> steady(may: suspend () -> Boolean = { true }, block: suspend () -> T): T = try { block() } catch (e: IOException) {
+        if (e is SocketTimeoutException || e is ConnectTimeoutException) throw e // waited long enough
+        delay(1500)
+        if (platform.connection() == Connection.OFFLINE || !may()) throw e
+        block()
+    }
+
     private suspend fun sync(onlyThese: Set<String>?): SyncResult {
         var settings = store.settings()
         var only = onlyThese
         val errors = ArrayList<String>()
 
         // The catalog. A source that became another is swapped; one no longer offered is turned off.
-        val answer = api.sites()
+        val answer = steady { api.sites() }
         store.saveCatalog(answer.sites)
         val offered = answer.sites.associateBy { it.id }
         val mine = settings.sites.map { answer.moved[it] ?: it }.distinct().filter { it in offered }
@@ -75,7 +87,7 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         var done = 0
         while (ask.isNotEmpty()) {
             progress.value = Progress("articles", done, sites.size)
-            val pages = api.batch(ask).sites
+            val pages = steady { api.batch(ask) }.sites
             val again = HashMap<String, Long>()
             for ((id, page) in pages) {
                 val site = offered[id] ?: continue
@@ -97,13 +109,18 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         var media = 0; var skipped = 0
         if (settings.downloadMedia) {
             val pending = store.items().filter { it.article.siteId in sites.map { s -> s.id } && it.article.media?.url != null && !it.fileDeleted && !store.has(it.article.media.url) }
+            val waits = { settings.wifiOnly && platform.connection() == Connection.CELLULAR }
             for ((i, item) in pending.withIndex()) {
                 // Asked before each one: Wi-Fi may be gone since the last.
-                if (settings.wifiOnly && platform.connection() == Connection.CELLULAR) { skipped = pending.size - i; break }
+                if (waits()) { skipped = pending.size - i; break }
                 try {
-                    episode(item, settings) { got, total -> progress.value = Progress("media", i, pending.size, got, total, item.article.title) }
+                    episode(item, settings, { !waits() }) { got, total -> progress.value = Progress("media", i, pending.size, got, total, item.article.title) }
                     media++
-                } catch (e: CancellationException) { throw e } catch (e: Exception) { errors += "${item.article.title}: ${e.message}" }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    if (waits()) { skipped = pending.size - i; break }
+                    if (platform.connection() == Connection.OFFLINE) throw e // no use in trying the others
+                    errors += "${item.article.title}: ${e.message}"
+                }
             }
         }
 
@@ -116,14 +133,14 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         return SyncResult(added, media, skipped, errors)
     }
 
-    /** One episode's file, at the quality set. A download cut off goes on from there. */
-    suspend fun episode(item: Item, settings: Settings, onBytes: (Long, Long) -> Unit = { _, _ -> }) {
+    /** One episode's file, at the quality set. A download cut off goes on from there: at once, if there's a connection it [may] use. */
+    suspend fun episode(item: Item, settings: Settings, may: suspend () -> Boolean = { true }, onBytes: (Long, Long) -> Unit = { _, _ -> }) {
         val m = item.article.media ?: return
         val url = m.url ?: return
         onBytes(0, m.size(settings.quality))
         // Asked for from two places (a sync, and by hand): the second one waits, and finds it here.
         files.withLock { busy.getOrPut(url) { Mutex() } }.withLock {
-            if (!store.has(url)) api.download(withQuality(url, settings.quality), store.file(url), resume = true) { got, total -> onBytes(got, if (total > 0) total else m.size(settings.quality)) }
+            if (!store.has(url)) steady(may) { api.download(withQuality(url, settings.quality), store.file(url), resume = true) { got, total -> onBytes(got, if (total > 0) total else m.size(settings.quality)) } }
         }
         store.changes.value++
     }
@@ -143,17 +160,24 @@ class Sync(private val api: Api, private val store: Store, private val platform:
             .distinct().filter { !store.has(it) }
         val done = AtomicInt(0)
         val atOnce = Semaphore(12)
+        val here = MutableStateFlow<Set<String>>(emptySet()); val lost = MutableStateFlow<IOException?>(null)
         wanted.map { path ->
             launch {
                 atOnce.withPermit {
-                    // One that's missing doesn't stop the rest.
-                    runCatching { api.download(withQuality(path, imageQuality(settings)), store.file(path)) }.onFailure { if (it is CancellationException) throw it }
+                    if (lost.value != null) return@launch
+                    try { steady { api.download(withQuality(path, imageQuality(settings)), store.file(path)) } }
+                    catch (_: HttpError) { /* the server hasn't got it: that doesn't stop the rest */ }
+                    catch (e: IOException) { lost.value = e; return@launch }
+                    here.update { it + path }
                     progress.value = Progress("images", done.incrementAndFetch(), wanted.size)
                 }
             }
         }.joinAll()
-        store.picturesDone(articles.map { it.id })
+        // Connection lost: the articles that miss some are left for the next sync.
+        val missing = if (lost.value == null) emptySet() else wanted.toSet() - here.value
+        store.picturesDone(articles.filter { a -> missing.isEmpty() || picturesOf(a).none { it in missing } }.map { it.id })
         if (wanted.isNotEmpty()) store.changes.value++
+        lost.value?.let { throw it }
     }
 
     /** A picture inside an older article, when it's opened with a connection. */

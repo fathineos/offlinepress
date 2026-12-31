@@ -17,11 +17,11 @@ import okio.*
 class HttpError(val status: Int) : Exception("HTTP $status")
 
 /** The server's API (see "API" in the README). [base]: its address, ending in "/". */
-class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val store: Store) {
+class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val store: Store, /** How long a line may say nothing, in ms. */ patience: Long = 45_000) {
     private val http = HttpClient(engine) {
         expectSuccess = false
         followRedirects = true
-        install(HttpTimeout) { connectTimeoutMillis = 15_000; requestTimeoutMillis = 60_000; socketTimeoutMillis = 45_000 }
+        install(HttpTimeout) { connectTimeoutMillis = 15_000; requestTimeoutMillis = 60_000; socketTimeoutMillis = patience }
     }
     var base: String = ""
 

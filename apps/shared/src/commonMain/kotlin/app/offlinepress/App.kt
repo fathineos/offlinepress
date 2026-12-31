@@ -242,7 +242,7 @@ class App(val platform: Platform) {
                     else -> ended(t("Already up to date"))
                 }
             } catch (e: CancellationException) { say(t("Sync stopped")); throw e }
-            catch (e: Exception) { ended(t("Sync failed: {error}", "error" to (e.message ?: "?"))) }
+            catch (e: Exception) { ended(t("Sync failed: {error}", "error" to (if (platform.connection() == Connection.OFFLINE) t("You are offline") else e.message ?: "?"))) }
             finally {
                 underWay = false
                 settings = store.settings(); catalog = store.catalog()

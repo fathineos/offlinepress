@@ -6,7 +6,11 @@ import okio.Path
 
 /** This computer, as the "phone" of the tests. */
 class Desk(override val dataDir: Path) : Platform {
-    var net = Connection.WIFI
+    /** Changed, with a connection: the app hears of it, as from Android. */
+    @Volatile var net = Connection.WIFI
+        set(v) { val was = field; field = v; if (v != was && v != Connection.OFFLINE) online.forEach { it() } }
+    private val online = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    override fun whenOnline(run: () -> Unit) { online += run }
     /** Where the last thing played started. */
     var from = 0.0
     override val engine = OkHttp

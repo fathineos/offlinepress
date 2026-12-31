@@ -94,7 +94,7 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
         val file = scope.async(Dispatchers.Default) {
             if (settings.downloadImages) a.image?.let { runCatching { sync.picture(it) } }
             ensureActive()
-            sync.episode(Item(a), settings) { got, size -> states[a.id]?.let { states[a.id] = it.copy(got = got, size = size) } }
+            sync.episode(Item(a), settings, { may(a.id) }) { got, size -> states[a.id]?.let { states[a.id] = it.copy(got = got, size = size) } }
         }
         downloading = a.id to file
         try {
