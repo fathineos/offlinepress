@@ -56,6 +56,17 @@ for (const [dir, tile] of Object.entries(TILES)) {
   console.log('icons:', out);
 }
 
+// The Android app's startup screen: the same, small enough for the circle the system shows of it
+// (192 of the picture's 288 dp).
+const opening = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 288">
+  <g transform="translate(144 122) scale(.24) translate(-256 -271)">${mark}</g>
+  <text x="144" y="201" text-anchor="middle" font-family="Literata, 'Noto Serif', Georgia, 'DejaVu Serif', serif" font-weight="700" font-size="20" fill="${PAPER}">Offline<tspan fill="#e07a62">Press</tspan></text></svg>`;
+for (const [name, k] of [['mdpi', 1], ['hdpi', 1.5], ['xhdpi', 2], ['xxhdpi', 3], ['xxxhdpi', 4]]) {
+  const dir = `apps/android/src/main/res/drawable-${name}`;
+  fs.mkdirSync(dir, { recursive: true });
+  await sharp(Buffer.from(opening), { density: 72 * k }).resize(288 * k, 288 * k).webp({ lossless: true }).toFile(`${dir}/opening.webp`);
+}
+
 // The startup screens' <link> tags, between the markers in index.html.
 const tags = SCREENS.flatMap(([w, h, r]) => (r === 2 && w >= 744 ? ['portrait', 'landscape'] : ['portrait']).map((o) => {
   const [W, H] = o === 'landscape' ? [h * r, w * r] : [w * r, h * r];

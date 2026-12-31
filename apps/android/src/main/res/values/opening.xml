@@ -1,9 +1,9 @@
 <resources>
-    <!-- While the app starts: its icon on the page's colour. -->
-    <style name="Opening" parent="Theme.SplashScreen.IconBackground">
-        <item name="windowSplashScreenBackground">@color/paper</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_foreground</item>
-        <item name="windowSplashScreenIconBackgroundColor">@color/icon</item>
+    <!-- While the app starts: the web app's startup screen, the logo and the name on the logo's colour (npm run icons). -->
+    <style name="Opening" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/icon</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/opening</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="postSplashScreenTheme">@style/Paper</item>
     </style>
 </resources>
