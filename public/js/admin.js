@@ -2,7 +2,7 @@
 // time the admin opens one; what it uses of the app comes with drawTab (`app`).
 const OPI18N = self.OPI18N;
 const PICTURE = 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01';
-let app, h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble;
+let app, h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble;
 let statsTimer = null;
 
 /** Another page or tab is opened: no more refreshing this one. */
@@ -11,7 +11,7 @@ export const stop = () => clearInterval(statsTimer);
 /** Fill `box` with a tab: overview, requests, sources or backup. */
 export async function drawTab(tab, box, from) {
   app = from; // its catalog is read each time: it changes
-  ({ h, t, svg, toast, showNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble } = from);
+  ({ h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble } = from);
   const load = async (path) => {
     const r = await fetch(path, { cache: 'no-store' });
     if (r.status === 403 || r.status === 401) throw Object.assign(new Error('admin'), { admin: true });
@@ -227,11 +227,16 @@ async function adminRequestsTab(box, list, failures, helper) {
     const decline = h('button', { class: 'btn secondary', type: 'button', onclick: () => act({ action: 'decline', note: note.value }, decline) }, t('Decline'));
     // A suggested feed: from Apple's directory by itself, or from Claude when asked. It only fills in the form.
     const tip = h('div', { class: 'tip', role: 'status' });
-    const ask = h('button', { class: 'linkbtn', type: 'button', disabled: !helper, onclick: () => askClaude() }, t('Check with Claude'));
+    const ask = h('button', { class: 'btn secondary check', type: 'button', onclick: () => askClaude() }, t('Check with Claude'));
+    const checking = waitNote('claude-' + r.id); // the pop-up bar, while Claude looks
+    let said = false; // shown once for each check: closed by hand, it stays closed
     const showTip = (s) => {
-      const busy = s && ['waiting', 'running'].includes(s.state);
-      ask.disabled = busy || !helper;
-      tip.replaceChildren(...(!s ? [] : busy ? [h('p', {}, h('span', { class: 'spin', 'aria-hidden': 'true' }), t('Claude is checking…'))]
+      const busy = !!s && ['waiting', 'running'].includes(s.state);
+      ask.disabled = busy;
+      if (busy && !said) checking.show(t('Claude is checking…'));
+      if (!busy) checking.done();
+      said = busy;
+      tip.replaceChildren(...(!s || busy ? []
         : s.state === 'failed' ? [h('p', {}, t('Claude couldn’t check it. Try again.')), s.why ? h('p', { class: 'hint small' }, s.why) : null]
           : [h('p', {}, h('strong', {}, s.by === 'apple' ? t('Found in Apple Podcasts') : { can_add: t('Claude: it can be added'), cannot_add: t('Claude: it can’t be added') }[s.verdict] || t('Claude: not sure')),
             s.name ? ` · ${s.name}` : null),
@@ -244,7 +249,7 @@ async function adminRequestsTab(box, list, failures, helper) {
     const wait = async () => { // until Claude has answered, or the page is left
       for (;;) {
         await new Promise((done) => setTimeout(done, 2000));
-        if (!tip.isConnected) return;
+        if (!tip.isConnected) return checking.done();
         try {
           const { suggestion: s } = await (await fetch(`api/admin/requests/${r.id}/check`, { cache: 'no-store' })).json();
           showTip(s);
@@ -256,7 +261,7 @@ async function adminRequestsTab(box, list, failures, helper) {
       showTip({ state: 'waiting' });
       let s;
       try { s = await (await fetch(`api/admin/requests/${r.id}/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lang: OPI18N.lang }) })).json(); } catch { s = { error: 'failed' }; }
-      showTip(s.error ? { state: 'failed', why: s.error === 'helper' ? t('Its helper isn’t running on the computer.') : null } : s);
+      showTip(s.error ? { state: 'failed' } : s);
       if (!s.error) wait();
     };
     showTip(r.suggestion);
@@ -268,7 +273,7 @@ async function adminRequestsTab(box, list, failures, helper) {
       r.tries?.length ? h('details', {}, h('summary', {}, t('Their last tries')), h('ul', { class: 'tries' }, r.tries.map((x) =>
         h('li', {}, `${when(x.at)} · ${x.input} · ${x.error || t('added')}${x.detail ? ` · ${x.detail}` : ''}`)))) : null,
       tip,
-      h('p', { class: 'hint small' }, ask, helper ? null : ` · ${t('Its helper isn’t running on the computer.')}`),
+      helper ? ask : null, // only where its helper runs (scripts/claude-helper.mjs)
       h('label', { class: 'field' }, h('span', {}, t('A source already here')), have),
       h('label', { class: 'field' }, h('span', {}, t('Link or feed to add')), link),
       icon.el,

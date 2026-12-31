@@ -303,7 +303,7 @@ For a link that waits in *Requested sources*, `server/suggest.js` keeps one sugg
   (add server addresses to serve others than `127.0.0.1:8080`). It waits for a press (`POST /api/helper/next`, with
   `ADMIN_TOKEN`), runs `claude -p` once and sends the answer back; it uses that account's allowance. Claude gets
   the link and the server's error, never who asked. The link and its pages come from strangers, so Claude has web search
-  and page reading only: no commands, files or settings. Not running, the button is off and says so.
+  and page reading only: no commands, files or settings. Without the helper there is no button.
 
 To keep the helper running, a systemd user service (`~/.config/systemd/user/offlinepress-claude.service`),
 then `systemctl --user enable --now offlinepress-claude`:

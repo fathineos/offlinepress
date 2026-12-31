@@ -41,6 +41,7 @@ feature('requests: answered with a source already here, and a message', { source
   assert.ok(await link.isDisabled(), 'a source here needs no link');
   // Its icon: made from the publisher's picture (the test server is offline, so the test gives one).
   const make = card.getByRole('button', { name: 'Generate icon' });
+  assert.equal(await card.getByText('Claude').count(), 0, 'no Check with Claude where its helper isn’t running');
   await have.selectOption('');
   await link.fill('');
   assert.ok(await make.isDisabled(), 'nothing to make it for');
@@ -97,16 +98,30 @@ feature('requests: check with Claude fills in the form', async (app) => {
   await go('#/admin/requests');
   const card = page.locator('.request', { hasText: 'paper.example/hills' });
   const ask = card.getByRole('button', { name: 'Check with Claude' }), link = card.locator('input').first();
+  const size = (b) => b.evaluate((el) => { const s = getComputedStyle(el); return [s.fontSize, s.padding, s.backgroundColor, el.offsetHeight]; });
+  assert.deepEqual(await size(ask), await size(card.getByRole('button', { name: 'Generate icon' })), 'the same kind of button');
+  await shot('request-claude-button');
   await ask.click();
   const job = await (await work).json();
   assert.equal(job.input, 'https://www.paper.example/hills/');
   assert.ok(!('user_id' in job), 'never who asked');
-  await card.getByText('Claude is checking…').waitFor();
+  // Said in the pop-up bar, not on the card; gone on another page, and back with this one.
+  const bar = page.locator('.note-bar.waiting', { hasText: 'Claude is checking…' });
+  await bar.waitFor(); assert.equal(await card.getByText('Claude is checking…').count(), 0);
   assert.ok(await ask.isDisabled());
+  await shot('request-claude-checking');
+  await go('#/'); await bar.waitFor({ state: 'detached' });
+  await go('#/admin/requests'); await bar.waitFor(); assert.equal(await bar.count(), 1); assert.ok(await ask.isDisabled());
+  // Closed by hand: it stays closed while it goes on.
+  await bar.getByRole('button', { name: 'Dismiss' }).click(); await page.waitForTimeout(2600); assert.equal(await bar.count(), 0); assert.ok(await ask.isDisabled());
   assert.equal((await helper(job.id, { verdict: 'can_add', feed: 'https://feeds.example/hills', name: 'Hills', why: 'The show’s own feed; nothing new since July.' })).status, 200);
   await card.getByText('Claude: it can be added').waitFor();
   assert.equal(await link.inputValue(), 'https://feeds.example/hills');
   await shot('request-claude');
+  // Asked again: said again, and gone by itself with the answer.
+  const more = helper('next'); await ask.click(); await bar.waitFor(); const next = await (await more).json();
+  assert.equal((await helper(next.id, { verdict: 'cannot_add', why: 'No feed.' })).status, 200);
+  await card.getByText('Claude: it can’t be added').waitFor(); assert.equal(await bar.count(), 0);
   assert.equal((await helper(job.id, { verdict: 'can_add' })).status, 409, 'answered once');
   await signOut(app);
 });

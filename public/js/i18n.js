@@ -500,7 +500,6 @@
     'Claude: it can’t be added': 'Claude: δεν μπορεί να προστεθεί',
     'Claude: not sure': 'Claude: δεν είναι σίγουρο',
     'Found in Apple Podcasts': 'Βρέθηκε στα Apple Podcasts',
-    'Its helper isn’t running on the computer.': 'Το βοηθητικό του πρόγραμμα δεν τρέχει στον υπολογιστή.',
     'Who is it for?': 'Για ποιον είναι;',
     'For this user': 'Για αυτόν τον χρήστη',
     'For everyone': 'Για όλους',
