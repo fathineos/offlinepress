@@ -1,0 +1,239 @@
+package app.offlinepress
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import app.offlinepress.ui.OfflinePress
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.*
+
+/** What people do every day, done on the screens: things are found by their words, then pressed, swiped or typed in. */
+class FlowsTest {
+    private val dir = Files.createTempDirectory("op").toFile().toOkioPath()
+    private val desk = Desk(dir)
+    private val shots = File(System.getenv("OP_SHOTS")).apply { mkdirs() }
+    private lateinit var app: App
+    private lateinit var scene: ImageComposeScene
+    private var stand: HttpServer? = null
+
+    private suspend fun draw(ms: Long = 500) { val end = now() + ms; while (now() < end) { scene.render(System.nanoTime()); delay(16) } }
+    private suspend fun shot(name: String) { draw(); File(shots, "$name.png").writeBytes(scene.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes) }
+    private suspend fun until(what: String, ok: () -> Boolean) { repeat(600) { if (ok()) return; scene.render(System.nanoTime()); delay(16) }; fail("$what; on the screen: ${words()}") }
+
+    private fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
+    /** Of a question or menu first, then of the page under it. */
+    private fun nodes() = scene.semanticsOwners.toList().asReversed().flatMap { all(it.rootSemanticsNode) }
+    private fun wordsOf(n: SemanticsNode) = (n.config.getOrNull(SemanticsProperties.Text)?.map { it.text } ?: emptyList()) + (n.config.getOrNull(SemanticsProperties.ContentDescription) ?: emptyList())
+    private fun words() = nodes().flatMap(::wordsOf).distinct()
+    private fun seen(text: String) = words().any { text in it }
+    /** What can be pressed with these words: exactly them, or else with them in it. */
+    private fun button(text: String): SemanticsNode? = nodes().filter { SemanticsActions.OnClick in it.config }.let { l -> l.find { text in wordsOf(it) } ?: l.find { n -> wordsOf(n).any { text in it } } }
+    private suspend fun press(text: String) {
+        until("\"$text\" to press") { button(text)?.config?.contains(SemanticsProperties.Disabled) == false }
+        button(text)!!.config[SemanticsActions.OnClick].action!!().let { }; draw()
+    }
+    private suspend fun type(text: String, field: Int = 0) { until("a field") { nodes().count { SemanticsActions.SetText in it.config } > field }; nodes().filter { SemanticsActions.SetText in it.config }[field].config[SemanticsActions.SetText].action!!(AnnotatedString(text)).let { }; draw(100) }
+    /** A finger across what has these words. */
+    private suspend fun swipe(text: String, by: Float) {
+        val find = { nodes().firstOrNull { n -> wordsOf(n).any { text in it } }?.boundsInWindow?.center }
+        var at = Offset.Unspecified; var still = 0; until("\"$text\" to swipe") { val p = find(); still = if (p != null && p == at) still + 1 else 0; at = p ?: at; still > 12 } // not while its page slides in
+        scene.sendPointerEvent(PointerEventType.Press, at, type = PointerType.Touch)
+        for (i in 1..12) { scene.sendPointerEvent(PointerEventType.Move, Offset(at.x + by * i / 12, at.y), type = PointerType.Touch); scene.render(System.nanoTime()); delay(16) }
+        scene.sendPointerEvent(PointerEventType.Release, Offset(at.x + by, at.y), type = PointerType.Touch); draw(700)
+    }
+
+    /** Connected (to [answers] of our own, if any), with these sources synced. */
+    private fun test(vararg sites: String, change: Settings.() -> Settings = { this }, answers: ((String, String) -> String?)? = null, run: suspend () -> Unit) = runBlocking(Dispatchers.Main) {
+        withTimeout(90_000) {
+            app = App(desk); scene = ImageComposeScene(1080, 2220, Density(2.75f)) { OfflinePress(app) }
+            try {
+                until("ready") { app.ready }
+                stand = answers?.let { standIn(it) }
+                assertNull(app.connect(stand?.url ?: System.getenv("OP_TEST_SERVER"))); app.save(app.settings.change()); delay(100)
+                if (sites.isNotEmpty()) { app.turn(sites.toList(), true); until("synced") { app.note?.stays == true && app.progress == null && app.items.map { it.article.siteId }.toSet() == sites.toSet() } }
+                app.home(); app.note = null; draw(); run()
+            } finally { app.scope.cancel(); scene.close(); stand?.stop(0); language = "en"; FileSystem.SYSTEM.deleteRecursively(dir) }
+        }
+    }
+    private fun of(site: String) = app.items.filter { it.article.siteId == site }
+    private fun item(id: String) = app.items.first { it.id == id }
+
+    @Test fun theList() = test("morning", "evening", "talks") {
+        val first = app.shown().first()
+        assertTrue(seen("Unread")); assertTrue(seen("TODAY")); assertFalse(seen("Starred"))
+        // Swiped left it is read, and leaves Unread; right, it gets a star.
+        swipe(first.article.title, -500f); until("read") { item(first.id).read }; assertFalse(first.id in app.shown().map { it.id }); assertFalse(seen(first.article.title))
+        val second = app.shown().first(); swipe(second.article.title, 500f); until("starred") { item(second.id).starred }; assertFalse(item(second.id).read)
+        // A small push does nothing.
+        swipe(second.article.title, -120f); assertFalse(item(second.id).read)
+        press("★ Starred"); assertEquals(listOf(second.id), app.shown().map { it.id })
+        press("Podcasts"); assertEquals(setOf("talks"), app.shown().map { it.article.siteId }.toSet())
+        press("Articles"); press("Morning Paper"); assertEquals("morning", app.source); assertEquals(setOf("morning"), app.shown().map { it.article.siteId }.toSet())
+        // Those already read are shown when asked for.
+        press("All"); val unread = app.shown().size; assertTrue(seen("Include read"))
+        val switch = suspend { nodes().single { SemanticsProperties.ToggleableState in it.config }.config[SemanticsActions.OnClick].action!!().let { }; draw() }
+        switch(); assertEquals(unread + 1, app.shown().size); switch(); assertEquals(unread, app.shown().size)
+        // All of them read, and back: only those that were unread.
+        press("Unread"); val before = app.shown().map { it.id }.toSet(); press("Mark all as read"); assertEquals("Marked ${before.size} articles as read", app.note?.text); until("none") { seen("All caught up") }; shot("43-all-caught-up")
+        press("UNDO"); assertEquals(before, app.shown().map { it.id }.toSet()); assertTrue(item(first.id).read)
+        delay(300); assertEquals(app.items, app.store.items(), "as stored")
+    }
+
+    @Test fun anArticle() = test("morning") {
+        val (first, second, third) = app.shown().map { it.article }
+        press(first.title); assertEquals<Screen>(Screen.Read(first.id), app.stack.last()); until("its text") { seen("quick brown fox") }
+        press("A+"); press("A+"); assertEquals(1.2f, app.settings.fontScale, .001f); repeat(8) { press("A+") }; assertEquals(1.6f, app.settings.fontScale, .001f); shot("44-large-text"); repeat(12) { press("A−") }; assertEquals(.8f, app.settings.fontScale, .001f)
+        app.save(app.settings.copy(fontScale = 1f)); draw()
+        // The link others get opens this very article, and has its title in it.
+        press("Share"); val link = desk.shared.single(); assertTrue(Regex(".*/a/${first.id}/harbour-bridge-reopens").matches(link), link)
+        val page = java.net.URI(link).toURL().openConnection() as java.net.HttpURLConnection; page.instanceFollowRedirects = false; assertEquals(200, page.responseCode); assertTrue(first.title in page.inputStream.reader().readText())
+        // Swiped right a star, left it's read and the next one opens.
+        swipe(first.title, 500f); until("starred") { item(first.id).starred }; assertEquals<Screen>(Screen.Read(first.id), app.stack.last()); swipe(first.title, 500f); until("not any more") { !item(first.id).starred }
+        swipe(first.title, -500f); assertEquals<Screen>(Screen.Read(second.id), app.stack.last()); assertTrue(item(first.id).read); assertFalse(item(second.id).read)
+        press("Mark as read"); assertEquals<Screen>(Screen.Read(third.id), app.stack.last())
+        // One read before: unread again, and it stays open.
+        app.back(); app.go(Screen.Read(first.id)); draw(); press("Mark as unread"); assertFalse(item(first.id).read); assertEquals<Screen>(Screen.Read(first.id), app.stack.last())
+        // The last unread one leads back to the list.
+        app.setRead(app.items.map { it.id }.filter { it != first.id }, true); press("Mark as read"); assertEquals<Screen>(Screen.Home, app.stack.last()); assertEquals("Marked as read · all caught up", app.note?.text)
+    }
+
+    @Test fun searching() = test("morning") {
+        press("Search"); type("br"); until("too short") { seen("Type at least 3 letters") }
+        // Here already, without waiting for the server.
+        type("bridge"); until("found") { seen("On this device") && seen("Harbour bridge reopens") }; until("the server's too") { !seen("Searching…") }; assertFalse(seen("On the server"), "not twice")
+        type("zzzz"); until("nothing") { seen("Nothing found.") }
+        // On the server only, in Latin letters: it opens from there, and its source can be added.
+        type("limnes"); until("from the server") { seen("On the server") && seen("Οι λίμνες του βορρά") }; shot("45-search-server"); press("Οι λίμνες του βορρά")
+        until("opened") { seen("Add Εσπερινά Νέα") || seen("γρήγορη αλεπού") }; assertTrue(app.items.none { it.article.siteId == "evening" })
+        app.back(); draw(); type("εσπερινα"); until("the source") { button("Add") != null }; press("Add"); assertTrue("evening" in app.settings.sites)
+        until("its articles") { of("evening").isNotEmpty() && app.progress == null }; app.note = null
+        // Chosen, a source that's on is shown by itself.
+        type("morning"); until("listed") { button("Morning Paper") != null }; press("Morning Paper"); assertEquals("morning", app.source); assertEquals<Screen>(Screen.Home, app.stack.last())
+        // No connection: this device is still searched, and it says so.
+        desk.net = Connection.OFFLINE; app.api.base = "http://127.0.0.1:1/"; press("Search"); type("bridge"); until("here only") { seen("Only this device was searched") && seen("Harbour bridge reopens") }; shot("46-search-offline")
+    }
+
+    @Test fun signingInWithACode() {
+        var asked = """{"id":"L1"}"""; var checked = ""; val sent = java.util.concurrent.CopyOnWriteArrayList<String>(); var into = false
+        test(answers = { path, body -> when (path) {
+            "/api/login" -> { sent += body; asked }
+            "/api/login/verify" -> { sent += body; if ("\"ok\"" in checked) into = true; checked }
+            "/api/me" -> """{"signIn":true,"user":${if (into) """{"id":"u1"}""" else "null"}}"""
+            else -> null
+        } }) {
+            app.go(Screen.Options); draw(); type("not an address"); assertTrue(button("Email me a code")!!.config.contains(SemanticsProperties.Disabled))
+            asked = """{"error":"wait","retryAfter":42}"""; type("Someone@Example.com"); press("Email me a code"); until("too soon") { seen("You can ask again in 42 seconds.") }; assertNull(app.pendingLogin)
+            asked = """{"error":"wait","retryAfter":3600}"""; press("Email me a code"); until("too many") { seen("Please try again in an hour.") }
+            asked = """{"id":"L1"}"""; press("Email me a code"); until("on its way") { seen("We emailed a code to someone@example.com.") }; assertTrue(""""email":"someone@example.com"""" in sent.last()); shot("47-code")
+            // The app closed meanwhile, to read the email: it still waits for the code.
+            val again = App(desk); until("opened again") { again.ready }; assertEquals("L1", again.pendingLogin?.id); again.scope.cancel()
+            checked = """{"error":"code","triesLeft":1}"""; type("12345"); assertTrue(button("Sign in")!!.config.contains(SemanticsProperties.Disabled)); type("123 456"); press("Sign in")
+            until("wrong") { seen("That code is not right. 1 try left.") }; assertTrue(""""code":"123456"""" in sent.last()); assertNull(app.user)
+            checked = """{"error":"expired"}"""; press("Sign in"); until("expired") { seen("This code no longer works.") }
+            press("Send a new code"); until("a new one") { sent.last().contains("email") }
+            checked = """{"ok":true,"id":"u1"}"""; press("Sign in"); until("signed in") { app.user?.id == "u1" }; assertEquals("Signed in", app.note?.text); assertTrue(seen("someone@example.com")); assertNull(app.pendingLogin)
+            into = false; press("Sign out"); until("signed out") { app.user == null && seen("Sign up / Sign in") }; assertNull(app.email)
+        }
+    }
+
+    @Test fun addingASource() {
+        var said = ""; val sent = java.util.concurrent.CopyOnWriteArrayList<String>(); var there = false
+        val user = """"signIn":true,"sourceMax":3,"user":{"id":"u2"}"""
+        test(answers = { path, body -> when (path) {
+            "/api/me" -> "{$user}"
+            "/api/sources" -> { sent += body; said }
+            "/api/sites" -> if (there) """{"sites":[{"id":"morning","name":"Morning Paper","kind":"news","articles":6},{"id":"c00000002","name":"Hill Walks","kind":"news","custom":true,"limited":true,"url":"https://hills.example"}]}""" else null
+            else -> null
+        } }) {
+            app.go(Screen.Options); until("signed in") { app.user != null }; draw()
+            // Every answer the server has gets words of its own.
+            val texts = listOf("url", "private", "unreachable", "notfound", "blocked", "robots", "nofeed", "empty", "unreadable", "spotify", "ytvideo", "wait", "signin", "off", "limit", "limit-video", "limit-audio").associateWith { said = """{"error":"$it","max":3}"""; app.addSource("https://hills.example").text }
+            assertEquals(texts.size, texts.values.toSet().size); said = """{"error":"failed"}"""; assertTrue(app.addSource("https://hills.example").text !in texts.values)
+            // A site that asks not to be read: added only when they insist.
+            said = """{"error":"robots"}"""; type("hills.example"); press("Add source"); until("asked") { seen("This site asks apps like this one not to read it.") }; assertFalse("true" in sent.last()); shot("48-add-anyway")
+            said = """{"source":"c00000002","name":"Hill Walks","limited":true}"""; there = true; press("Add anyway"); until("added") { "c00000002" in app.settings.sites }
+            assertTrue(Regex("\"ignoreRobots\":\\s*true").containsMatchIn(sent.last())); assertEquals(listOf("Hill Walks"), app.ownSources.map { it.name }); assertTrue(app.note!!.text.startsWith("Added Hill Walks, with limited access")); app.stopSync()
+            // One that needs a check by hand waits in the list, also after the next start.
+            said = """{"error":"nofeed","request":"r000000000001"}"""; type("fields.example"); press("Add source"); until("waits") { seen("Waiting for approval") }; assertEquals(listOf("fields.example"), app.requests.map { it.input })
+            assertFalse(app.sourcesFull); said = """{"error":"nofeed","request":"r000000000002"}"""; type("woods.example"); press("Add source"); until("full") { app.sourcesFull }; draw(); assertTrue(seen("You have 3 of 3 sources")); assertTrue(seen("Limit reached")); shot("49-sources-full")
+            val again = App(desk); until("opened again") { again.ready }; assertEquals("u2", again.user?.id); again.scope.cancel()
+            desk.net = Connection.OFFLINE; assertEquals("Adding a source needs a connection.", app.addSource("x.example").text)
+        }
+    }
+
+    @Test fun episodes() = test("talks", change = { copy(deleteFinished = true) }) {
+        val talk = of("talks").single(); val file = talk.article.media!!.url!!; val playing = desk.player.state as MutableStateFlow
+        press("Episode one"); press("Play"); assertEquals(app.store.file(file).toString(), desk.played); until("from the device") { seen("Saved on this device") }; app.back(); until("it goes on under the list") { button("Pause") != null }
+        // Played to the end: its file goes once it's no longer playing, the episode stays, and no sync brings the file back.
+        playing.value = Playing(talk.id, false, 119.0, 120.0, ended = true); until("finished") { item(talk.id).finished || runBlocking { app.store.item(talk.id)!!.finished } }; playing.value = Playing()
+        app.go(Screen.Read(talk.id)); app.back(); until("its file went") { !app.store.has(file) }
+        app.syncNow(); until("synced") { app.note?.text == "Already up to date" && app.progress == null }; assertFalse(app.store.has(file), "not again"); assertTrue(app.store.item(talk.id)!!.fileDeleted, "stored"); until("in the list too") { item(talk.id).fileDeleted }
+        // Without its file it plays from the server; offline it can't.
+        app.play(item(talk.id)); assertEquals(app.api.url(file), desk.played); desk.player.stop(); desk.net = Connection.OFFLINE; app.play(item(talk.id)); assertEquals("Connect to the internet to download", app.note?.text); assertNull(desk.player.state.value.id)
+        // Downloaded again by hand, it stays until it's finished again.
+        desk.net = Connection.WIFI; app.note = null; app.go(Screen.Read(talk.id)); draw(); press("Download to play offline"); until("downloaded") { app.store.has(file) && app.fetching.isEmpty() }; app.back(); draw(); assertTrue(app.store.has(file)); assertFalse(item(talk.id).fileDeleted)
+        // Off the device from the show's list, with the episode.
+        app.go(Screen.Show("talks")); until("the list") { seen("Older episode 1") }
+        app.setStarred(talk.id, true); app.removeEpisode(talk.id).join(); until("removed") { app.items.isEmpty() }; assertFalse(app.store.has(file))
+        // All of them: asked first, with how much it is.
+        press("Download all"); until("asked") { seen("Download 12 episodes (about ") }; shot("50-download-all"); press("Cancel"); assertTrue(app.picks.states.isEmpty())
+        press("Download all"); press("Download"); until("asked for") { app.picks.states.size == 12 }; app.stopAll(); until("stopped") { app.picks.states.isEmpty() }
+    }
+
+    @Test fun settingsAndStorage() {
+        val line = Line(System.getenv("OP_TEST_SERVER"))
+        test("morning", "talks", change = { copy(quality = "low") }) {
+            // Quality: what's downloaded from now on.
+            app.api.base = line.address; app.go(Screen.Options); draw(); press("Delete offline data"); press("Cancel"); assertTrue(app.items.isNotEmpty())
+            press("Delete offline data"); press("Continue"); until("deleted") { app.items.isEmpty() && app.lastSync == null }; assertEquals("Offline data deleted", app.note?.text)
+            for (d in listOf("img", "media")) assertEquals(emptyList(), FileSystem.SYSTEM.list(dir / d), d)
+            assertEquals(listOf("morning", "talks"), app.settings.sites, "the choices stay"); assertNotNull(app.server); app.home(); draw(); assertTrue(seen("Nothing here yet"))
+            press("Sync now"); until("back again") { app.lastSync != null && app.progress == null && app.items.isNotEmpty() }
+            val files = line.asked.filter { "/img/" in it || "/media/" in it }; assertTrue(files.any { "/media/" in it }); assertTrue(files.all { "q=low" in it }, "$files")
+            // On mobile data, pictures are small even when the rest is not.
+            app.save(app.settings.copy(quality = "high", wifiOnly = false)); app.clearDownloads().join(); line.asked.clear(); desk.net = Connection.CELLULAR; app.syncNow(); until("again") { app.lastSync != null && app.progress == null }
+            assertTrue(line.asked.filter { "/img/" in it }.let { l -> l.isNotEmpty() && l.all { "q=low" in it } }); assertTrue(line.asked.filter { "/media/" in it }.let { l -> l.isNotEmpty() && l.none { "q=" in it } }); desk.net = Connection.WIFI
+            // Kept for fewer days: the older ones go at once, except those with a star.
+            val old = (1..3).map { Article("$it".padEnd(24, 'e'), "morning", "Old $it", publishedAt = now() - it * 2 * DAY + 1000, fetchedAt = now() - it * 2 * DAY + 1000) }
+            app.store.add(old); app.store.setStarred(old[2].id, true); app.store.changes.value++; until("here") { app.items.any { it.id == old[2].id && it.starred } }
+            app.go(Screen.Options); draw(); press("Keep articles for"); shot("51-keep-for"); press("3 days"); until("gone") { app.items.none { it.id == old[1].id } }; assertEquals(3, app.settings.keepDays); assertTrue(app.items.any { it.id == old[0].id }); assertTrue(app.items.any { it.id == old[2].id })
+            // Settings are there at the next start.
+            delay(200); val again = App(desk); until("opened again") { again.ready }; assertEquals(app.settings, again.settings); again.scope.cancel()
+        }
+        line.close()
+    }
+
+    /** Stopped by the button, or from the notification: what came stays, and the next sync brings the rest. */
+    @Test fun stoppingASync() {
+        val line = Line(System.getenv("OP_TEST_SERVER"))
+        test("morning", "talks", "clips") {
+            app.clearDownloads().join(); app.note = null; app.api.base = line.address; line.speed = 30_000
+            press("Sync now"); until("under way") { app.progress != null }; until("the button") { button("Stop syncing") != null }; press("Stop syncing"); until("stopped") { app.progress == null }; assertEquals("Sync stopped", app.note?.text); assertNull(app.lastSync)
+            app.open("sync").join(); until("under way again") { app.progress != null }; app.stopAll(); until("stopped again") { app.progress == null }
+            delay(300); line.speed = 0; app.syncNow(); until("whole") { app.lastSync != null && app.progress == null }
+            for (i in app.items) i.article.media?.url?.let { assertTrue(app.store.has(it)) }; assertEquals(setOf("morning", "talks", "clips"), app.items.map { it.article.siteId }.toSet())
+        }
+        line.close()
+    }
+
+    /** A source that became another keeps its place; one no longer offered is turned off, and its articles go. */
+    @Test fun sourcesThatChange() {
+        var sites: String? = null
+        test("morning", "evening", answers = { path, _ -> if (path == "/api/sites") sites else null }) {
+            app.save(app.settings.copy(sites = listOf("c00000009", "evening"))); delay(200)
+            sites = """{"sites":[{"id":"morning","name":"Morning Paper","kind":"news","articles":6}],"moved":{"c00000009":"morning"}}"""
+            app.syncNow(); until("synced") { app.settings.sites == listOf("morning") && app.progress == null }; until("its articles went") { of("evening").isEmpty() }; assertTrue(of("morning").isNotEmpty())
+        }
+    }
+}

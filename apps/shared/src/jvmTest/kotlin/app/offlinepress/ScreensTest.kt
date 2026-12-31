@@ -184,31 +184,9 @@ class ScreensTest {
         until("loaded") { app.store.has(all.first()) }; shot("35-images-loaded")
     }
 
-    /** A stand-in for the site that lets its article be read whole: the test server itself reads nothing from outside. */
-    private fun standIn(whole: () -> String): com.sun.net.httpserver.HttpServer {
-        val real = System.getenv("OP_TEST_SERVER").trimEnd('/')
-        return com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
-            executor = java.util.concurrent.Executors.newCachedThreadPool()
-            createContext("/") { x ->
-                val got = x.requestBody.readBytes()
-                val (status, type, body) = if (x.requestURI.path == "/api/article/full") { Thread.sleep(2500); Triple(200, "application/json", whole().toByteArray()) } else {
-                    val u = java.net.URI(real + x.requestURI).toURL().openConnection() as java.net.HttpURLConnection
-                    u.requestMethod = x.requestMethod
-                    for (h in listOf("Content-Type", "Cookie", "x-op-device")) x.requestHeaders.getFirst(h)?.let { u.setRequestProperty(h, it) }
-                    if (got.isNotEmpty()) { u.doOutput = true; u.outputStream.use { it.write(got) } }
-                    val answer = (if (u.responseCode < 400) u.inputStream else u.errorStream)?.readBytes() ?: ByteArray(0)
-                    u.headerFields.filterKeys { it.equals("set-cookie", true) }.values.flatten().forEach { x.responseHeaders.add("Set-Cookie", it) }
-                    Triple(u.responseCode, u.contentType, answer)
-                }
-                type?.let { x.responseHeaders.add("Content-Type", it) }
-                x.sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong()); x.responseBody.use { if (body.isNotEmpty()) it.write(body) }
-            }
-            start()
-        }
-    }
     @Test fun limitedArticlesWhole() = test {
         val art = "c".repeat(24); var asked = 0; var state = "blocked"
-        val site = standIn { asked++; if (state == "full") """{"state":"full","article":{"id":"$art","siteId":"c000000c0","title":"The week in gardens","content":"<p>Short.</p><p>And the whole of the rest.</p>","url":"https://weekly.example/c","publishedAt":${now()},"fetchedAt":${now()}}}""" else """{"state":"$state"}""" }
+        val site = standIn { path, _ -> if (path != "/api/article/full") return@standIn null; Thread.sleep(2500); asked++; if (state == "full") """{"state":"full","article":{"id":"$art","siteId":"c000000c0","title":"The week in gardens","content":"<p>Short.</p><p>And the whole of the rest.</p>","url":"https://weekly.example/c","publishedAt":${now()},"fetchedAt":${now()}}}""" else """{"state":"$state"}""" }
         until("ready") { app.ready }; assertNull(app.connect("http://127.0.0.1:${site.address.port}")); assertNull(app.login("third@example.com"))
         until("signed in") { app.site("c000000c0") != null }; app.turn(listOf("c000000c0"), true); until("synced") { app.items.any { it.id == art } && app.progress == null }
         // Blocked: the start stays, and it isn't asked for again at once.

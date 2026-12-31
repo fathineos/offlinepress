@@ -11,16 +11,19 @@ class Desk(override val dataDir: Path) : Platform {
         set(v) { val was = field; field = v; if (v != was && v != Connection.OFFLINE) online.forEach { it() } }
     private val online = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     override fun whenOnline(run: () -> Unit) { online += run }
-    /** Where the last thing played started. */
+    /** Where the last thing played started, and where it played from: a file here, or an address. */
     var from = 0.0
+    var played = ""
+    val shared = mutableListOf<String>()
+    val opened = mutableListOf<String>()
     override val engine = OkHttp
     override var language = "en"
     override val player = object : Player {
         override val state = MutableStateFlow(Playing())
-        override fun play(item: Item, source: String, artwork: String?, siteName: String, from: Double) { this@Desk.from = from; state.value = Playing(item.id, true, 65.0, item.article.media?.duration ?: 100.0) }
+        override fun play(item: Item, source: String, artwork: String?, siteName: String, from: Double) { this@Desk.from = from; played = source; state.value = Playing(item.id, true, 65.0, item.article.media?.duration ?: 100.0) }
         override fun toggle() {}
         override fun seek(to: Double) {}
-        override fun stop() {}
+        override fun stop() { state.value = Playing() }
     }
     override fun connection() = net
     override var chosenLanguage: String? = null
@@ -31,7 +34,7 @@ class Desk(override val dataDir: Path) : Platform {
     /** When the next sync by itself is asked for. */
     var next: Long? = null
     override fun syncAt(ms: Long?) { next = ms }
-    override fun share(title: String, url: String) {}
-    override fun open(url: String) {}
+    override fun share(title: String, url: String) { shared += url }
+    override fun open(url: String) { opened += url }
     override fun date(ms: Long, language: String, dayOnly: Boolean) = java.text.SimpleDateFormat(if (dayOnly) "EEEE d MMMM" else "d MMM yyyy, HH:mm", java.util.Locale.forLanguageTag(language)).format(ms)
 }
