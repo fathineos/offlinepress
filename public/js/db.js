@@ -64,6 +64,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
 
   const DEFAULT_SETTINGS = {
     sites: [],          // selected site ids
+    syncEvery: 0,       // hours between syncs by itself (0: only by hand)
     wifiOnly: true,     // ...but only on Wi-Fi (where the browser can tell)
     keepDays: 7,        // news articles
     keepEpisodes: 2,    // podcasts: newest N per show

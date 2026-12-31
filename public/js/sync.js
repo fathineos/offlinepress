@@ -363,6 +363,40 @@
     return p;
   }
 
+  /* Syncs by itself ("Sync automatically"): from an open page, or the service worker with the app closed. */
+
+  const SELF = 'op-sync' + (self.OP_NS || '');
+  const others = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SELF) : null;
+  if (others) others.onmessage = (e) => {
+    if (e.data === 'stop' && byItself) stop(); // a sync by hand, in another place: it goes first
+    if (e.data === 'synced') self.dispatchEvent(new Event('op-synced'));
+  };
+  let byItself = false;
+  /** Is it time for one? Not before the first sync by hand; after one that failed, an hour later. `early`: this much sooner will do (ms). */
+  async function due(early = 0) {
+    const s = await OPDB.getSettings(), last = (await OPDB.getMeta('lastSync', null))?.at;
+    return !!(s.syncEvery && s.sites.length && last && navigator.onLine) && !running
+      && Date.now() >= last + s.syncEvery * 3600e3 - early && Date.now() >= (await OPDB.getMeta('selfTried', 0)) + 3600e3 - early;
+  }
+  /** With the app closed. A browser gives such work a few minutes. */
+  async function inBackground() {
+    if (!(await due(10 * 60e3))) return;
+    const r = await run({ auto: true, until: Date.now() + 4 * 60e3 });
+    if (!r.busy) others?.postMessage('synced');
+  }
+  /**
+   * Its place on this device: a sync by itself never runs beside another, in a page or the service worker.
+   * Gives the function that leaves it; null when it's taken.
+   */
+  function place(auto, signal) {
+    if (!navigator.locks) return () => {};
+    if (!auto) others?.postMessage('stop');
+    return new Promise((ok, fail) => {
+      navigator.locks.request(SELF, auto ? { ifAvailable: true } : { mode: 'shared', signal },
+        (lock) => (lock ? new Promise((leave) => ok(leave)) : ok(null))).catch(fail);
+    });
+  }
+
   let running = null;
   let controller = null; // aborts the running sync (the sync button, tapped again)
 
@@ -373,10 +407,13 @@
    * Pull new articles for every selected site, cache their images and media,
    * and drop expired or deselected ones. `onProgress({ phase, done, total, site })`
    * reports progress. `only`: just these sources (newly added ones); the others,
-   * the clean-up and "last synced" wait for a full sync.
+   * the clean-up and "last synced" wait for a full sync. `auto`: it's by itself, and
+   * gives { busy: true } if another is under way. `until`: no episode that would take longer than this (a time).
    */
-  function run({ onProgress = () => {}, only = null } = {}) {
+  function run({ onProgress = () => {}, only = null, auto = false, until = 0 } = {}) {
     if (running) return running;
+    byItself = auto;
+    let leave = null;
     controller = new AbortController();
     const { signal } = controller;
     const newArticles = [];
@@ -388,10 +425,13 @@
     let etaNow = null;
     const report_ = onProgress;
     onProgress = (p) => { if (p.eta != null) etaNow = p.eta; report_(p); };
-    sendVotes();
-    refreshRecommended();
     running = (async () => {
      try {
+      leave = await place(auto, signal);
+      if (!leave) return { busy: true };
+      if (auto) await OPDB.setMeta('selfTried', Date.now());
+      sendVotes();
+      refreshRecommended();
       let settings = await OPDB.getSettings();
       if (only && settings.sites.every((id) => only.includes(id))) only = null; // that's all of them: a full sync
       /** The settings with only the sources this sync is for. */
@@ -435,6 +475,7 @@
       let ask = await cursorsFor(scope(), isShow);
       const total = scope().sites.length;
       let finished = 0;
+      const waitedBefore = await OPDB.getMeta('imagesPending', []);
       while (Object.keys(ask).length) {
         stopped();
         onProgress({ phase: 'articles', done: finished, total, found: newArticles.length, eta: planned });
@@ -472,13 +513,15 @@
           if (page.more) again[siteId] = page.cursor; else finished++;
         }
         ask = again;
+        // Remembered until they're here: the browser may close the app, or end its background work, at any moment.
+        await OPDB.setMeta('imagesPending', [...new Set([...waitedBefore, ...[...newArticles, ...refreshed].map((a) => a.id)])]);
       }
       result.added = newArticles.length;
 
       // Images: fetch everything the new articles reference into Cache Storage,
       // plus those of articles whose images a stopped sync didn't finish.
       const images = await open(IMAGE_CACHE);
-      const leftover = only ? [] : (await Promise.all((await OPDB.getMeta('imagesPending', [])).map((id) => OPDB.getArticle(id)))).filter(Boolean);
+      const leftover = only ? [] : (await Promise.all(waitedBefore.map((id) => OPDB.getArticle(id)))).filter(Boolean);
       const noImages = settings.downloadImages === false;
       const wanted = images && !noImages ? [...new Set([...newArticles, ...refreshed, ...leftover].flatMap((a) => imagesToSync(a, settings)))] : [];
       let n = 0, imageBytes = 0;
@@ -511,8 +554,8 @@
       if (lost) throw lost;
       rates.image = learn(rates.image, imageBytes, Date.now() - imagesStart, 500e3);
       // None wanted now: the articles are remembered, for a sync after "Download images" is on again.
-      if (noImages) await OPDB.setMeta('imagesPending', [...new Set([...(only ? await OPDB.getMeta('imagesPending', []) : leftover.map((a) => a.id)), ...newArticles.map((a) => a.id)])]);
-      else if (!only) await OPDB.setMeta('imagesPending', []);
+      if (noImages) await OPDB.setMeta('imagesPending', [...new Set([...(only ? waitedBefore : leftover.map((a) => a.id)), ...newArticles.map((a) => a.id)])]);
+      else await OPDB.setMeta('imagesPending', only ? waitedBefore : []);
 
       // Video/audio: any stored article whose file isn't cached yet (new ones,
       // and ones skipped earlier on mobile data). One at a time, newest first.
@@ -529,6 +572,7 @@
             stopped();
             if (waits()) { result.mediaSkipped = pending.length - i; break; } // Wi-Fi went away meanwhile
             const total = sizes[i];
+            if (until && Date.now() + (total / rates.media) * 1500 > until) { result.mediaSkipped = pending.length - i; break; }
             const kind = a.media.type.startsWith('video') ? 'video' : 'episode';
             const later = sizes.slice(i + 1).reduce((t, x) => t + x, 0);
             const etaAt = (bytes, size) => {
@@ -574,8 +618,9 @@
      }
     })().finally(() => {
       clearInterval(beat);
-      turnOp(completed ? 'done' : 'leave').catch(() => {}); // let the next device in
-      running = null; controller = null;
+      // Let the next device in, and only then another sync here: it would lose its turn.
+      if (leave) turnOp(completed ? 'done' : 'leave').catch(() => {}).then(leave);
+      running = null; controller = null; byItself = false;
       measureSoon();
     });
     return running;
@@ -813,7 +858,7 @@
   }
 
   self.OPSync = {
-    run, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
+    run, due, inBackground, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
     isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, resumePicks, set patience(ms) { patience = ms; }, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,

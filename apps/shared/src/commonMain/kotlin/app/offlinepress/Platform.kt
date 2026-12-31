@@ -27,6 +27,8 @@ interface Platform {
     fun syncing(text: String?, part: Float? = null)
     /** A sync ended by itself: said outside the app when it isn't on the screen. */
     fun synced(text: String)
+    /** Start [App.syncBySelf] at this time, also with the app closed; null: not any more. */
+    fun syncAt(ms: Long?) {}
     fun share(title: String, url: String)
     fun open(url: String)
     /** "28 Dec 2026, 14:05", or "Monday 28 December" for a day's heading. */

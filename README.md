@@ -58,6 +58,10 @@ news sites directly (CORS blocks it).
   newest `EPISODES_PER_SHOW` episodes instead, however old, so a monthly show always has some.
   On the phone, *Keep podcast episodes* and *Keep videos* choose how many of those to keep (default 2 each).
   *Delete finished episodes* (off by default) deletes an episode's file once it was played to the end and its page is left; the episode itself stays listed, starred ones keep their file, and later syncs don't bring it again.
+  *Sync automatically* (off by default: a phone syncs only when asked) syncs every 1, 4, 12 or 24 hours, quietly, once there was a
+  first sync by hand. The web app does it while it's open or when it's opened; with it closed, only an installed app in browsers with
+  Periodic Background Sync (Chrome, Edge) can, at moments the browser picks. The Android app does it closed too, at about the time asked.
+  One that fails is tried again an hour later, and *Only on Wi-Fi* holds for its episodes.
   Starred (★) items are never removed from the phone, whatever these settings say.
 
 **PWA** (`public/`)
@@ -690,7 +694,7 @@ fails.
 app, and asks for the server's address when first opened.
 
 - `apps/shared`: everything both phones share: storage (SQLite and files), sync, the texts and the screens.
-- `apps/android`: Android's own part. Syncs and playback go on with the app closed or the screen off.
+- `apps/android`: Android's own part. Syncs and playback go on with the app closed or the screen off; *Sync automatically* is a `JobScheduler` job.
 - iPhone: the shared code compiles for it; the player, the background work and the Xcode project aren't written yet.
 
 It does what the web app does: sources (also your own) with the storage each needs, sync, reading, stars, 👍/👎 and

@@ -28,6 +28,9 @@ class Desk(override val dataDir: Path) : Platform {
     val said = mutableListOf<String>()
     override fun syncing(text: String?, part: Float?) {}
     override fun synced(text: String) { said += text }
+    /** When the next sync by itself is asked for. */
+    var next: Long? = null
+    override fun syncAt(ms: Long?) { next = ms }
     override fun share(title: String, url: String) {}
     override fun open(url: String) {}
     override fun date(ms: Long, language: String, dayOnly: Boolean) = java.text.SimpleDateFormat(if (dayOnly) "EEEE d MMMM" else "d MMM yyyy, HH:mm", java.util.Locale.forLanguageTag(language)).format(ms)

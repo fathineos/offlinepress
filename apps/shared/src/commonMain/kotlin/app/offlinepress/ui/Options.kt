@@ -65,6 +65,7 @@ import kotlinx.coroutines.launch
 
             Title(t("Syncing"))
             Panel {
+                Choice(t("Sync automatically"), t("Also with the app closed. Android picks the moment. Without Wi-Fi, articles use mobile data"), listOf(0 to t("Off")) + listOf(1, 4, 12, 24).map { it to tn(it, "Every hour", "Every {n} hours") }, s.syncEvery) { app.save(s.copy(syncEvery = it)) }
                 Switched(t("Download videos and podcasts"), t("An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low"), s.downloadMedia) { app.save(s.copy(downloadMedia = it)) }
                 Choice(t("Download quality"), t("For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on"), listOf("high" to t("High"), "medium" to t("Medium"), "low" to t("Low")), s.quality) { app.save(s.copy(quality = it)) }
                 Switched(t("Download images"), t("When off, a link in each article loads its images"), s.downloadImages) { app.save(s.copy(downloadImages = it)) }

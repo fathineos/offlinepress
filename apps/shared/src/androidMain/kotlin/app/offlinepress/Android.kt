@@ -2,6 +2,7 @@ package app.offlinepress
 
 import android.annotation.SuppressLint
 import android.app.*
+import android.app.job.*
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -75,6 +76,7 @@ class AndroidPlatform(private val context: Context) : Platform {
         override fun onAvailable(network: android.net.Network) = run()
     })
     override fun syncing(text: String?, part: Float?) { if (text != null && SyncService.text == null) askForNotifications(); SyncService.show(context, text, part) }
+    override fun syncAt(ms: Long?) = SyncJob.plan(context, ms)
     override fun synced(text: String) {
         if (visible) return
         val m = context.getSystemService(NotificationManager::class.java)
@@ -131,6 +133,32 @@ class SyncService : Service() {
             return NotificationCompat.Builder(context, "sync").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("OfflinePress").setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(openApp(context))
                 .setProgress(1000, ((part ?: 0f) * 1000).toInt(), part == null)
                 .addAction(0, t("Stop"), PendingIntent.getService(context, 0, Intent(context, SyncService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)).build()
+        }
+    }
+}
+
+/** "Sync automatically": Android starts this at about the time asked, with a connection, also after a restart. It gives it 10 minutes. */
+class SyncJob : JobService() {
+    private val scope = MainScope()
+    override fun onStartJob(p: JobParameters): Boolean {
+        running += p.jobId
+        scope.launch { try { sync() } finally { running -= p.jobId; jobFinished(p, false) } }
+        return true
+    }
+    /** Time's up, or the connection is gone. The app has planned the next one. */
+    override fun onStopJob(p: JobParameters): Boolean { running -= p.jobId; cut(); return false }
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    companion object {
+        var sync: suspend () -> Unit = {}
+        var cut: () -> Unit = {}
+        /** Planning a job under the number of one that runs would stop that one: the next takes another. */
+        private val running = HashSet<Int>()
+        fun plan(context: Context, at: Long?) {
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            for (id in 1..3) if (id !in running) jobs.cancel(id)
+            if (at != null) jobs.schedule(JobInfo.Builder((1..3).first { it !in running }, ComponentName(context, SyncJob::class.java)).setMinimumLatency((at - now()).coerceAtLeast(0))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).setPersisted(true).build())
         }
     }
 }

@@ -434,23 +434,25 @@ async function syncedNote(ids) {
 }
 const addedText = (name) => (navigator.onLine ? t('Added {name} · downloading its latest', { name }) : t('Added {name} · sync to download its articles', { name }));
 
-async function sync({ manual = false, only = null } = {}) {
+/** `auto`: by itself, so it says nothing and leaves the page alone. */
+async function sync({ manual = false, only = null, auto = false } = {}) {
   if (OPSync.running) return;
   if (!navigator.onLine) { if (manual) toast(t('You are offline. Saved articles are still readable.')); return; }
   if (!settings.sites.length) { if (manual) location.hash = '#/sites'; return; }
+  let brought = false;
   try {
-    if (!only) addQueue.clear(); // it brings those too
+    if (!only && !auto) addQueue.clear(); // it brings those too
     progress = { phase: 'articles', done: 0, total: (only || settings.sites).length };
     renderStatus();
     let queued = false;
     // The first sync (nothing on the device yet): once the articles are in, a note
     // that they can be read now, while pictures, podcasts and videos go on downloading.
     // Added sources: they show as soon as their articles are in.
-    let first = !!only || !(await OPDB.listArticles()).length;
+    let first = !auto && (!!only || !(await OPDB.listArticles()).length);
     const job = syncing = { only };
     paintRowSync();
     job.done = OPSync.run({
-      only,
+      only, auto,
       onProgress: (p) => {
         progress = p;
         if (first && p.phase !== 'articles' && p.phase !== 'queued') {
@@ -467,6 +469,7 @@ async function sync({ manual = false, only = null } = {}) {
     const r = await job.done;
     catalog = await OPDB.getMeta('catalog', catalog);
     settings = await OPDB.getSettings(); // sync may have turned off sites the server dropped
+    if (auto && !r.stopped) { brought = !!(r.added || r.removed || r.images || r.media); return; }
     if (r.stopped) {
       if (job.dropped) return; // its source was turned off
       addQueue.clear();
@@ -483,7 +486,7 @@ async function sync({ manual = false, only = null } = {}) {
     if (only && r.errors.length) toast(t('Sync failed: {error}', { error: r.errors[0] }));
     if (r.mediaErrors?.length) setTimeout(() => toast(t('Video download failed: {error}', { error: r.mediaErrors[0] }), 6000), 3200);
   } catch (e) {
-    toast(t('Sync failed: {error}', { error: navigator.onLine ? e.message : t('offline') }));
+    if (!auto) toast(t('Sync failed: {error}', { error: navigator.onLine ? e.message : t('offline') }));
   } finally {
     progress = null; syncing = null;
     // Done: nothing left in the background (a note that just came stays a few seconds, to be read).
@@ -491,13 +494,29 @@ async function sync({ manual = false, only = null } = {}) {
     if (note) setTimeout(() => note.remove(), Math.max(0, 6000 - (Date.now() - note.dataset.at)));
     renderStatus();
     // After added sources only the list has news: a redraw would cut off typing or ticking elsewhere.
-    if (only ? route().name === 'home' : route().name !== 'article') render();
+    if (auto) { if (brought && route().name === 'home') renderHome(scrollY); }
+    else if (only ? route().name === 'home' : route().name !== 'article') render();
     syncAdded();
     paintRowSync();
   }
 }
 
-// Syncing only ever starts from a button, or for a source just added: nothing downloads behind your back.
+/* "Sync automatically": when its time comes while the app is open, or on opening it later. */
+async function syncBySelf() {
+  if (!IN_APP && !OPSync.running && await OPSync.due()) sync({ auto: true });
+}
+/** With the app closed: only some browsers can, for an installed app, and they choose when. Says if this one will. */
+async function askBackground() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (!reg?.periodicSync || (await navigator.permissions.query({ name: 'periodic-background-sync' })).state !== 'granted') return false;
+    if (settings.syncEvery) await reg.periodicSync.register('op-sync', { minInterval: settings.syncEvery * 3600e3 });
+    else await reg.periodicSync.unregister('op-sync');
+    return true;
+  } catch { return false; }
+}
+
+// Otherwise syncing only ever starts from a button, or for a source just added: nothing downloads behind your back.
 // The same button stops a running sync.
 $syncBtn.addEventListener('click', () => {
   if (OPSync.running) { $syncBtn.classList.add('stopping'); OPSync.stop(); }
@@ -1951,6 +1970,7 @@ async function renderSites() {
   };
 
   const persisted = await navigator.storage?.persisted?.();
+  const inBackground = await askBackground();
   const used = h('p', { class: 'hint used' });
   showUsed(used, persisted);
 
@@ -1970,6 +1990,8 @@ async function renderSites() {
 
     h('h2', { class: 'section-title' }, t('Syncing')),
     h('div', { class: 'panel' },
+      select('syncEvery', t('Sync automatically'), [[0, t('Off')], ...[1, 4, 12, 24].map((n) => [n, t.n(n, 'Every hour', 'Every {n} hours')])], () => { askBackground(); syncBySelf(); }, undefined,
+        inBackground ? t('Also with the app closed. The browser picks the moment, and may do it less often') : t('While the app is open, or when you open it')),
       toggle('downloadMedia', t('Download videos and podcasts'), t('An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low'), loadNeeds),
       h('label', { class: 'row' },
         h('span', { class: 'label' }, t('Download quality'),
@@ -2609,5 +2631,11 @@ if (!IN_APP) {
   OPSync.runPicks(); // carry on with episodes asked for before the app was closed
   addEventListener('online', OPSync.resumePicks);
   navigator.connection?.addEventListener?.('change', OPSync.resumePicks);
+  askBackground();
+  setTimeout(syncBySelf, 2000);
+  setInterval(syncBySelf, 60e3);
+  addEventListener('online', syncBySelf);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncBySelf(); });
+  addEventListener('op-synced', () => { renderStatus(); if (route().name === 'home') renderHome(scrollY); }); // by the service worker meanwhile
 }
 setInterval(renderStatus, 60e3);

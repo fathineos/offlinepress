@@ -29,6 +29,9 @@ self.addEventListener('activate', (e) => {
   })());
 });
 
+// "Sync automatically", with the app closed: browsers that can (Chrome, once it's installed) say when.
+self.addEventListener('periodicsync', (e) => { if (e.tag === 'op-sync') e.waitUntil(OPSync.inBackground()); });
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;

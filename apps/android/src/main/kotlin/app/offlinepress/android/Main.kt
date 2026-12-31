@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import app.offlinepress.AndroidPlatform
 import app.offlinepress.App
+import app.offlinepress.SyncJob
 import app.offlinepress.SyncService
 import app.offlinepress.ui.OfflinePress
 
@@ -19,6 +20,11 @@ import app.offlinepress.ui.OfflinePress
 class OfflinePressApplication : Application() {
     val platform by lazy { AndroidPlatform(this) }
     val app by lazy { App(platform).also { SyncService.stop = it::stopAll } }
+    override fun onCreate() {
+        super.onCreate()
+        SyncJob.sync = { app.syncBySelf() }
+        SyncJob.cut = { if (!platform.visible) app.cutSync() }
+    }
 }
 
 class MainActivity : ComponentActivity() {

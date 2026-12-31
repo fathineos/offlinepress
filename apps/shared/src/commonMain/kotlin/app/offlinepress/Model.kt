@@ -60,6 +60,7 @@ data class Settings(
     val wifiOnly: Boolean = true, val downloadMedia: Boolean = true, val lowImagesOnCellular: Boolean = true,
     val keepDays: Int = 7, val keepEpisodes: Int = 2, val keepVideos: Int = 2, val deleteFinished: Boolean = false,
     val quality: String = "high", val inlineImageDays: Int = 2, /** Off: syncs bring no pictures; an article's load when asked for. */ val downloadImages: Boolean = true,
+    /** Hours between syncs by itself; 0: only by hand. */ val syncEvery: Int = 0,
     val fontScale: Float = 1f, val theme: String = "auto", val language: String = "auto",
 ) { fun keepOf(kind: String) = if (kind == "video") keepVideos else keepEpisodes }
 

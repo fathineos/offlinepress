@@ -26,6 +26,8 @@ data class Fetching(val got: Long, val size: Long, val hidden: Boolean = false) 
 }
 
 /** The app's state and what it can do; the screens only draw it. One for as long as the app runs. */
+private const val HOUR = 3600_000L
+
 class App(val platform: Platform) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val store = Store(platform.dataDir)
@@ -65,6 +67,9 @@ class App(val platform: Platform) {
     /** The video over the whole screen. */
     var fullscreen by mutableStateOf(false)
 
+    /** [ready], also with no screen: a snapshotFlow only hears of changes while there is one. */
+    private val opened = CompletableDeferred<Unit>()
+
     init {
         scope.launch {
             settings = store.settings(); languageFromSystem()
@@ -75,7 +80,8 @@ class App(val platform: Platform) {
             store.meta("account")?.let { runCatching { json.decodeFromString<MeAnswer>(it) }.getOrNull() }?.let(::know)
             pendingLogin = store.meta("login")?.let { runCatching { json.decodeFromString<PendingLogin>(it) }.getOrNull() }?.takeIf { now() - it.at < 2 * 3600_000 }
             server = store.meta("server")?.also { api.base = it }
-            ready = true
+            ready = true; opened.complete(Unit)
+            planSync()
             if (server != null) { refresh(); picks.resume() }
             platform.whenOnline { scope.launch { if (server != null) { votes.send(user != null); picks.resume() } } }
             store.changes.collectLatest {
@@ -90,7 +96,7 @@ class App(val platform: Platform) {
         }
         // The app is kept going, with a notification, by a sync or an episode downloaded by hand.
         scope.launch {
-            snapshotFlow { progress?.let { describe(it) to it.part } ?: (fetching.values.firstOrNull()?.let { it.text to it.part }) ?: picks.states.values.filter { it.going }.let { l -> (l.find { it.part != null } ?: l.firstOrNull())?.let { it.text to it.part } } }.collect { platform.syncing(it?.first, it?.second) }
+            snapshotFlow { progress?.takeIf { !bySelf }?.let { describe(it) to it.part } ?: (fetching.values.firstOrNull()?.let { it.text to it.part }) ?: picks.states.values.filter { it.going }.let { l -> (l.find { it.part != null } ?: l.firstOrNull())?.let { it.text to it.part } } }.collect { platform.syncing(it?.first, it?.second) }
         }
         // Where an episode stopped; finished at its end, or in its last bit, where the credits are.
         scope.launch {
@@ -199,7 +205,7 @@ class App(val platform: Platform) {
         }, if (on.isEmpty()) null else t("Download"), true, done) { done(); bringSoon(on) }
     }
 
-    /* ---- syncing: only when asked ---- */
+    /* ---- syncing: only when asked, or every so many hours if they chose that ---- */
 
     private var job: Job? = null
     private val waiting = mutableStateSetOf<String>()
@@ -220,10 +226,29 @@ class App(val platform: Platform) {
     fun toggleSync() { if (job?.isActive == true) stopSync() else startSync(null) }
     private fun ended(text: String, action: String? = null, stays: Boolean = false, run: () -> Unit = {}) { say(text, action, stays, run = run); platform.synced(text) }
 
-    private fun startSync(only: Set<String>?) {
+    private var bySelf by mutableStateOf(false)
+    /** Stopped by the phone, not by them. */
+    private var cut = false
+    /** When the next one by itself is due, not sooner than [wait] from now. Never before the first by hand. */
+    private fun planSync(wait: Long = 60_000) = platform.syncAt(lastSync?.takeIf { server != null && settings.syncEvery > 0 }?.let { maxOf(it + settings.syncEvery * HOUR, now() + wait) })
+    /** Its time has come. Quiet: no messages, no notification; "Synced … ago" tells. Ends when the sync does. */
+    suspend fun syncBySelf() {
+        opened.await()
+        if (job?.isActive == true) { job?.join(); return } // it plans the next one
+        val due = server != null && settings.syncEvery > 0 && lastSync?.let { it + settings.syncEvery * HOUR <= now() + 60_000 } == true
+        if (!due) { planSync(); return }
+        if (settings.sites.isEmpty() || platform.connection() == Connection.OFFLINE) { planSync(HOUR); return }
+        planSync(HOUR) // now, in case Android ends the app midway
+        startSync(null, true); job?.join()
+    }
+    /** The phone wants its time back: what came stays, the rest comes with the next one. */
+    fun cutSync() { if (bySelf && job?.isActive == true) { cut = true; job?.cancel() } }
+
+    private fun startSync(only: Set<String>?, alone: Boolean = false) {
         if (settings.sites.isEmpty()) { go(Screen.Options); return }
         if (platform.connection() == Connection.OFFLINE) { say(t("You are offline. Saved articles are still readable.")); return }
-        this.only = only; underWay = true
+        this.only = only; underWay = true; bySelf = alone; cut = false
+        val ended = { text: String, action: String?, stays: Boolean, run: () -> Unit -> if (!alone) ended(text, action, stays, run) }
         job = scope.launch {
             launch { votes.send(user != null); votes.refresh() }
             try {
@@ -232,19 +257,20 @@ class App(val platform: Platform) {
                 val brought = only?.let { val here = store.items().mapTo(HashSet()) { it.article.siteId }; only.filter { it in here } }
                 val names = brought?.map(::siteName)
                 when {
-                    r.errors.isNotEmpty() && r.added == 0 && r.media == 0 -> ended(t("Sync failed: {error}", "error" to r.errors.first()))
-                    only != null && names!!.isEmpty() -> ended(if (only.size == 1) t("{name} has nothing to download yet", "name" to siteName(only.first())) else t("Nothing to download from them yet"), stays = true)
-                    names != null -> ended(if (names.size == 1) t("{name} is synced", "name" to names[0]) else t("{n} sources are synced", "n" to names.size), t("Show"), stays = true) {
+                    r.errors.isNotEmpty() && r.added == 0 && r.media == 0 -> ended(t("Sync failed: {error}", "error" to r.errors.first()), null, false) {}
+                    only != null && names!!.isEmpty() -> ended(if (only.size == 1) t("{name} has nothing to download yet", "name" to siteName(only.first())) else t("Nothing to download from them yet"), null, true) {}
+                    names != null -> ended(if (names.size == 1) t("{name} is synced", "name" to names[0]) else t("{n} sources are synced", "n" to names.size), t("Show"), true) {
                         chip = "unread"; source = brought.singleOrNull(); home()
                     }
                     r.added > 0 || r.media > 0 -> ended(t("{what} saved for offline", "what" to listOfNotNull(
-                        if (r.added > 0) tn(r.added, "{n} article", "{n} articles") else null, if (r.media > 0) tn(r.media, "{n} episode", "{n} episodes") else null).joinToString(t(" and "))))
-                    else -> ended(t("Already up to date"))
+                        if (r.added > 0) tn(r.added, "{n} article", "{n} articles") else null, if (r.media > 0) tn(r.media, "{n} episode", "{n} episodes") else null).joinToString(t(" and "))), null, false) {}
+                    else -> ended(t("Already up to date"), null, false) {}
                 }
-            } catch (e: CancellationException) { say(t("Sync stopped")); throw e }
-            catch (e: Exception) { ended(t("Sync failed: {error}", "error" to (if (platform.connection() == Connection.OFFLINE) t("You are offline") else e.message ?: "?"))) }
+            } catch (e: CancellationException) { if (!cut) say(t("Sync stopped")); throw e }
+            catch (e: Exception) { ended(t("Sync failed: {error}", "error" to (if (platform.connection() == Connection.OFFLINE) t("You are offline") else e.message ?: "?")), null, false) {} }
             finally {
-                underWay = false
+                underWay = false; bySelf = false
+                planSync(HOUR) // sooner only if this one failed
                 settings = store.settings(); catalog = store.catalog()
             }
             // Sources added meanwhile.
@@ -255,7 +281,7 @@ class App(val platform: Platform) {
 
     /* ---- sources and settings ---- */
 
-    fun save(s: Settings) { if (s.language != settings.language) platform.chooseLanguage(s.language); settings = s; applyLanguage(); scope.launch { store.saveSettings(s) } }
+    fun save(s: Settings) { val every = settings.syncEvery; if (s.language != settings.language) platform.chooseLanguage(s.language); settings = s; if (every != s.syncEvery) planSync(); applyLanguage(); scope.launch { store.saveSettings(s) } }
 
     private var soon: Job? = null
     /** Sources just added: only they are synced. */
@@ -397,7 +423,7 @@ class App(val platform: Platform) {
         if (n > 0) say(tn(n, "Deleted {n} finished episode", "Deleted {n} finished episodes"))
     }
     fun clearDownloads() = scope.launch {
-        job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null
+        job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null; planSync()
         say(t("Offline data deleted"))
     }
     /** Another server: everything of the old one goes. */
@@ -406,7 +432,7 @@ class App(val platform: Platform) {
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
         user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
-        stack.clear(); stack.add(Screen.Home); server = null
+        stack.clear(); stack.add(Screen.Home); server = null; planSync()
     }
 
     /* ---- articles ---- */

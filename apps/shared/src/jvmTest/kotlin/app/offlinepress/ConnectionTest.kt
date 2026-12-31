@@ -150,7 +150,7 @@ class ConnectionTest {
     @Test fun lostWithTheAppOpen() = app { app ->
         app.save(app.settings.copy(sites = listOf("morning", "talks"))); delay(200); line.speed = 400_000; app.syncNow()
         until("an episode") { (app.progress?.takeIf { it.phase == "media" }?.bytes ?: 0) > 100_000 }; lose()
-        until("ended") { app.progress == null && app.note != null }; assertTrue(app.note!!.text.startsWith("Sync failed"), app.note!!.text); assertNull(app.lastSync); assertFalse(app.isSyncing("talks"))
+        until("ended") { app.progress == null && app.note != null }; assertTrue(app.note!!.text.startsWith("Sync failed"), app.note!!.text); assertNull(app.lastSync); assertFalse(app.isSyncing("talks")); delay(200) // a press while it winds up is ignored
         assertEquals(7, app.items.size, "what came can be read"); line.speed = 0; back(CELLULAR); back(WIFI); app.syncNow(); until("synced") { app.lastSync != null && app.progress == null }
         assertTrue(app.items.all { i -> i.article.media?.url?.let { app.store.has(it) } != false })
     }
