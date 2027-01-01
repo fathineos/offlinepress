@@ -10,7 +10,7 @@ android {
         applicationId = "app.offlinepress"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
+        versionCode = 10
         versionName = "0.1.8"
     }
     // Code and resources nothing uses are left out.
