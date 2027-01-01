@@ -102,6 +102,8 @@ class UpdatesTest {
     @Test fun byHand() = test(connect = true) {
         offered(); list = { "[" + release("android-v0.1.8", "offlinepress-0.1.8-9.apk") + "]" }; app.updates.check(true); until("none") { app.note?.text == "You have the latest version" }; assertNull(app.updates.found); until("not offered") { !seen("is available") }
         press("Settings"); nodes().first { SemanticsActions.ScrollBy in it.config }.config[SemanticsActions.ScrollBy].action!!(0f, 1e6f); shot("62-update-settings")
+        assertTrue(seen("About") && seen("Change server") && seen("Check for updates"), "one section for the server and the version")
+        press("Change server"); until("asks first") { seen("Everything saved from this one is deleted") }; press("Cancel"); assertNotNull(app.server)
         press("Check for updates"); until("asked") { checks() == 3 }
         line.cut(); app.note = null; draw(); press("Check for updates"); until("failed") { app.note?.text == "Could not check for a new version. Please try again." }; line.restore()
         desk.net = Connection.OFFLINE; press("Check for updates"); assertEquals("You are offline", app.note?.text); desk.net = Connection.WIFI
