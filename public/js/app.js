@@ -595,15 +595,16 @@ const readerBack = () => h('a', { class: 'icon-btn', href: '#/', 'aria-label': b
 /** Another page was opened while this one waited for its data: it must not be drawn over it. */
 const leftPage = (name, id) => route().name !== name || route().id !== id;
 let showFrom = 0; // how far down the page a show's episodes were opened from was
-async function render() {
+/** `was`: how far down the page being left was. */
+async function render(was = scrollY) {
   const r = route();
   // Opening an article marks it read; a redraw of the same one (after a sync,
   // say) doesn't, so "mark unread" in the reader sticks.
   const opened = r.name === 'article' && !(lastRoute === 'article' && lastArticle === r.id);
   if (r.name === 'article' && lastArticle !== r.id) backToShow = lastRoute === 'show' || lastRoute === 'episode'; // not after "next"
   lastArticle = r.name === 'article' ? r.id : null;
-  if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
-  if (['sites', 'sources'].includes(lastRoute) && r.name === 'show') showFrom = scrollY;
+  if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(was));
+  if (['sites', 'sources'].includes(lastRoute) && r.name === 'show') showFrom = was;
   // A search is kept while its results are read, and cleared on going to another page.
   if (!['search', 'article', 'episode'].includes(r.name)) sessionStorage.removeItem('search');
   if (!['sources', 'show'].includes(r.name)) picking = { text: '', kind: '', country: '' };
@@ -631,7 +632,7 @@ async function render() {
   else if (r.name === 'search') await renderSearch();
   else if (r.name === 'episode') await renderEpisode(r.id);
   else if (r.name === 'whatsnew') await renderWhatsNew();
-  else await renderHome(lastRoute === 'article' ? Number(sessionStorage.getItem('scroll') || 0) : lastRoute === 'home' ? scrollY : 0);
+  else await renderHome(lastRoute === 'article' ? Number(sessionStorage.getItem('scroll') || 0) : lastRoute === 'home' ? was : 0);
   // Settings and the sources open at their top; back from a show's episodes, at its row.
   if (['sites', 'sources'].includes(r.name) && lastRoute && lastRoute !== r.name && !leftPage(r.name, r.id)) scrollTo(0, lastRoute === 'show' ? showFrom : 0);
   if (!leftPage(r.name, r.id)) lastRoute = r.name;
@@ -645,7 +646,37 @@ async function dropFinished() {
   finishedOne = !!open; // the open one may be finished too: look again on the next page
   return OPSync.deleteFinished(open);
 }
-window.addEventListener('hashchange', render);
+
+/**
+ * From one page to another, as in the Android app: the new one slides in over the old one,
+ * and going back takes it away again (styles.css, "Page turns"). At once where the browser
+ * can't, for people who asked for less motion, and when the page takes long to draw.
+ */
+const pageKey = () => { const r = route(); return r.id ? `${r.name}/${r.id}` : r.name; };
+const trail = [pageKey()]; // the pages gone through, to tell on from back
+let moved = false; // the browser's own back gesture has moved the page already
+let turning = null;
+window.addEventListener('popstate', (e) => { moved = !!e.hasUAVisualTransition; });
+window.addEventListener('hashchange', () => {
+  const key = pageKey(), same = key === trail.at(-1), before = key === 'home' ? 0 : trail.indexOf(key);
+  if (before >= 0) trail.length = before;
+  trail.push(key);
+  const still = same || moved || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  moved = false;
+  if (still) { render(); return; }
+  const was = scrollY, root = document.documentElement;
+  root.dataset.turn = before >= 0 ? 'back' : 'on';
+  const turn = turning = document.startViewTransition(async () => {
+    let drawn = false; // the screen stands still until this ends: not for long
+    const look = new MutationObserver(() => { drawn = $view.childElementCount > 0; });
+    look.observe($view, { childList: true });
+    await Promise.race([render(was).then(() => { drawn = true; }), new Promise((done) => setTimeout(done, 300))]);
+    look.disconnect();
+    if (!drawn) turn.skipTransition();
+  });
+  turn.ready.catch(() => {}); // skipped: another page was opened, or the app isn't on the screen
+  turn.finished.catch(() => {}).then(() => { if (turning === turn) { turning = null; delete root.dataset.turn; } });
+});
 
 /**
  * The line under the top bar: how much of an open article has been read. Full when the end

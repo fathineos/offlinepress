@@ -673,3 +673,20 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .note-bar.waiting .note-line > span { display: flex; align-items: center; gap: 10px; }
 .note-bar .spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .note-bar .spin { animation: none; } }
+
+/* Page turns (app.js): the page on top crosses the whole screen, the one under it a quarter of the way. The bar and the notices stay. */
+[data-turn] .bar { view-transition-name: bar; }
+[data-turn] .note-stack { view-transition-name: notes; }
+::view-transition { background: var(--paper); pointer-events: none; }
+::view-transition-group(*) { animation: none; }
+::view-transition-old(*), ::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(bar), ::view-transition-old(notes) { display: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: .3s cubic-bezier(.4, 0, .2, 1) both; }
+[data-turn=on]::view-transition-old(root) { animation-name: turn-under; }
+[data-turn=on]::view-transition-new(root) { animation-name: turn-over; box-shadow: 0 0 24px #0004; }
+[data-turn=back]::view-transition-old(root) { animation-name: turn-away; z-index: 1; box-shadow: 0 0 24px #0004; }
+[data-turn=back]::view-transition-new(root) { animation-name: turn-up; }
+@keyframes turn-over { from { transform: translateX(100%); } }
+@keyframes turn-under { to { transform: translateX(-25%); opacity: .6; } }
+@keyframes turn-away { to { transform: translateX(100%); } }
+@keyframes turn-up { from { transform: translateX(-25%); opacity: .6; } }

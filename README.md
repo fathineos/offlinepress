@@ -85,6 +85,8 @@ news sites directly (CORS blocks it).
   (it leaves the list, with Undo, unless read items are included).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item marks it read;
   the reader's ✓ marks it unread again.
+- **Pages** slide in over the last one, and away again going back, as in the Android app (at once in browsers without View
+  Transitions, with the system's *reduce motion* on, or when a page takes over 0.3 s to draw).
 - **In an article,** swipe left (or ›) marks it read and opens the next unread one; swipe right stars it. An animated
   arrow shows the swipe once. A line under the top bar fills as you read, up to the end of the text (not when it all fits on
   the screen, nor for episodes). The row of buttons (back, text size, star, share, …) is at the top and again at the end.
