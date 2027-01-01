@@ -5,12 +5,15 @@ import android.app.*
 import android.app.job.*
 import android.content.*
 import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.*
+import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.activity.BackEventCompat
@@ -31,6 +34,9 @@ import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.net.toUri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.*
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
@@ -39,8 +45,10 @@ import androidx.media3.session.*
 import androidx.media3.ui.PlayerView
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.Path
 import okio.Path.Companion.toOkioPath
@@ -56,9 +64,11 @@ class AndroidPlatform(private val context: Context) : Platform {
     override val engine = OkHttp
     override val dataDir: Path = context.filesDir.toOkioPath()
     override val language: String get() = Locale.getDefault().language
+    private val seen = MutableStateFlow(false)
     /** On the screen now, by the activity. */
-    var visible = false
-        set(v) { field = v; if (v) context.getSystemService(NotificationManager::class.java).cancel(2) }
+    var visible: Boolean
+        get() = seen.value
+        set(v) { seen.value = v; if (v) context.getSystemService(NotificationManager::class.java).cancel(2) }
     override val chosenLanguage: String? get() = if (Build.VERSION.SDK_INT < 33) null else context.getSystemService(LocaleManager::class.java).applicationLocales.let { if (it.isEmpty) "auto" else if (it[0].language == "el") "el" else "en" }
     override fun chooseLanguage(language: String) { if (Build.VERSION.SDK_INT >= 33) context.getSystemService(LocaleManager::class.java).applicationLocales = if (language == "auto") LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(language) }
     override val player = AndroidPlayer(context) { askForNotifications() }
@@ -83,12 +93,61 @@ class AndroidPlatform(private val context: Context) : Platform {
         m.createNotificationChannel(NotificationChannel("synced", t("Sync finished"), NotificationManager.IMPORTANCE_LOW))
         m.notify(2, NotificationCompat.Builder(context, "synced").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(t("Sync finished")).setContentText(text).setAutoCancel(true).setContentIntent(openApp(context)).build())
     }
+    /** Not for a build of our own, signed with another key, nor for one a store keeps up to date. */
+    override val version: Version? by lazy {
+        val store = runCatching { if (Build.VERSION.SDK_INT >= 30) context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName else @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(context.packageName) }.getOrNull()
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 || store == "com.android.vending") null
+        else context.packageManager.getPackageInfo(context.packageName, 0).let { Version(PackageInfoCompat.getLongVersionCode(it).toInt(), it.versionName ?: "") }
+    }
+    override val canInstall get() = context.getSystemService(UserManager::class.java).run { !hasUserRestriction(UserManager.DISALLOW_INSTALL_APPS) && !hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES) && (Build.VERSION.SDK_INT < 29 || !hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)) }
+    override fun mayInstall() = context.packageManager.canRequestPackageInstalls()
+    override fun askToInstall() = start(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+    override suspend fun install(file: Path): String? {
+        seen.first { it } // Android's question can't come up over other apps
+        val installer = context.packageManager.packageInstaller
+        val answers = Channel<Intent>(Channel.UNLIMITED)
+        val hear = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { answers.trySend(i) } }
+        val name = context.packageName + ".installed"
+        ContextCompat.registerReceiver(context, hear, IntentFilter(name), ContextCompat.RECEIVER_NOT_EXPORTED)
+        var session = 0
+        try {
+            withContext(Dispatchers.IO) {
+                installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } } // left from before
+                session = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(context.packageName)
+                    if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED) // where Android agrees
+                })
+                installer.openSession(session).use { s ->
+                    val apk = file.toFile()
+                    s.openWrite("app", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+                    s.commit(PendingIntent.getBroadcast(context, session, Intent(name).setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0).intentSender)
+                }
+            }
+            for (i in answers) when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> IntentCompat.getParcelableExtra(i, Intent.EXTRA_INTENT, Intent::class.java)?.let(::start)
+                PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> return null
+                else -> return i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "?"
+            }
+            return null
+        } finally { context.unregisterReceiver(hear); runCatching { installer.abandonSession(session) } }
+    }
     override fun share(title: String, url: String) = start(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, url), null))
     override fun open(url: String) { if (url.startsWith("http")) start(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     private fun start(i: Intent) { try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { } }
     override fun date(ms: Long, language: String, dayOnly: Boolean): String {
         val l = Locale.forLanguageTag(if (language == "el") "el-GR" else "en-GB")
         return (if (dayOnly) SimpleDateFormat("EEEE d MMMM", l) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, l)).format(Date(ms))
+    }
+}
+
+/** Android has put in a newer version, and closed the app for it: says so, to open it again. */
+class Updated : BroadcastReceiver() {
+    override fun onReceive(context: Context, i: Intent) {
+        if (i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        language = if (Locale.getDefault().language == "el") "el" else "en" // the app itself isn't open
+        val m = context.getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(NotificationChannel("updated", t("App updates"), NotificationManager.IMPORTANCE_LOW))
+        m.notify(2, NotificationCompat.Builder(context, "updated").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(t("OfflinePress was updated")).setContentText(t("Press to open it")).setAutoCancel(true).setContentIntent(openApp(context)).build())
     }
 }
 

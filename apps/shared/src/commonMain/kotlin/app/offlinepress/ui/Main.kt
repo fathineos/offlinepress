@@ -180,6 +180,8 @@ private fun Modifier.noTouch() = pointerInput(Unit) { awaitPointerEventScope { w
         app.picks.states[id]?.takeIf { it.state != Pick.State.FAILED && !hidden }?.let { Bar(it.text, { hidden = true }, busy = true) }
     }
     (app.stack.last() as? Screen.Read)?.id?.let { id -> if (app.loadingWhole[id] == true) Bar(t("Loading the whole article…"), { app.loadingWhole[id] = false }, busy = true) }
+    app.updates.offered?.let { v -> Bar(app.updates.about(v), { app.updates.close() }, app.updates.button, { app.updates.go() }) }
+    if (app.updates.asking) Ask(t("Android asks you once to let OfflinePress install its updates. Turn it on in the page that opens, then come back."), { app.updates.notAllowed() }) { app.updates.allow() }
     val left = app.note?.page?.let { it != app.stack.last() } == true
     if (left) LaunchedEffect(app.note) { app.note = null }
     val note = app.note.takeIf { !left }

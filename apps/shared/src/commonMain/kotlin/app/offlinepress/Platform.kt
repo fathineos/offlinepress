@@ -29,6 +29,17 @@ interface Platform {
     fun synced(text: String)
     /** Start [App.syncBySelf] at this time, also with the app closed; null: not any more. */
     fun syncAt(ms: Long?) {}
+    /** This app, where it may put in a newer version of itself; null: it can't. */
+    val version: Version? get() = null
+    /** GitHub's list of this app's versions. */
+    val releases: String get() = "https://api.github.com/repos/fathineos/offlinepress/releases?per_page=20"
+    /** False where nobody may turn that on, as on some work phones. */
+    val canInstall: Boolean get() = true
+    /** The system lets this app install its own updates; [askToInstall] opens the system's page for that. */
+    fun mayInstall() = false
+    fun askToInstall() {}
+    /** Puts in the newer version in [file]: the app ends. It returns when that didn't happen: why, or null if they said no. */
+    suspend fun install(file: Path): String? = null
     fun share(title: String, url: String)
     fun open(url: String)
     /** "28 Dec 2026, 14:05", or "Monday 28 December" for a day's heading. */

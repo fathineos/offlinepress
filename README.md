@@ -746,6 +746,11 @@ Recommended, search, podcasts and videos, picking episodes from a show's whole l
 tried whole when opened, and signing in. The admin area is the web one,
 shown inside the app to the admin (*Settings → Admin area*), signed in only while it's open.
 
+Once a day, when opened, it asks this repository's GitHub releases for a newer version (`android-v…`, with `offlinepress-<version>-<code>.apk`
+and its checksum) and offers it in the pop-up bar; *Settings → Check for updates* asks at once. It downloads and installs only when *Update* is pressed.
+Where it can't be installed from the app (not allowed, or Android refuses it), the bar says where to download it instead.
+Not in debug builds, nor when a store installed it. A fork must change the address in `Platform.kt`.
+
 Build it with Java 21 and the Android SDK (`ANDROID_HOME`): `cd apps && ./gradlew :android:assembleDebug`.
 `apps/test.sh` runs its tests, without a phone, and draws every screen to `apps/shared/build/screens/`.
 

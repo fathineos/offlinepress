@@ -26,7 +26,7 @@ data class Fetching(val got: Long, val size: Long, val hidden: Boolean = false) 
 }
 
 /** The app's state and what it can do; the screens only draw it. One for as long as the app runs. */
-private const val HOUR = 3600_000L
+internal const val HOUR = 3600_000L
 
 class App(val platform: Platform) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -73,6 +73,8 @@ class App(val platform: Platform) {
     /** The video over the whole screen. */
     var fullscreen by mutableStateOf(false)
 
+    val updates by lazy { Updates(this) }
+
     /** [ready], also with no screen: a snapshotFlow only hears of changes while there is one. */
     private val opened = CompletableDeferred<Unit>()
 
@@ -88,6 +90,7 @@ class App(val platform: Platform) {
             server = store.meta("server")?.also { api.base = it }
             ready = true; opened.complete(Unit)
             planSync()
+            scope.launch { updates.load() }
             if (server != null) { refresh(); picks.resume() }
             platform.whenOnline { scope.launch { if (server != null) { fetchLogos(); sendMine(); picks.resume() } } }
             store.changes.collectLatest {
@@ -191,7 +194,7 @@ class App(val platform: Platform) {
     private fun fetchLogos() = scope.launch { quietly { sync.logos(catalog) } }
     private var refreshed = 0L
     /** On the screen again: after an hour or more all of it, after a minute what the other devices read. */
-    fun cameBack() { if (server == null) return; if (now() - refreshed > HOUR) refresh() else if (now() - sent > 60_000) scope.launch { sendMine() } }
+    fun cameBack() { updates.cameBack(); if (server == null) return; if (now() - refreshed > HOUR) refresh() else if (now() - sent > 60_000) scope.launch { sendMine() } }
     /** The page the admin area opens at: "backup", or its first. */
     var adminTab = ""; private set
     fun openAdmin(tab: String = "") { adminTab = tab; go(Screen.Admin) }
@@ -563,7 +566,7 @@ class App(val platform: Platform) {
 
     /** Episodes being downloaded by hand, by id, and how far each is: it goes on while other pages are open. */
     val fetching = mutableStateMapOf<String, Fetching>()
-    private val fetches = HashMap<String, Job>()
+    internal val fetches = HashMap<String, Job>()
     private suspend fun stopFetches() { fetches.values.toList().forEach { it.cancelAndJoin() } }
     fun fetch(item: Item) {
         val id = item.id

@@ -62,5 +62,21 @@
   "Sync finished": "Ο συγχρονισμός ολοκληρώθηκε",
   "Also with the app closed. Android picks the moment. Without Wi-Fi, articles use mobile data": "Και με κλειστή την εφαρμογή. Το Android επιλέγει τη στιγμή. Χωρίς Wi-Fi, τα άρθρα χρησιμοποιούν δεδομένα κινητής",
   "Stop": "Διακοπή",
-  "Waiting for a connection": "Περιμένει σύνδεση"
+  "Waiting for a connection": "Περιμένει σύνδεση",
+  "Update": "Ενημέρωση",
+  "App": "Εφαρμογή",
+  "Check for updates": "Έλεγχος για ενημέρωση",
+  "Looking for a new version…": "Αναζήτηση νέας έκδοσης…",
+  "You have the latest version": "Έχετε την τελευταία έκδοση",
+  "Could not check for a new version. Please try again.": "Ο έλεγχος για νέα έκδοση δεν έγινε. Δοκιμάστε ξανά.",
+  "Android asks you once to let OfflinePress install its updates. Turn it on in the page that opens, then come back.": "Το Android ζητά μία φορά να επιτρέψετε στο OfflinePress να εγκαθιστά τις ενημερώσεις του. Ενεργοποιήστε το στη σελίδα που ανοίγει και επιστρέψτε.",
+  "Installing. The app closes; then open it again.": "Εγκατάσταση. Η εφαρμογή κλείνει· μετά ανοίξτε την ξανά.",
+  "The update could not be installed: {error}": "Η ενημέρωση δεν εγκαταστάθηκε: {error}",
+  "the file is damaged": "το αρχείο είναι κατεστραμμένο",
+  "App updates": "Ενημερώσεις εφαρμογής",
+  "OfflinePress was updated": "Το OfflinePress ενημερώθηκε",
+  "Press to open it": "Πατήστε για να ανοίξει",
+  "Version {version} is available at {address}": "Υπάρχει η έκδοση {version} στο {address}",
+  "Open": "Άνοιγμα",
+  "Version {version} is available": "Υπάρχει η έκδοση {version}"
 }

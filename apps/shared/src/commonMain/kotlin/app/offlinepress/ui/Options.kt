@@ -106,6 +106,11 @@ import kotlinx.coroutines.launch
             Hint(app.server?.substringAfter("://")?.trimEnd('/') ?: "")
             val leave = t("Use another server? Everything saved from this one is deleted from the device.")
             Link(t("Use another server")) { ask = leave to { app.leaveServer() } }
+            app.platform.version?.let { mine ->
+                val new = app.updates.found
+                Title(t("App"))
+                Panel { Option(t("Version {version}", "version" to mine.name), new?.let(app.updates::about), { if (new != null) app.updates.go() else app.updates.check(true) }) { Text(if (new != null) app.updates.button else t("Check for updates"), color = c.accent, fontSize = 14.sp) } }
+            }
             ask?.let { (text, yes) ->
                 Ask(text, { ask = null }) { ask = null; yes() }
             }

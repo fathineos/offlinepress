@@ -34,6 +34,17 @@ class Desk(override val dataDir: Path) : Platform {
     /** When the next sync by itself is asked for. */
     var next: Long? = null
     override fun syncAt(ms: Long?) { next = ms }
+    override var version: Version? = null
+    override var releases = ""
+    var allowed = true
+    override var canInstall = true
+    var asked = 0
+    override fun mayInstall() = allowed
+    override fun askToInstall() { asked++ }
+    /** What was handed over to be installed, and what the system says to it. */
+    val installed = mutableListOf<okio.ByteString>()
+    var refused: String? = null
+    override suspend fun install(file: Path): String? { installed += okio.FileSystem.SYSTEM.read(file) { readByteString() }; return refused }
     override fun share(title: String, url: String) { shared += url }
     override fun open(url: String) { opened += url }
     override fun date(ms: Long, language: String, dayOnly: Boolean) = java.text.SimpleDateFormat(if (dayOnly) "EEEE d MMMM" else "d MMM yyyy, HH:mm", java.util.Locale.forLanguageTag(language)).format(ms)

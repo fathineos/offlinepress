@@ -51,6 +51,9 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
     /** Is there an OfflinePress server at [address]? Its catalog, or an error. */
     suspend fun tryServer(address: String): SitesAnswer = json.decodeFromString(http.get { url(address + "api/sites") }.also { if (it.status.value != 200) throw HttpError(it.status.value) }.bodyAsText())
 
+    /** A page that isn't the server's: it isn't told who or what this is. */
+    suspend fun page(address: String): String = http.get { url(address); header(HttpHeaders.UserAgent, "OfflinePress-app") }.also { if (it.status.value != 200) throw HttpError(it.status.value) }.bodyAsText()
+
     suspend fun sites(): SitesAnswer = json.decodeFromString(get("api/sites"))
 
     suspend fun batch(cursors: Map<String, Long>): BatchAnswer =
