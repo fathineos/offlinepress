@@ -160,6 +160,11 @@ test('declining it, or the person taking it back', async () => {
   assert.equal(S.cancelRequest('eve', two)[0], 404, 'only their own');
   assert.equal(S.cancelRequest('ann', two)[0], 200);
   assert.deepEqual(S.requestsOf('ann').map((r) => [r.status, r.note]), [['declined', 'Closed down']]);
+  assert.equal(S.cancelRequest('eve', one)[0], 404);
+  assert.equal(S.cancelRequest('ann', one)[0], 200);
+  assert.deepEqual(S.requestsOf('ann'), [], 'dismissed: off their list');
+  const kept = S.listRequests(true).find((r) => r.id === one);
+  assert.deepEqual([kept.status, kept.note], ['dismissed', 'Closed down'], 'the admin keeps the answer');
   assert.equal(S.listRequests().length, 0);
 });
 

@@ -116,6 +116,7 @@ class SyncTest {
         val own = api.sites().sites.single { it.custom }; assertEquals("My Weekly", own.name)
         val me = api.me(); assertEquals(setOf("pending", "added", "declined"), me.requests.map { it.status }.toSet()); assertNotNull(me.sourceMax)
         api.cancelRequest(me.requests.first { it.status == "pending" }.id); assertTrue(api.me().requests.none { it.status == "pending" })
+        api.cancelRequest(me.requests.first { it.status == "declined" }.id); assertEquals(setOf("added"), api.me().requests.map { it.status }.toSet())
         val r = api.addSource("https://nowhere.example", false); assertNull(r.source); assertNotNull(r.error) // the test server reads nothing from outside
         assertEquals("url", api.addSource("nonsense", false).error)
         api.removeSource(own.id); assertTrue(api.sites().sites.none { it.custom })

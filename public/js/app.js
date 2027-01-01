@@ -2410,7 +2410,8 @@ function ownSources() {
     update(); // a request made or cancelled changes the room left
     const list = (account?.requests || []).filter((r) => r.status === 'pending' || r.status === 'declined');
     requests.replaceChildren(...(list.length ? [h('div', { class: 'panel own-sources' }, list.map((r) => {
-      const cancel = r.status === 'pending' ? h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+      const waits = r.status === 'pending';
+      const cancel = h('button', { class: waits ? 'linkbtn' : 'update-close', type: 'button', 'aria-label': waits ? null : t('Dismiss'), title: waits ? null : t('Dismiss'), onclick: async () => {
         cancel.disabled = true;
         try {
           const res = await fetch(`api/sources/requests/${r.id}`, { method: 'DELETE' });
@@ -2418,12 +2419,13 @@ function ownSources() {
           account = { ...account, requests: account.requests.filter((x) => x.id !== r.id) };
           await OPDB.setMeta('account', account);
           drawRequests();
-        } catch { cancel.disabled = false; toast(navigator.onLine ? t('Could not cancel it. Please try again.') : t('Cancelling needs a connection.')); }
-      } }, t('Cancel')) : null;
-      return h('div', { class: 'row' + (r.status === 'pending' ? ' pending' : '') },
-        r.status === 'pending' ? h('span', { class: 'pending-icon', title: t('Waiting for approval') }, svg(CLOCK)) : null,
+        } catch { cancel.disabled = false; toast(waits ? (navigator.onLine ? t('Could not cancel it. Please try again.') : t('Cancelling needs a connection.'))
+          : navigator.onLine ? t('Could not dismiss it. Please try again.') : t('Dismissing needs a connection.')); }
+      } }, waits ? t('Cancel') : '×');
+      return h('div', { class: 'row' + (waits ? ' pending' : '') },
+        waits ? h('span', { class: 'pending-icon', title: t('Waiting for approval') }, svg(CLOCK)) : null,
         h('span', { class: 'label' }, h('span', {}, r.input),
-          h('small', { class: r.status === 'declined' ? 'err' : '' }, r.status === 'pending' ? t('Waiting for approval')
+          h('small', { class: waits ? '' : 'err' }, waits ? t('Waiting for approval')
             : r.note ? t('Could not be added: {why}', { why: r.note }) : t('Could not be added'))),
         cancel);
     }))] : []));

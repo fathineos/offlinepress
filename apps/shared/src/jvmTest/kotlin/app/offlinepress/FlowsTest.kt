@@ -176,10 +176,26 @@ class FlowsTest {
             said = """{"source":"c00000002","name":"Hill Walks","limited":true}"""; there = true; press("Add anyway"); until("added") { "c00000002" in app.settings.sites }
             assertTrue(Regex("\"ignoreRobots\":\\s*true").containsMatchIn(sent.last())); assertEquals(listOf("Hill Walks"), app.ownSources.map { it.name }); assertTrue(app.note!!.text.startsWith("Added Hill Walks, with limited access")); app.stopSync()
             // One that needs a check by hand waits in the list, also after the next start.
-            said = """{"error":"nofeed","request":"r000000000001"}"""; type("fields.example"); press("Add source"); until("waits") { seen("Waiting for approval") }; assertEquals(listOf("fields.example"), app.requests.map { it.input })
+            said = """{"error":"nofeed","request":"r000000000001"}"""; type("fields.example"); press("Add source"); until("waits") { seen("Waiting for approval") }; shot("55-waits"); assertEquals(listOf("fields.example"), app.requests.map { it.input })
             assertFalse(app.sourcesFull); said = """{"error":"nofeed","request":"r000000000002"}"""; type("woods.example"); press("Add source"); until("full") { app.sourcesFull }; draw(); assertTrue(seen("You have 3 of 3 sources")); assertTrue(seen("Limit reached")); shot("49-sources-full")
             val again = App(desk); until("opened again") { again.ready }; assertEquals("u2", again.user?.id); again.scope.cancel()
             desk.net = Connection.OFFLINE; assertEquals("Adding a source needs a connection.", app.addSource("x.example").text)
+        }
+    }
+
+    /** A link that was declined stays under their sources until they dismiss it; not without a connection. */
+    @Test fun dismissesADeclinedLink() {
+        var there = true; var works = false // until then the test server says no: nobody is signed in there
+        test(answers = { path, _ -> when (path) {
+            "/api/me" -> """{"signIn":true,"user":{"id":"u3"},"requests":[${if (there) """{"id":"r000000000003","input":"https://lakes.example/","status":"declined","note":"The site asks not to be read by apps."}""" else ""}]}"""
+            "/api/sources/requests/r000000000003" -> if (works) { there = false; """{"ok":true}""" } else null
+            else -> null
+        } }) {
+            app.go(Screen.Options); until("declined") { seen("Could not be added: The site asks not to be read by apps.") }; shot("54-declined")
+            desk.net = Connection.OFFLINE; press("Dismiss"); until("offline") { app.note?.text == "Dismissing needs a connection." }; assertEquals(1, app.requests.size)
+            desk.net = Connection.WIFI; app.note = null; draw(); press("Dismiss"); until("refused") { app.note?.text == "Could not dismiss it. Please try again." }; assertEquals(1, app.requests.size)
+            works = true; app.note = null; draw(); press("Dismiss"); until("gone") { app.requests.isEmpty() }; draw(); assertFalse(seen("https://lakes.example/"))
+            val again = App(desk); until("opened again") { again.ready }; assertEquals("u3", again.user?.id); assertTrue(again.requests.isEmpty()); again.scope.cancel()
         }
     }
 

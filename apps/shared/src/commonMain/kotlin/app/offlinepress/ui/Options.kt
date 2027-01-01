@@ -13,8 +13,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -201,17 +203,18 @@ import kotlinx.coroutines.launch
         }
         asked.forEachIndexed { i, r ->
             if (i > 0 || own.isNotEmpty()) Line()
-            OwnRow(r.input, if (r.status == "pending") t("Cancel") else null, r.id !in gone, { remove(r.id) { app.cancelRequest(r) } }) {
+            OwnRow(r.input, if (r.status == "pending") t("Cancel") else t("Dismiss"), r.id !in gone, { remove(r.id) { app.cancelRequest(r) } }, if (r.status == "pending") null else Icons.close, waits = r.status == "pending") {
                 if (r.status == "pending") Hint(t("Waiting for approval"), size = 12.sp)
                 else Hint(r.note?.let { t("Could not be added: {why}", "why" to it) } ?: t("Could not be added"), color = c.accent, size = 12.sp)
             }
         }
     }
 }
-@Composable private fun OwnRow(name: String, action: String?, enabled: Boolean, run: () -> Unit, below: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text(name, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); below() }
-        if (action != null && enabled) Link(action, onClick = run)
+@Composable private fun OwnRow(name: String, action: String, enabled: Boolean, run: () -> Unit, icon: ImageVector? = null, waits: Boolean = false, below: @Composable () -> Unit) =
+    Row(Modifier.fillMaxWidth().background(if (waits) c.info else Color.Transparent).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        if (waits) Icon(Icons.clock, null, Modifier.size(20.dp), tint = c.muted)
+        Column(Modifier.weight(1f)) { Text(name, color = if (waits) c.muted else c.ink, fontStyle = if (waits) FontStyle.Italic else null, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); below() }
+        if (icon != null) IconBtn(icon, action, c.muted, enabled, Modifier.align(Alignment.Top).offset(x = 12.dp, y = (-9).dp), run) else if (enabled) Link(action, onClick = run)
     }
 
 @Composable private fun Field(value: String, set: (String) -> Unit, hint: String, type: KeyboardType, ok: Boolean, label: String, icon: ImageVector = Icons.send, enabled: Boolean = true, go: () -> Unit) =

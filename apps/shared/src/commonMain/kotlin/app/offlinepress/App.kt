@@ -446,7 +446,9 @@ class App(val platform: Platform) {
     }
     suspend fun cancelRequest(r: Request) {
         try { api.cancelRequest(r.id); requests = requests.filter { it.id != r.id }; keepAccount() } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            say(if (platform.connection() == Connection.OFFLINE) t("Cancelling needs a connection.") else t("Could not cancel it. Please try again."))
+            val off = platform.connection() == Connection.OFFLINE
+            say(if (r.status == "pending") (if (off) t("Cancelling needs a connection.") else t("Could not cancel it. Please try again."))
+                else if (off) t("Dismissing needs a connection.") else t("Could not dismiss it. Please try again."))
         }
     }
 

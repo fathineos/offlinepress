@@ -62,6 +62,7 @@ object Icons {
     val down = line("M7.5 13.5l3.6 6.8a1.9 1.9 0 0 0 3.3-1.6l-1-4.2h5.2a2 2 0 0 0 2-2.4l-1.3-6.2a2 2 0 0 0-2-1.6H7.5zM3.5 13.5h4V4.3h-4z")
     val plus = line("M12 5v14M5 12h14")
     val list = line("M4 6h16M4 12h16M4 18h16")
+    val clock = line("M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7.5V12l3 2")
     val close = line("M6 6l12 12M18 6L6 18")
     val send = line("M4 12l16-7-6 15-3-6.5z")
     val full = line("M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5")

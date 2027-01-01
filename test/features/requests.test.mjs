@@ -183,3 +183,31 @@ feature('requests: the icon row fits on one line', { locale: 'el-GR' }, async (a
   }
   await signOut(app);
 });
+
+// One that was declined stays in the person's Settings until they dismiss it, on all their devices.
+feature('requests: a declined one is dismissed', async (app) => {
+  const { page, go, shot, context } = app;
+  await signIn(app, 'reader@example.com');
+  const row = page.locator('.own-requests .row', { hasText: 'lakes.example' });
+  await row.getByText('Could not be added: The site asks not to be read by apps.').waitFor();
+  const dismiss = row.getByRole('button', { name: 'Dismiss' });
+  await dismiss.scrollIntoViewIfNeeded();
+  await shot('request-dismiss');
+  await context.setOffline(true);
+  await dismiss.click();
+  await page.getByText('Dismissing needs a connection.').waitFor();
+  assert.ok(await dismiss.isEnabled(), 'still there, to try again');
+  await context.setOffline(false);
+  await page.route('**/api/sources/requests/*', (r) => r.abort());
+  await dismiss.click();
+  await page.getByText('Could not dismiss it. Please try again.').waitFor();
+  await page.unroute('**/api/sources/requests/*');
+  await dismiss.click();
+  await row.waitFor({ state: 'detached' });
+  await signOut(app);
+  await signIn(app, 'reader@example.com');
+  await page.locator('.own-requests').waitFor({ state: 'attached' });
+  assert.ok(!(await page.evaluate(async () => (await (await fetch('api/me')).json()).requests)).some((r) => r.input.includes('lakes')), 'the server knows');
+  assert.equal(await row.count(), 0);
+  await signOut(app);
+});

@@ -409,7 +409,7 @@ home page is behind a challenge may still have an open feed. Then:
   needs a check by hand and lists it as *Waiting for approval* (they can cancel it); waiting
   ones count toward the 10. Added, the app turns it on and a notice says what they asked for, what was added and your message,
   with *Download*, until they close it; declined, it shows the
-  note for 30 days.
+  note for 30 days, or until they press *Dismiss*.
 - The first fetch runs at once; then it's fetched with the rest.
 - Every `fetch()` the server makes (feeds, articles, pictures, episodes) goes to public
   addresses only: private, local and Tailscale ranges are refused, redirects included, so a

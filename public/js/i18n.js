@@ -538,6 +538,8 @@
     'It needs a check by hand: we’ve asked for it, and it will be added here if it can be.': 'Χρειάζεται έλεγχο με το χέρι: το ζητήσαμε, και θα προστεθεί εδώ αν γίνεται.',
     'Could not cancel it. Please try again.': 'Δεν ακυρώθηκε. Δοκιμάστε ξανά.',
     'Cancelling needs a connection.': 'Η ακύρωση χρειάζεται σύνδεση.',
+    'Could not dismiss it. Please try again.': 'Δεν έφυγε από τη λίστα. Δοκιμάστε ξανά.',
+    'Dismissing needs a connection.': 'Η απόρριψη χρειάζεται σύνδεση.',
     'Waiting for approval': 'Αναμένει έγκριση',
     'Could not be added: {why}': 'Δεν μπόρεσε να προστεθεί: {why}',
     'Could not be added': 'Δεν μπόρεσε να προστεθεί',

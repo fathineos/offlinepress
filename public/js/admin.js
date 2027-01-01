@@ -197,7 +197,7 @@ function choose(title, text, pick, go) {
  */
 function requestParts({ requests: list, failures = [], helper }) {
   const pending = list.filter((r) => r.status === 'pending'), done = list.filter((r) => r.status !== 'pending');
-  const STATUS = { added: t('Added'), declined: t('Declined'), cancelled: t('Cancelled by them') };
+  const STATUS = { added: t('Added'), declined: t('Declined'), dismissed: t('Declined'), cancelled: t('Cancelled by them') };
   const card = (r) => {
     const msg = h('p', { class: 'err', role: 'alert' });
     const link = h('input', { type: 'text', inputmode: 'url', value: r.input, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('Link or feed to add') });

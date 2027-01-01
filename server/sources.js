@@ -61,6 +61,7 @@ const q = {
   pendingCount: db.prepare("SELECT count(*) n FROM source_requests WHERE user_id = ? AND status = 'pending'"),
   resolve: db.prepare('UPDATE source_requests SET status = ?, source_id = ?, note = ?, resolved_at = ? WHERE id = ?'),
   // Theirs: waiting, and what became of the others in the last 30 days.
+  dismiss: db.prepare("UPDATE source_requests SET status = 'dismissed' WHERE id = ?"),
   requestsOf: db.prepare(`SELECT id, input, status, source_id, note, created_at, resolved_at FROM source_requests
     WHERE user_id = ? AND (status = 'pending' OR (status IN ('added', 'declined') AND resolved_at > ?)) ORDER BY created_at DESC`),
   requests: db.prepare(`SELECT r.*, (SELECT count(*) FROM user_sources u WHERE u.user_id = r.user_id) AS has
@@ -706,11 +707,12 @@ export function requestsOf(userId) {
   return q.requestsOf.all(userId, Date.now() - 30 * 86400e3).map((r) => (r.source_id ? { ...r, name: names.get(r.source_id) } : r));
 }
 
-/** DELETE /api/sources/requests/<id>: the person no longer wants it. */
+/** DELETE /api/sources/requests/<id>: the person no longer wants it, or has seen that it was declined. */
 export function cancelRequest(userId, id) {
   const r = q.request.get(id);
   if (!r || r.user_id !== userId) return [404, { error: 'notfound' }];
   if (r.status === 'pending') q.resolve.run('cancelled', null, null, Date.now(), id);
+  else if (r.status === 'declined') q.dismiss.run(id); // out of their list; the admin keeps the answer
   return [200, { ok: true }];
 }
 

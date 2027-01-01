@@ -132,7 +132,7 @@ db.exec(`
   );
   -- Links the server couldn't add by itself, waiting for the admin: they find the
   -- feed (by hand, or with their Claude) and add it for that person, or decline.
-  -- status: pending, added (source_id), declined (note), cancelled (by the person).
+  -- status: pending, added (source_id), declined (note), dismissed (declined, and off the person's list), cancelled (by the person).
   CREATE TABLE IF NOT EXISTS source_requests (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,

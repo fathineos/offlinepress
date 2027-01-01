@@ -532,6 +532,7 @@ body.shared .reader-foot .brand-accent { color: var(--accent); }
 .try-tag { font-style: italic; font-size: .82rem; color: var(--muted); }
 .own-tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--info-bg); color: var(--muted); font-size: .72rem; font-weight: 500; vertical-align: 2px; white-space: nowrap; }
 .own-requests .row small.err { color: var(--accent); }
+.own-requests .update-close { flex: none; width: 44px; height: 44px; align-self: flex-start; margin: -12px -16px -12px 0; padding: 0; } /* the row's corner */
 .own-requests .row.pending { background: var(--info-bg); color: var(--muted); }
 .own-requests .row.pending .label > span:first-child { font-style: italic; }
 .own-requests .pending-icon { display: inline-flex; flex: none; color: var(--muted); }
