@@ -41,3 +41,53 @@ feature('reading: swipe left opens the next, swipe right stars', { sources: ['mo
   await page.waitForFunction((h) => location.hash !== h, first);
   assert.match(await hash(page), /^#\/a\//);
 });
+
+// The line under the top bar: how much of the article is read.
+const line = (page) => page.evaluate(() => { const l = document.getElementById('read-line'); return l.hidden ? null : +getComputedStyle(l).getPropertyValue('--done'); });
+const scrollTo = async (page, y) => { await page.evaluate((y) => window.scrollTo(0, y), y); await page.waitForTimeout(120); };
+/** Where the end of the text comes on the screen. */
+const textEnd = (page) => page.evaluate(() => document.querySelector('.content').getBoundingClientRect().bottom + scrollY - innerHeight);
+
+feature('reading: a line shows how much is read', { sources: ['morning', 'talks'] }, async ({ page, go, articles, shot }) => {
+  assert.equal(await line(page), null, 'none on the list');
+  const all = await articles();
+  await go('#/a/' + all.find((a) => !a.media).id);
+  await page.waitForSelector('.reader h1');
+  await page.waitForFunction(() => [...document.querySelectorAll('.reader img')].every((i) => i.complete));
+  await page.waitForTimeout(200);
+  assert.equal(await line(page), 0);
+  await scrollTo(page, await textEnd(page) / 2);
+  const half = await line(page);
+  assert.ok(half > 0.45 && half < 0.55, 'half: ' + half);
+  await shot('read-line');
+  // Larger text: the same place is less of it, without a scroll.
+  await page.evaluate(() => document.documentElement.style.setProperty('--fs', 1.6));
+  await page.waitForTimeout(200);
+  assert.ok(await line(page) < half);
+  await scrollTo(page, Math.ceil(await textEnd(page)) + 1);
+  assert.equal(await line(page), 1, 'the end of the text, not of the page');
+  // The next one starts from nothing.
+  await page.locator('.reader-tools.bottom button').last().click();
+  await page.waitForFunction(() => scrollY === 0);
+  await page.waitForTimeout(300);
+  assert.equal(await line(page), 0);
+  // One that fits the screen, an episode, and the list have none.
+  await page.evaluate(() => { document.querySelector('.content').innerHTML = '<p>Short.</p>'; });
+  await page.waitForTimeout(200);
+  assert.equal(await line(page), null, 'it fits');
+  await go('#/a/' + all.find((a) => a.media).id);
+  await page.waitForSelector('.reader h1');
+  await scrollTo(page, 50);
+  assert.equal(await line(page), null, 'an episode');
+  await go('#/');
+  await scrollTo(page, 200);
+  assert.equal(await line(page), null, 'the list');
+});
+
+feature('reading: the line in dark', { sources: ['morning'], colorScheme: 'dark' }, async ({ page, shot }) => {
+  await page.locator('.item a').first().click();
+  await page.waitForSelector('.reader h1');
+  await scrollTo(page, 700);
+  assert.ok(await line(page) > 0);
+  await shot('read-line-dark');
+});

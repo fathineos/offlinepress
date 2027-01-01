@@ -86,7 +86,8 @@ news sites directly (CORS blocks it).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item marks it read;
   the reader's ✓ marks it unread again.
 - **In an article,** swipe left (or ›) marks it read and opens the next unread one; swipe right stars it. An animated
-  arrow shows the swipe once. The row of buttons (back, text size, star, share, …) is at the top and again at the end.
+  arrow shows the swipe once. A line under the top bar fills as you read, up to the end of the text (not when it all fits on
+  the screen, nor for episodes). The row of buttons (back, text size, star, share, …) is at the top and again at the end.
 - In *Settings* you turn sources on. Each shows about how much storage it needs with the current settings
   (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes), and once
   it's synced, what it really takes on the device, and how many of the articles within your "Keep articles for" time are

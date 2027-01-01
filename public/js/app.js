@@ -618,6 +618,7 @@ async function render() {
   searchBtn.title = r.name === 'search' ? t('Close search') : t('Search articles and sources') + (matchMedia('(hover: hover) and (pointer: fine)').matches ? ` · ${SEARCH_KEY}` : '');
   adminCode?.stop();
   $markAllBtn.hidden = r.name !== 'home'; // ✓✓ only makes sense on the list
+  if (r.name !== 'article') followReading(null);
   if (r.name === 'article') await renderArticle(r.id, opened);
   else if (r.name === 'sites') await renderSites();
   else if (r.name === 'admin') await renderAdmin(r.tab);
@@ -638,6 +639,32 @@ async function dropFinished() {
   return OPSync.deleteFinished(open);
 }
 window.addEventListener('hashchange', render);
+
+/**
+ * The line under the top bar: how much of an open article has been read. Full when the end
+ * of its text is on the screen; none when the text fits it, or for an episode.
+ */
+let readText = null, readDue = false;
+const $readLine = document.getElementById('read-line');
+const readSize = new ResizeObserver(() => paintReadLine()); // pictures arrive, the text size changes
+function paintReadLine() {
+  if (readDue) return;
+  readDue = true;
+  requestAnimationFrame(() => {
+    readDue = false;
+    const far = readText?.isConnected ? readText.getBoundingClientRect().bottom + scrollY - innerHeight : 0;
+    $readLine.hidden = far < 1;
+    if (far >= 1) $readLine.style.setProperty('--done', Math.min(1, Math.max(0, scrollY / far)).toFixed(4));
+  });
+}
+function followReading(text) {
+  readSize.disconnect();
+  readText = text;
+  if (text) readSize.observe(text);
+  paintReadLine();
+}
+addEventListener('scroll', paintReadLine, { passive: true });
+addEventListener('resize', paintReadLine);
 
 /* ---------- home: article list ---------- */
 
@@ -1139,6 +1166,7 @@ async function renderArticle(id, opened = false) {
   hideBroken($view);
   swipeHint(reader);
   scrollTo(0, 0);
+  followReading(a.media ? null : content);
 }
 
 /** Open the share sheet (or copy) for a link; needs a fresh tap. */

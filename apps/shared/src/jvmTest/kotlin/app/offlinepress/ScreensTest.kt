@@ -185,6 +185,29 @@ class ScreensTest {
         until("loaded") { app.store.has(all.first()) }; shot("35-images-loaded")
     }
 
+    /** The line under the article's bar: from nothing to full at the end of the text; none for one that fits, or an episode. */
+    @Test fun howMuchIsRead() = test {
+        until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "talks"), true); until("synced") { app.note?.stays == true && app.progress == null }
+        app.store.add(listOf(Article("5".repeat(24), "morning", "Short", content = "<p>Short.</p>", publishedAt = now()))); until("here") { app.items.any { it.id.startsWith("5555") } }
+        app.home(); app.note = null; shot("home")
+        // How far the accent goes, along the bar's lower edge.
+        fun line(): Double { val b = Bitmap.makeFromImage(scene.render(System.nanoTime())); val y = (56 * 2.75).toInt() - 2
+            fun red(x: Int) = b.getColor(x, y).let { (it shr 16 and 255) - (it and 255) > 90 }
+            return (0 until b.width).takeWhile(::red).size.toDouble() / b.width }
+        suspend fun drag(by: Float) { scene.sendPointerEvent(PointerEventType.Press, Offset(500f, 1800f), type = PointerType.Touch)
+            for (i in 1..10) { scene.sendPointerEvent(PointerEventType.Move, Offset(500f, 1800f - by * i / 10), type = PointerType.Touch); scene.render(System.nanoTime()); delay(16) }
+            repeat(4) { delay(60); scene.sendPointerEvent(PointerEventType.Move, Offset(500f, 1800f - by), type = PointerType.Touch); scene.render(System.nanoTime()) } // held still: no fling
+            scene.sendPointerEvent(PointerEventType.Release, Offset(500f, 1800f - by), type = PointerType.Touch); shot("home", 3) }
+        app.go(Screen.Read(app.items.first { it.article.siteId == "morning" && it.article.media == null && !it.id.startsWith("5555") }.id)); shot("read-0", 20); assertEquals(0.0, line())
+        val seen = mutableListOf(0.0)
+        for (n in 1..30) { drag(700f); seen += line(); if (n == 3) shot("read-line"); if (seen.last() == 1.0) break }
+        assertEquals(1.0, seen.last(), "full at the end: $seen"); assertTrue(seen.size > 4, "$seen")
+        seen.zipWithNext().forEach { (a, b) -> assertTrue(b > a && b - a < .5, "it only grows, bit by bit: $seen") }
+        app.back(); shot("home"); app.go(Screen.Read("5".repeat(24))); shot("read-short"); assertEquals(0.0, line())
+        app.back(); shot("home"); app.go(Screen.Read(app.items.first { it.article.media != null }.id)); shot("home"); drag(300f); assertEquals(0.0, line())
+        for (f in listOf("home", "read-0", "read-short")) File(shots, "$f.png").delete()
+    }
+
     @Test fun limitedArticlesWhole() = test {
         val art = "c".repeat(24); var asked = 0; var state = "blocked"
         val site = standIn { path, _ -> if (path != "/api/article/full") return@standIn null; Thread.sleep(2500); asked++; if (state == "full") """{"state":"full","article":{"id":"$art","siteId":"c000000c0","title":"The week in gardens","content":"<p>Short.</p><p>And the whole of the rest.</p>","url":"https://weekly.example/c","publishedAt":${now()},"fetchedAt":${now()}}}""" else """{"state":"$state"}""" }

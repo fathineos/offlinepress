@@ -53,6 +53,10 @@ main { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; outline: none; }
   color: #fff; background: #c2410c;
 }
 .bar-actions { display: flex; gap: 4px; }
+/* How far an article is read: fills the bar's lower edge. */
+.read-line { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--faint); pointer-events: none; }
+.read-line::after { content: ''; display: block; height: 100%; background: var(--accent); transform: scaleX(var(--done, 0)); transform-origin: left; }
+.read-line[hidden] { display: none; }
 @media (max-width: 340px) { .bar-actions { gap: 0; } } /* four buttons beside the name */
 .icon-btn {
   display: inline-grid; place-items: center; width: 44px; height: 44px;
