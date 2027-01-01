@@ -327,7 +327,7 @@
     'Tap sync to download articles from your sites.': 'Πατήστε συγχρονισμό για να κατέβουν άρθρα από τους ιστότοπούς σας.',
     'Text size': 'Μέγεθος γραμμάτων',
     'Stress-free': 'Stress-free',
-    'Hides the unread totals. Each source still shows its own': 'Κρύβει τα σύνολα των αδιάβαστων. Κάθε πηγή δείχνει ακόμη τα δικά της',
+    'Hides how many unread you have': 'Κρύβει πόσα αδιάβαστα έχετε',
     'The full list of episodes needs a connection.': 'Η πλήρης λίστα επεισοδίων χρειάζεται σύνδεση.',
     'The server couldn’t get it: {error}': 'Ο διακομιστής δεν μπόρεσε να το φέρει: {error}',
     'The server doesn’t list it any more.': 'Ο διακομιστής δεν το έχει πια στη λίστα.',

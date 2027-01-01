@@ -84,7 +84,7 @@ There is also an **Android app**: its APK is on the [releases page](https://gith
   saved something from each source (`source_downloads`). `GET /api/stats` returns the numbers
   (to the admin, or with `Authorization: Bearer <ADMIN_TOKEN>`, as the deploy check does; 403 otherwise).
 - **Home:** chips for Unread, Starred, Recommended, Articles, Podcasts and Video, and under them a row
-  with a round icon per source (two letters of its name without one), each with its unread count (*Stress-free* in *Settings* hides the totals and keeps each source's number). The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
+  with a round icon per source (two letters of its name without one), each with its unread count (*Stress-free* in *Settings* hides these numbers). The list shows unread items. On a type or site chip, *Include read* shows read ones too, dimmed.
   Starred ones are also under *Starred*. Swipe a row right to star it and left to mark it read
   (it leaves the list, with Undo, unless read items are included).
   On a keyboard, `s` and `r` do the same on the focused row. Opening an item marks it read;

@@ -90,15 +90,15 @@ class FlowsTest {
         delay(300); assertEquals(app.items, app.store.items(), "as stored")
     }
 
-    /** Stress-free: no totals on the list, nor in what it says; each source keeps its own number. */
+    /** Stress-free: no numbers on the list, nor in what it says; everything else as before. */
     @Test fun stressFree() = test("morning", "evening") {
         val numbers = { words().filter { it.toIntOrNull() != null } }
         assertTrue(numbers().isNotEmpty()); press("Settings"); shot("52-stress-free-setting"); press("Stress-free"); assertTrue(app.settings.stressFree)
-        app.back(); until("only each source's") { seen("Unread") && !seen("Stress-free") && numbers().sorted() == listOf("4", "6") }; shot("53-stress-free")
-        press("Morning Paper"); assertEquals(setOf("morning"), app.shown().map { it.article.siteId }.toSet()); assertEquals(listOf("4", "6"), numbers().sorted())
+        app.back(); until("no numbers") { seen("Unread") && !seen("Stress-free") && numbers().isEmpty() }; shot("53-stress-free")
+        press("Morning Paper"); assertEquals(setOf("morning"), app.shown().map { it.article.siteId }.toSet()); assertEquals(emptyList(), numbers())
         press("Mark all as read"); assertEquals("Marked as read", app.note?.text); assertTrue(app.shown().isEmpty()); press("UNDO"); assertTrue(app.shown().isNotEmpty())
         delay(200); val again = App(desk); until("opened again") { again.ready }; assertTrue(again.settings.stressFree); again.scope.cancel()
-        app.save(app.settings.copy(stressFree = false)); until("back") { "10" in numbers() }
+        app.save(app.settings.copy(stressFree = false)); until("back") { numbers().isNotEmpty() }
     }
 
     @Test fun anArticle() = test("morning") {

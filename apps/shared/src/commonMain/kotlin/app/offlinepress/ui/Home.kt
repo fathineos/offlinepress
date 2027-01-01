@@ -130,11 +130,12 @@ private fun dayLabel(app: App, day: Long): String {
 @Composable private fun Circles(app: App, all: List<Item>) {
     val under = { i: Item -> when (app.chip) { "unread" -> true; "starred" -> i.starred; "recommended" -> i.id in app.votes.recommended; else -> i.article.kind == app.chip } }
     val counts = remember(all, app.chip, app.withRead, app.votes.recommended) { all.filter(under).groupBy { it.article.siteId }.mapValues { (_, l) -> l.count { app.chip == "starred" || app.withRead || !it.read } } }
+    val number = { n: Int -> if (app.settings.stressFree) 0 else n } // 0 isn't shown
     val ids = counts.keys.sortedBy { id -> KINDS.indexOfFirst { it.first == app.site(id)?.kind } }
     if (app.source == null && (ids.isEmpty() || all.distinctBy { it.article.siteId }.size < 2)) return
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        item { Circle(t("All"), if (app.settings.stressFree) 0 else counts.values.sum() /* 0 isn't shown */, app.source == null, { app.source = null }) { Box(Modifier.fillMaxSize().background(c.card).border(1.dp, c.faint, CircleShape), Alignment.Center) { Icon(Icons.list, null, Modifier.size(22.dp)) } } }
-        items(ids, { it }) { id -> Circle(app.site(id)?.label ?: id, counts[id] ?: 0, app.source == id, { app.source = if (app.source == id) null else id }) { Face(app, id) } }
+        item { Circle(t("All"), number(counts.values.sum()), app.source == null, { app.source = null }) { Box(Modifier.fillMaxSize().background(c.card).border(1.dp, c.faint, CircleShape), Alignment.Center) { Icon(Icons.list, null, Modifier.size(22.dp)) } } }
+        items(ids, { it }) { id -> Circle(app.site(id)?.label ?: id, number(counts[id] ?: 0), app.source == id, { app.source = if (app.source == id) null else id }) { Face(app, id) } }
     }
 }
 

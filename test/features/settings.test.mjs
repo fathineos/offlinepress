@@ -62,21 +62,18 @@ feature('settings: turning a source off keeps what is starred', { sources: ['mor
   assert.deepEqual((await articles()).map((x) => x.id), [a.id]);
 });
 
-feature('settings: stress-free hides the unread totals, not each source’s own', { sources: ['morning', 'evening', 'talks'] }, async ({ page, go, shot, articles }) => {
-  // The totals: the chips' and the first circle's, "All".
-  const digits = async (at) => (await page.locator(at).allInnerTexts()).join(' ').match(/\d+/g) || [];
-  const numbers = () => digits('.chip, .source:first-child');
-  const each = () => digits('.source:not(:first-child)');
+feature('settings: stress-free hides how many are unread', { sources: ['morning', 'evening', 'talks'] }, async ({ page, go, shot, articles }) => {
+  const numbers = async () => (await page.locator('.chip, .source').allInnerTexts()).join(' ').match(/\d+/g) || [];
   const stressFree = page.locator('label.row', { hasText: 'Stress-free' }).locator('input');
   assert.ok((await numbers()).length, 'there unless asked');
   await go('#/sites'); assert.equal(await stressFree.isChecked(), false);
   await stressFree.scrollIntoViewIfNeeded(); await stressFree.click(); await shot('stress-free-setting');
-  await go('#/'); await page.waitForSelector('.item'); assert.deepEqual(await numbers(), []); assert.deepEqual(await each(), ['6', '4', '1']);
+  await go('#/'); await page.waitForSelector('.item'); assert.deepEqual(await numbers(), []);
   await page.reload(); await page.waitForSelector('.item'); assert.deepEqual(await numbers(), [], 'kept'); await shot('stress-free');
   // The rest works as before, and says no number either.
   await page.locator('.source', { hasText: 'Morning' }).click(); await page.waitForFunction(() => document.querySelectorAll('.item').length === 6);
   assert.deepEqual(await numbers(), []);
-  await page.locator('.item a').first().focus(); await page.keyboard.press('r'); await page.waitForFunction(() => document.querySelectorAll('.item').length === 5); assert.deepEqual(await numbers(), []); assert.equal((await each())[0], '5', 'goes down as you read');
+  await page.locator('.item a').first().focus(); await page.keyboard.press('r'); await page.waitForFunction(() => document.querySelectorAll('.item').length === 5); assert.deepEqual(await numbers(), []);
   await page.getByRole('button', { name: 'Mark all as read' }).click();
   const note = page.locator('.note-bar[data-kind=brief]', { hasText: 'Marked as read' }); await note.getByText('Undo').waitFor(); assert.doesNotMatch(await note.innerText(), /\d/);
   await page.waitForFunction(() => !document.querySelector('.item')); assert.equal((await articles()).filter((a) => a.read).length, 6);

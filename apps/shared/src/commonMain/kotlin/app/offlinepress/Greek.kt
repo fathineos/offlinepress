@@ -92,7 +92,7 @@ internal val GREEK: Map<String, String> = mapOf(
     "Forward 30 seconds" to "Μπροστά 30 δευτερόλεπτα",
     "Full screen" to "Πλήρης οθόνη",
     "Getting articles…" to "Λήψη άρθρων…",
-    "Hides the unread totals. Each source still shows its own" to "Κρύβει τα σύνολα των αδιάβαστων. Κάθε πηγή δείχνει ακόμη τα δικά της",
+    "Hides how many unread you have" to "Κρύβει πόσα αδιάβαστα έχετε",
     "High" to "Υψηλή",
     "Importing: its first articles are on their way…" to "Εισαγωγή: τα πρώτα άρθρα του έρχονται…",
     "Importing: its first episodes are on their way. Videos can take a few minutes." to "Εισαγωγή: τα πρώτα επεισόδια έρχονται. Τα βίντεο μπορεί να χρειαστούν μερικά λεπτά.",
