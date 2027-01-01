@@ -588,8 +588,8 @@ small.importing .pending-icon svg { width: 15px; height: 15px; fill: none; strok
 .ep-text .ep-open { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--accent); }
 .ep-text .ep-open svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Log and Make default: small links side by side; an open log's lines under them. */
-.admin .row-actions { display: flex; gap: 18px; align-items: baseline; margin-top: 2px; }
-.admin .row-actions .linkbtn { font-size: .82rem; padding: 2px 0; }
+.admin .row-actions { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: baseline; margin-top: 2px; }
+.admin .row-actions .linkbtn { font-size: .82rem; padding: 2px 0; white-space: nowrap; }
 /* Admin, Sources: add a default source, above the list. */
 .admin .admin-add { margin: 0 0 18px; }
 .chat { margin: 0 0 18px; }

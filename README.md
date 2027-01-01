@@ -296,7 +296,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   from then on under the same id (phones keep what they have), out of everyone's own list and
   limit (`custom_sources.shared`). One whose feed `sources.json` brings too is folded into that
   entry: its row and data go, and `api/sites` lists the move (`moved`, old id → new)
-  so phones switch their choice over. *Log* opens its last 200 lines (`source_log`, 60 days): runs
+  so phones switch their choice over. *Logs* opens its last 200 lines (`source_log`, 60 days): runs
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
 
@@ -399,7 +399,7 @@ home page is behind a challenge may still have an open feed. Then:
   with Chromium after a blocked plain try (`server/browser.js`: the same user agent, no
   disguise, no pictures, media or other sites' requests). A slow background crawl does the same for
   those sites' newest articles nobody opened yet (of the last `CRAWL_DAYS`); its tries show in the
-  source's *Log* as *Background crawl*. How often: [*Rate limits*](#rate-limits).
+  source's *Logs* as *Background crawl*. How often: [*Rate limits*](#rate-limits).
 - A feed whose items are mostly audio is a podcast. The server keeps the newest 3 episodes of podcasts
   and channels people add.
 - A feed a default already has is that source (the app turns it on). A feed someone added
@@ -567,7 +567,7 @@ Chromium is only for sites that agreed to it: *Permit crawling* in the admin are
 For downloads, "site" is youtube.com for videos, and for podcasts the host of the audio files, so shows
 on the same host share one limit (`server/throttle.js`). At the limit:
 
-- the **nightly run** leaves the rest for its next go, an hour later the same night (*Log* says "later");
+- the **nightly run** leaves the rest for its next go, an hour later the same night (*Logs* says "later");
 - a **device's request** waits for its turn;
 - an **article** someone opened stays a teaser for now and isn't counted as tried; the app asks again later.
 

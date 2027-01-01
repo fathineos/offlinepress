@@ -57,3 +57,27 @@ feature('admin: a source’s icon, name and description are edited in its row', 
     await page.evaluate(async (w) => { await fetch('api/admin/sources/evening', { method: 'POST', body: JSON.stringify({ name: w.name, short: w.short, description: w.description }) }); await fetch('api/admin/sources/evening/logo', { method: 'DELETE' }); }, was);
   }
 });
+
+feature('admin: a source’s logs open under it, and its links fit on a line in Greek', { sources: ['morning'] }, async ({ page, go, shot }) => {
+  await go('#/sites');
+  await page.fill('input[type=email]', 'test@example.com');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.account-card');
+  // One of them as if somebody had added it: with "Make default" beside.
+  await page.route('**/api/admin/sources', async (r) => { const res = await r.fetch(), all = await res.json(); for (const s of all.sources) if (s.id === 'evening') Object.assign(s, { custom: true, accounts: 1 }); return r.fulfill({ json: all }); });
+  await page.evaluate(() => { OPI18N.setLanguage('el'); location.hash = '#/admin/sources'; });
+  await page.reload();
+  const row = page.locator('.source-row', { hasText: 'Εσπερινά Νέα' }), links = row.locator('.row-actions .linkbtn');
+  await links.nth(1).waitFor();
+  assert.deepEqual(await links.allInnerTexts(), ['Logs', 'Προεπιλογή για όλους']);
+  const oneLine = async () => { const a = await links.nth(0).boundingBox(), b = await links.nth(1).boundingBox(); return a.height < 30 && b.height < 30 && Math.abs(a.y - b.y) < 2; };
+  assert.ok(await oneLine());
+  await links.nth(0).click();
+  await row.locator('.source-log').waitFor();
+  assert.equal(await links.nth(0).innerText(), 'Απόκρυψη');
+  assert.ok(await oneLine(), 'also when open');
+  await row.scrollIntoViewIfNeeded(); await shot('admin-logs');
+  await links.nth(0).click();
+  assert.equal(await links.nth(0).innerText(), 'Logs');
+  assert.ok(await row.locator('.source-log').isHidden());
+});

@@ -850,10 +850,10 @@ function logText(s, l) {
 /** A source's log in the admin area: its runs, downloads and failures, newest first (opened on demand). */
 function sourceLogBox(s) {
   const list = h('div', { class: 'source-log', hidden: true });
-  const btn = h('button', { class: 'linkbtn', type: 'button' }, t('Log'));
+  const btn = h('button', { class: 'linkbtn', type: 'button' }, t('Logs'));
   btn.onclick = async () => {
-    if (!list.hidden) { list.hidden = true; btn.textContent = t('Log'); return; }
-    list.hidden = false; btn.textContent = t('Hide log');
+    if (!list.hidden) { list.hidden = true; btn.textContent = t('Logs'); return; }
+    list.hidden = false; btn.textContent = t('Hide logs');
     list.replaceChildren(h('small', {}, t('Loading…')));
     let lines;
     try {
