@@ -2540,7 +2540,7 @@ function accountSection() {
 function drawAccount() {
   const u = account?.user;
   const head = h('h2', { class: 'section-title' }, t('Account'));
-  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you have read, for up to 30 days, so that your other devices show them as read too. What you star stays on this device.'));
+  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you read, for up to 30 days, to show them as read on your other devices and to count them. Without an account, they are kept under a random number for this device. What you star stays on this device.'));
   if (u) {
     const signOut = h('button', { class: 'icon-btn sign-out', type: 'button', 'aria-label': t('Sign out'), title: t('Sign out'), onclick: async () => {
       signOut.disabled = true;

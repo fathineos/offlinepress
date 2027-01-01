@@ -6,8 +6,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 
 /**
- * What was read, for the account's other devices (public/js/sync.js): kept here until the server has it, which
- * then says what changed on the others. Without an account nothing is kept or sent.
+ * What was read (public/js/sync.js): kept here until the server has it. Signed in, it's the account's, and the server
+ * says what changed on its other devices. Without an account it's only counted.
  */
 class Reads(private val api: Api, private val store: Store) {
     private val sending = Mutex()
@@ -16,35 +16,39 @@ class Reads(private val api: Api, private val store: Store) {
     private suspend fun waiting(): Map<String, ReadMark> = store.meta("readsToSend")?.let { runCatching { json.decodeFromString<Map<String, ReadMark>>(it) }.getOrNull() } ?: emptyMap()
     private suspend fun keep(marks: Map<String, ReadMark>) = store.setMeta("readsToSend", if (marks.isEmpty()) null else json.encodeToString(marks))
 
-    suspend fun set(ids: Collection<String>, read: Boolean) = turn.withLock {
-        store.setRead(ids, read)
-        if (store.meta("readsUser") != null) { val mark = ReadMark(read, now()); keep(waiting() + ids.associateWith { mark }) }
+    /** Whose the reads are now: [user]'s, or the device's. In turn. */
+    private suspend fun of(user: String?) {
+        val now = user ?: DEVICE; val was = store.meta("readsUser"); if (was == now) return
+        // The first time, all that was read here before goes too: when isn't known, so as of when it came.
+        if (was == null) keep(store.items().filter { it.read }.associate { it.id to ReadMark(true, it.article.fetchedAt.takeIf { at -> at > 0 } ?: now()) })
+        // The device's become the account's. What an account read is its own.
+        else if (was != DEVICE) keep(emptyMap())
+        store.setMeta("readsSince", null); store.setMeta("readsUser", now)
     }
 
-    suspend fun send(user: String?) { if (user != null) sending.withLock { quietly {
-        turn.withLock {
-            val was = store.meta("readsUser")
-            if (was != user) {
-                // The first time, all that was read here before goes too. What another account read is its own.
-                val mark = ReadMark(true, now())
-                keep(if (was == null) store.items().filter { it.read }.associate { it.id to mark } else emptyMap())
-                store.setMeta("readsSince", null); store.setMeta("readsUser", user)
-            }
-        }
+    suspend fun set(ids: Collection<String>, read: Boolean, user: String?) = turn.withLock {
+        of(user); store.setRead(ids, read)
+        val mark = ReadMark(read, now()); keep(waiting() + ids.associateWith { mark })
+    }
+
+    suspend fun send(user: String?) = sending.withLock { quietly {
+        turn.withLock { of(user) }
         do {
             val list = waiting().entries.take(500).associate { it.toPair() }
-            val got = api.reads(store.meta("readsSince")?.toLong() ?: 0, list)
-            if (got.user != user) break // someone else signed in meanwhile
+            if (user == null && list.isEmpty()) break
+            val got = api.reads(user, store.meta("readsSince")?.toLong() ?: 0, list)
+            if (got?.user != user) break
             val left = turn.withLock {
                 val wait = waiting().filter { (id, m) -> list[id] != m } // the rest, and those changed since
-                val here = store.items().filter { i -> i.id !in wait && got.reads[i.id]?.let { (it != 0) != i.read } == true }
+                val here = store.items().filter { i -> i.id !in wait && got?.reads?.get(i.id)?.let { (it != 0) != i.read } == true }
                 for ((read, some) in here.groupBy { !it.read }) store.setRead(some.map { it.id }, read)
                 if (here.isNotEmpty()) store.changes.value++ // the lists show it
-                keep(wait); store.setMeta("readsSince", got.at.toString())
+                keep(wait); if (got != null) store.setMeta("readsSince", got.at.toString())
                 wait.isNotEmpty()
             }
         } while (list.isNotEmpty() && left)
-    } } }
+    } }
+    private companion object { const val DEVICE = "device" }
 
     /** Another server: none of these are its. */
     suspend fun forget() { for (k in listOf("readsToSend", "readsSince", "readsUser")) store.setMeta(k, null) }

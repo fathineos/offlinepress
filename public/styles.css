@@ -337,6 +337,7 @@ audio.player { background: transparent; }
 .stats-title { font-size: 1.15rem; margin-bottom: 8px; }
 .stats-sub { font-size: 1rem; margin: 16px 0 8px; } /* a part of the section above it */
 @media (max-width: 480px) { .tiles.pairs { grid-template-columns: repeat(2, 1fr); } } /* people, reactions: their notes need the width */
+.tiles.reads { grid-template-columns: repeat(3, 1fr); }
 .stats-kind { font: 600 .75rem/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
 .graph-periods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 /* The downloads graph: a line per source, the first six in colour. Told apart also by the list under it. */

@@ -169,7 +169,7 @@ import kotlinx.coroutines.launch
             val ok = Regex("""[^\s@]+@[^\s@]+\.[^\s@]{2,}""").matches(address.trim())
             Text(t("Sign up / Sign in"), fontSize = 14.sp)
             Field(address, { address = it }, t("you@example.com"), KeyboardType.Email, ok && !busy, t("Email me a code")) { run { app.login(address) } }
-            Hint(t("The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you have read, for up to 30 days, so that your other devices show them as read too. What you star stays on this device."), size = 12.sp)
+            Hint(t("The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you read, for up to 30 days, to show them as read on your other devices and to count them. Without an account, they are kept under a random number for this device. What you star stays on this device."), size = 12.sp)
         }
         error?.let { Hint(it, Modifier.padding(top = 6.dp), c.accent) }
     }

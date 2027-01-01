@@ -102,7 +102,8 @@ db.exec(`
     PRIMARY KEY (device, article_id)
   );
   CREATE INDEX IF NOT EXISTS idx_votes_article ON votes(article_id);
-  -- What an account has read, for its other devices. read 0: marked unread again, kept so they
+  -- What was read: by an account, for its other devices too, or by a device not signed in
+  -- (user_id 'device:<id>'), its account's once it signs in. Counted in the admin area. read 0: marked unread again, kept so they
   -- hear of it. at: when they did it (the latest wins); changed: when the server heard, which
   -- is what a device asks from. Gone after the longest time an app keeps articles (pruneReads).
   CREATE TABLE IF NOT EXISTS reads (
@@ -440,6 +441,15 @@ export const q = {
   setRead: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed) SELECT ?1, id, ?3, ?4, ?5 FROM articles WHERE id = ?2
     ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN read <> excluded.read THEN excluded.changed ELSE changed END,
       read = excluded.read, at = excluded.at WHERE excluded.at >= reads.at`),
+  // Signed in: what the device read before is the account's now (?1 the device's, ?2 the account's, ?3 now); the latest wins.
+  claimReads: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed) SELECT ?2, article_id, read, at, ?3 FROM reads WHERE user_id = ?1
+    ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN read <> excluded.read THEN excluded.changed ELSE changed END,
+      read = excluded.read, at = excluded.at WHERE excluded.at >= reads.at`),
+  // Where the account's is the later one and says otherwise: the device hears.
+  claimLost: db.prepare('SELECT a.article_id AS id, a.read FROM reads d JOIN reads a ON a.user_id = ?2 AND a.article_id = d.article_id WHERE d.user_id = ?1 AND a.at > d.at AND a.read <> d.read'),
+  dropReader: db.prepare('DELETE FROM reads WHERE user_id = ?'),
+  // How many were read, and by how many people, since today, 7 and 30 days ago. They are kept no longer.
+  readStats: db.prepare(`SELECT ${['today', 'week', 'month'].map((p, i) => `COUNT(*) FILTER (WHERE at >= ?${i + 1}) AS ${p}, COUNT(DISTINCT user_id) FILTER (WHERE at >= ?${i + 1}) AS ${p}_people`).join(', ')} FROM reads WHERE read = 1`),
   readOf: db.prepare('SELECT read FROM reads WHERE user_id = ? AND article_id = ?'),
   readsSince: db.prepare('SELECT article_id AS id, read FROM reads WHERE user_id = ?1 AND changed >= ?2 AND (?2 > 0 OR read = 1)'),
   pruneReads: db.prepare('DELETE FROM reads WHERE at < ?'),

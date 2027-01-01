@@ -203,17 +203,29 @@
   }
 
   /**
-   * What was read, for the account's other devices: kept in meta 'readsToSend' as { [articleId]: { read, at } }
-   * until the server has it, which then says what changed on the others since 'readsSince'. Sent when votes are.
-   * Without an account nothing is kept or sent. 'readsUser': whose they are; the first time, all that was
-   * read here before is sent. Pages hear 'op-reads' when it changes any article here.
+   * What was read: kept in meta 'readsToSend' as { [articleId]: { read, at } } until the server has it. Sent when
+   * votes are. Signed in, it's the account's, and the server says what changed on its other devices since
+   * 'readsSince'; pages hear 'op-reads' when that changes any article here. Without an account it's only counted.
    */
   let readsTurn = Promise.resolve();
   const inTurn = (job) => (readsTurn = readsTurn.then(job, job)); // one change of these at a time
+  const DEVICE = 'device';
+  /** Whose the reads are now: the account's id, or DEVICE (meta 'readsUser'). In turn. */
+  async function reader() {
+    const now = (await OPDB.getMeta('account', null))?.user?.id || DEVICE, was = await OPDB.getMeta('readsUser', null);
+    if (was === now) return now;
+    // The first time, all that was read here before goes too: when isn't known, so as of when it came.
+    if (!was) await OPDB.setMeta('readsToSend', Object.fromEntries((await OPDB.listArticles()).filter((a) => a.read).map((a) => [a.id, { read: true, at: a.fetchedAt || Date.now() }])));
+    // The device's become the account's. What an account read is its own.
+    else if (was !== DEVICE) await OPDB.setMeta('readsToSend', {});
+    await OPDB.setMeta('readsSince', 0);
+    await OPDB.setMeta('readsUser', now);
+    return now;
+  }
   async function setRead(ids, read) {
     await inTurn(async () => {
+      await reader();
       await OPDB.setRead(ids, read);
-      if (!(await OPDB.getMeta('readsUser', null))) return;
       const wait = await OPDB.getMeta('readsToSend', {}), at = Date.now();
       for (const id of ids) wait[id] = { read, at };
       await OPDB.setMeta('readsToSend', wait);
@@ -226,26 +238,17 @@
     return sendingReads = (async () => {
       let changed = false;
       try {
-        const user = (await OPDB.getMeta('account', null))?.user?.id;
-        if (!navigator.onLine || !user) return;
-        await inTurn(async () => {
-          const was = await OPDB.getMeta('readsUser', null);
-          if (was === user) return;
-          // Another account signed in here before: what it read is its own.
-          const mine = was ? [] : (await OPDB.listArticles()).filter((a) => a.read), at = Date.now();
-          await OPDB.setMeta('readsToSend', Object.fromEntries(mine.map((a) => [a.id, { read: true, at }])));
-          await OPDB.setMeta('readsSince', 0);
-          await OPDB.setMeta('readsUser', user);
-        });
+        const user = await inTurn(reader), mine = user !== DEVICE;
+        if (!navigator.onLine) return;
         for (let left = true; left;) {
           const list = Object.entries(await OPDB.getMeta('readsToSend', {})).slice(0, 500), t = Date.now();
+          if (!mine && !list.length) return;
           const r = await fetch('api/reads', {
-            method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ since: await OPDB.getMeta('readsSince', 0), reads: list.map(([id, x]) => ({ id, read: x.read, ago: Math.max(0, t - x.at) })) }),
+            method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-op-device': await device() },
+            body: JSON.stringify({ user: mine ? user : null, since: await OPDB.getMeta('readsSince', 0), reads: list.map(([id, x]) => ({ id, read: x.read, ago: Math.max(0, t - x.at) })) }),
           });
           if (!r.ok) return;
-          const got = await r.json();
-          if (got.user !== user) return; // someone else signed in meanwhile
+          const got = mine ? await r.json() : { reads: {}, at: 0 };
           await inTurn(async () => {
             const wait = await OPDB.getMeta('readsToSend', {});
             for (const [id, x] of list) if (wait[id]?.at === x.at && wait[id].read === x.read) delete wait[id]; // not changed since
@@ -266,7 +269,7 @@
       }
     })();
   }
-  /** The account's: votes and what was read, both ways. */
+  /** Votes and what was read; the account's both ways. */
   const sendMine = () => { sendVotes(); sendReads(); };
   if (self.addEventListener && self.window) self.addEventListener('online', sendMine);
 

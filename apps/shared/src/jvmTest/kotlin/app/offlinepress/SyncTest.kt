@@ -145,20 +145,23 @@ class SyncTest {
     @Test fun readsFollowTheAccount() = test(listOf("morning")) {
         val reads = Reads(api, store); sync.run(); val (a, b, c) = store.items().map { it.id }
         suspend fun read(s: Store) = s.items().filter { it.read }.map { it.id }.toSet()
-        reads.set(listOf(a), true); reads.send(null); assertNull(store.meta("readsUser"), "not signed in: it stays here")
+        store.setRead(listOf(a), true); reads.send(null); assertNull(store.meta("readsToSend"), "not signed in: sent, to be counted")
+        // With no connection it waits; then signed in, all of it is the account's.
+        val on = api.base; api.base = "http://127.0.0.1:9/"; reads.set(listOf(b), true, null); reads.send(null); assertNotNull(store.meta("readsToSend")); api.base = on
+        reads.set(listOf(b), false, null); reads.send(null); assertNull(store.meta("readsToSend")); assertNull(api.reads(null, 0, emptyMap()))
         api.login("reads@example.com", "en"); val me = api.me().user!!.id; reads.send(me); assertNull(store.meta("readsToSend"))
         val dir2 = Files.createTempDirectory("op").toFile().toOkioPath(); val store2 = Store(dir2); val api2 = Api(OkHttp, store2).apply { base = api.base }
         try {
             api2.login("reads@example.com", "en"); store2.saveSettings(Settings(sites = listOf("morning"))); Sync(api2, store2, desk).run()
             assertEquals(setOf(a), read(store2), "comes as read")
             val there = Reads(api2, store2); there.send(me)
-            reads.set(listOf(b), true); reads.send(me); val before = store2.changes.value; there.send(me); assertEquals(setOf(a, b), read(store2)); assertTrue(store2.changes.value > before, "the lists hear of it")
-            there.set(listOf(b), false); there.send(me); reads.send(me); assertEquals(setOf(a), read(store))
+            reads.set(listOf(b), true, me); reads.send(me); val before = store2.changes.value; there.send(me); assertEquals(setOf(a, b), read(store2)); assertTrue(store2.changes.value > before, "the lists hear of it")
+            there.set(listOf(b), false, me); there.send(me); reads.send(me); assertEquals(setOf(a), read(store))
             // Without a line it waits; the later of the two stays.
-            val at = api.base; api.base = "http://127.0.0.1:9/"; reads.set(listOf(c), true); reads.send(me); assertNotNull(store.meta("readsToSend")); delay(5)
-            there.set(listOf(c), true); there.set(listOf(c), false); there.send(me); api.base = at; reads.send(me); assertEquals(setOf(a), read(store)); assertNull(store.meta("readsToSend"))
+            val at = api.base; api.base = "http://127.0.0.1:9/"; reads.set(listOf(c), true, me); reads.send(me); assertNotNull(store.meta("readsToSend")); delay(5)
+            there.set(listOf(c), true, me); there.set(listOf(c), false, me); there.send(me); api.base = at; reads.send(me); assertEquals(setOf(a), read(store)); assertNull(store.meta("readsToSend"))
             // Another account here: what this one read isn't sent as its own.
-            api.login("reads2@example.com", "en"); val second = api.me().user!!.id; reads.send(second); assertEquals(emptyMap(), api.reads(0, emptyMap()).reads)
+            api.login("reads2@example.com", "en"); val second = api.me().user!!.id; reads.send(second); assertEquals(emptyMap(), api.reads(second, 0, emptyMap())!!.reads)
         } finally { FileSystem.SYSTEM.deleteRecursively(dir2) }
     }
     @Test fun sizes() = test(listOf("morning", "talks")) {

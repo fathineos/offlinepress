@@ -27,8 +27,8 @@ feature('reads: shared by the devices of an account', { sources: ['morning'] }, 
   const sent = []; page.on('request', (r) => { if (r.url().includes('api/reads')) sent.push(r.postDataJSON()); });
   const [a, b, c] = (await articles()).map((x) => x.id);
   await page.evaluate((id) => OPSync.setRead([id], true), a);
-  await page.waitForTimeout(300);
-  assert.deepEqual(sent, [], 'not signed in: it stays here');
+  await nothingWaits(page);
+  assert.ok(sent.length && sent.every((x) => x.user === null), 'not signed in: only to be counted');
   await signIn(page, 'two-devices@example.com');
   await until(page, async () => await OPDB.getMeta('readsSince', 0)); // what was read before goes too
   const tablet = await device(app, ['morning']);
@@ -99,4 +99,38 @@ feature('reads: kept until the server has them', { sources: ['morning'], line: t
   assert.ok(!line.asked.some((x) => x.includes('articles/batch')), 'no sync');
   const there = await page.evaluate(async () => (await (await fetch('api/reads', { method: 'POST', body: '{"since":0,"reads":[]}' })).json()).reads);
   assert.deepEqual(Object.keys(there).sort(), [a, b, c].sort());
+});
+
+const waits = (page) => page.evaluate(async () => Object.keys(await OPDB.getMeta('readsToSend', {})));
+// Without an account it's counted too, also what was read with no connection; signing in makes it the account's.
+feature('reads: counted without an account, and merged into it on signing in', { sources: ['morning'] }, async (app) => {
+  const { page, shot, articles, go } = app, [a, b, c] = (await articles()).map((x) => x.id);
+  const counted = () => page.evaluate(async () => (await (await fetch('api/stats')).json()).reads);
+  // Read before the app sent any: that goes too.
+  await page.evaluate(async (id) => { await OPDB.setRead([id], true); await OPDB.setMeta('readsUser', null); await OPSync.sendReads(); }, a);
+  await nothingWaits(page);
+  await app.context.setOffline(true);
+  await page.evaluate((id) => OPSync.setRead([id], true), b);
+  await page.waitForTimeout(100); assert.deepEqual(await waits(page), [b], 'no connection: it waits');
+  await app.context.setOffline(false); await nothingWaits(page);
+  await signIn(page, 'test@example.com');
+  await until(page, async () => (await OPDB.getMeta('readsUser')) === (await OPDB.getMeta('account')).user.id && await OPDB.getMeta('readsSince', 0));
+  const mine = () => page.evaluate(async () => (await (await fetch('api/reads', { method: 'POST', body: '{"since":0,"reads":[]}' })).json()).reads);
+  for (const id of [a, b]) assert.equal((await mine())[id], 1);
+  const before = await counted();
+  assert.ok(before.month.read >= 2 && before.month.people >= 1);
+  await page.evaluate((id) => OPSync.setRead([id], true), c); await nothingWaits(page);
+  const after = await counted();
+  assert.deepEqual([after.today.read, after.today.people], [before.today.read + 1, before.today.people], 'one more, the same person');
+  await go('#/admin');
+  const tiles = page.locator('.tiles.reads .tile'); await tiles.first().waitFor();
+  assert.deepEqual(await tiles.locator('b').allInnerTexts(), [after.today.read, after.week.read, after.month.read].map(String));
+  await page.locator('.tiles.reads').scrollIntoViewIfNeeded(); await shot('read-counts');
+  // Signed out: what is read next isn't the account's, and isn't the next one's to see from the last.
+  await page.evaluate((id) => OPSync.setRead([id], false), c); await nothingWaits(page);
+  await go('#/sites'); await page.locator('.sign-out').click(); await page.locator('input[type=email]').waitFor();
+  await page.evaluate((id) => OPSync.setRead([id], true), c); await nothingWaits(page);
+  await signIn(page, 'next@example.com');
+  await until(page, async () => (await OPDB.getMeta('readsUser')) === (await OPDB.getMeta('account')).user.id && await OPDB.getMeta('readsSince', 0));
+  assert.deepEqual(await mine(), { [c]: 1 });
 });

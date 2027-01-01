@@ -495,7 +495,7 @@ class App(val platform: Platform) {
     }
     fun setRead(ids: List<String>, read: Boolean) {
         val set = ids.toSet()
-        edit({ if (it.id in set) it.copy(read = read) else it }) { reads.set(ids, read); scope.launch { reads.send(user?.id) } }
+        edit({ if (it.id in set) it.copy(read = read) else it }) { reads.set(ids, read, user?.id); scope.launch { reads.send(user?.id) } }
     }
     fun setStarred(id: String, on: Boolean) {
         edit({ if (it.id == id) it.copy(starred = on) else it }) { store.setStarred(id, on) }

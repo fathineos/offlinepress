@@ -178,6 +178,34 @@ test('recommended: a week after the last 👍, two weeks at most', async () => {
   assert.deepEqual(['n1-0', 'n1-1', 'n1-2', 'n1-3'].map((n) => hash(n) in r), [true, false, true, false]);
 });
 
+test('reads: a device not signed in is counted, and its reads become its account\'s', async () => {
+  const phone = { 'x-op-device': 'reads-aaaa' }, tablet = { 'x-op-device': 'reads-bbbb' }, token = { authorization: 'Bearer token' };
+  const counted = async () => (await json(get('/api/stats', token))).reads;
+  const send = (reads, who, user = null, since = 0) => post('/api/reads', { user, since, reads }, who);
+  const before = await counted(), more = async (p) => { const c = await counted(); return [c[p].read - before[p].read, c[p].people - before[p].people]; };
+  assert.equal((await send([{ id: lakes, read: true }], phone)).status, 204);
+  await send([{ id: lakes, read: true }, { id: sound, read: true, ago: 3 * 86400e3 }], phone);
+  assert.deepEqual([await more('today'), await more('week')], [[1, 1], [2, 1]], 'each once, on its day');
+  await send([{ id: lakes, read: true }, { id: other, read: true }], tablet); await send([{ id: other, read: false }], tablet);
+  assert.deepEqual(await more('today'), [2, 2], 'marked unread: not counted');
+  // Signed in: the two devices are one person, and hear of each other's.
+  const me = await signIn('merger@example.org'), { user } = await json(get('/api/me', me));
+  assert.deepEqual((await json(send([], { ...phone, ...me }, user.id))).reads, { [lakes]: 1, [sound]: 1 });
+  await json(send([{ id: sound, read: false }], { ...phone, ...me }, user.id));
+  await send([{ id: other, read: true }], tablet);
+  assert.deepEqual((await json(send([], { ...tablet, ...me }, user.id))).reads, { [lakes]: 1, [other]: 1 });
+  assert.deepEqual([await more('today'), await more('week')], [[2, 1], [2, 1]], 'one person, nothing twice');
+  assert.equal(db.prepare("SELECT count(*) n FROM reads WHERE user_id IN ('device:reads-aaaa', 'device:reads-bbbb')").get().n, 0);
+  // The account's later word stays, and the device that read it before hears.
+  const old = { 'x-op-device': 'reads-cccc' };
+  await send([{ id: sound, read: true, ago: 3600e3 }], old);
+  assert.equal((await json(send([], { ...old, ...me }, user.id))).reads[sound], 0);
+  // Never under the wrong name: a sign-in that ended, or one the app hasn't heard of.
+  assert.equal((await send([{ id: lakes, read: true }], phone, user.id)).status, 401);
+  assert.equal((await send([{ id: lakes, read: true }], { ...phone, ...me }, null)).status, 401);
+  assert.equal((await send([], {})).status, 401);
+});
+
 test('share links: to the address with the title, old ones too', async () => {
   const words = 'oi-limnes-b-emeis-b', whole = `/news/a/${lakes}/${words}`;
   const { slug } = db.prepare('SELECT slug FROM articles WHERE id = ?').get(lakes);

@@ -138,7 +138,8 @@ news sites directly (CORS blocks it).
   (sent and fetched on opening the app, on voting and at each sync; the latest wins).
 - **Read on one device, read on all**: signed in, what you read or mark unread is sent to the server and fetched by your
   other devices at the same moments (the latest wins), and an article read elsewhere arrives as read. What was read on a device before signing in goes too.
-  The records (`reads`) are kept 30 days, the longest *Keep articles for*. Not signed in, it stays on the device. Stars always do.
+  Not signed in, it's sent as well, under the device's random id, only to be counted; signing in makes it the account's. The records (`reads`) are kept 30 days,
+  the longest *Keep articles for*. The admin area counts them (today, 7 days, 30 days) and the people, an account once. Stars stay on the device.
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
   are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;

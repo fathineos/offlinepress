@@ -678,9 +678,10 @@ async function statsTab(box) {
       ...activitySection(s.activity),
       ...peopleSection(s, box.clientWidth),
       ...votesSection(s.votes),
+      ...readsSection(s.reads),
       ...trafficSection(s.traffic, num),
       ...downloadsSection(s, box.clientWidth),
-      h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; nothing else about them is stored.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
+      h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; what each downloaded and read is kept under it.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
   };
   await draw();
   statsTimer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 10e3);
@@ -900,6 +901,13 @@ function activitySection(a) {
       runs.length ? h('div', { class: 'row' }, h('span', { class: 'label' }, h('small', {}, runs.join(' · ')))) : null)
       : h('p', { class: 'hint' }, t('Nothing: no downloads or runs right now.')),
   ].filter(Boolean);
+}
+
+/** Stats: articles and episodes read per period, and by how many people. The server keeps them for 30 days. */
+function readsSection(s) {
+  if (!s?.month.read) return [];
+  const tile = (p, label) => h('div', { class: 'tile' }, h('b', {}, p.read.toLocaleString(OPI18N.locale)), h('span', {}, label), h('span', { class: 'tile-note' }, t.n(p.people, '{n} person', '{n} people')));
+  return [adminTitle(t('Read')), h('div', { class: 'tiles reads' }, tile(s.today, t('today')), tile(s.week, t('7 days')), tile(s.month, t('30 days')))];
 }
 
 /** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */

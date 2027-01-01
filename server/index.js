@@ -526,26 +526,33 @@ const mayReadStats = (req) => isAdmin(userOf(req)) || hasToken(req);
 const periods = (now) => [dayStart(now), dayStart(now, 6), dayStart(now, 29)];
 
 /**
- * POST /api/reads {since, reads: [{id, read: true | false, ago}]}: what was read, or marked unread, on
- * this device (ago: ms), for the account's other devices. Answers with what changed on any of them since
- * `since` (an answer's `at`; 0: everything read): { user, at, reads: { id: 1 | 0 } }.
+ * POST /api/reads {user, since, reads: [{id, read: true | false, ago}]}: what was read, or marked unread, on
+ * this device (ago: ms). Signed in, they are the account's, with what the device read before: answers with what
+ * changed on any of its devices since `since` (an answer's `at`; 0: everything read): { user, at, reads: { id: 1 | 0 } }.
+ * Not signed in, the device's (x-op-device), only to be counted: 204. `user`: who the app thinks is signed in, or null.
  */
 async function apiReads(req, res) {
-  const user = userOf(req);
-  if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+  const user = userOf(req), d = req.headers['x-op-device'], device = typeof d === 'string' && DEVICE.test(d) ? 'device:' + d : null;
   const b = await readJson(req);
+  // A sign-in that ended, or one the app hasn't heard of: nothing goes under the wrong name.
+  if ((!user && !device) || (b?.user !== undefined && (b.user || null) !== (user || null))) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
   if (!Array.isArray(b?.reads)) return send(req, res, 400, { error: 'reads missing' });
   const now = Date.now(), out = {};
   db.exec('BEGIN');
   try {
+    if (user && device) {
+      for (const r of q.claimLost.all(device, user)) out[r.id] = r.read;
+      q.claimReads.run(device, user, now); q.dropReader.run(device);
+    }
     for (const r of b.reads.slice(0, 500)) {
       if (typeof r?.id !== 'string' || typeof r.read !== 'boolean') continue;
-      const done = q.setRead.run(user, r.id, r.read ? 1 : 0, now - (r.ago > 0 ? Math.min(r.ago, 30 * 86400e3) : 0), now).changes;
-      const is = done ? null : q.readOf.get(user, r.id); // another device's was later: this one hears
+      const done = q.setRead.run(user || device, r.id, r.read ? 1 : 0, now - (r.ago > 0 ? Math.min(r.ago, 30 * 86400e3) : 0), now).changes;
+      const is = done || !user ? null : q.readOf.get(user, r.id); // another device's was later: this one hears
       if (is) out[r.id] = is.read;
     }
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
+  if (!user) return send(req, res, 204, '');
   for (const r of q.readsSince.all(user, Math.max(0, Number(b.since) || 0))) out[r.id] = r.read;
   send(req, res, 200, { user, at: now, reads: out }, { 'cache-control': 'no-store' });
 }
@@ -574,6 +581,8 @@ function apiStats(req, res) {
     peopleDays: peopleByDay(now),
     // "Should more people read this?" reactions: { today: { up, down }, week, month, total }.
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
+    // Read articles and episodes, and by how many people: { today: { read, people }, week, month }.
+    reads: ((r) => Object.fromEntries(['today', 'week', 'month'].map((p) => [p, { read: r[p], people: r[`${p}_people`] }])))(q.readStats.get(today, week, month)),
     traffic: trafficStats(days),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
