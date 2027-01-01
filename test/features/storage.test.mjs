@@ -54,29 +54,30 @@ feature('storage: what a synced source really takes', { sources: ['clips', 'morn
   assert.match(await text('morning'), /Uses /);
 });
 
-feature('storage: how many are synced, only for sources that are on, out of those in the time kept', { sources: ['morning', 'clips'] }, async ({ page, go, shot }) => {
+feature('storage: each source says what it has here, only when it is on', { sources: ['morning', 'clips'] }, async ({ page, go, shot, articles }) => {
   const counts = (id) => page.locator(`.counts[data-site=${id}]`);
   const says = (id, re) => page.waitForFunction(([id, re]) => new RegExp(re).test(document.querySelector(`.counts[data-site=${id}]`)?.textContent), [id, re]);
   await go('#/sources');
-  const onServer = await page.evaluate(async () => (await (await fetch('api/sites')).json()).sites.find((s) => s.id === 'morning').articles);
-  await says('morning', `Synced ${onServer - 1} of ${onServer - 1} articles`); // one is older than a week
-  assert.match(await counts('clips').textContent(), /Synced 1 of 1 episode/);
+  const row = page.locator('.site-row', { has: counts('morning') }), clips = page.locator('.site-row', { has: counts('clips') });
+  await says('morning', `^${(await articles()).filter((a) => a.site === 'morning').length} articles$`); await says('clips', '^1 video$');
   for (const id of ['talks', 'evening']) assert.equal(await counts(id).textContent(), '', 'off: nothing');
-  await go('#/sources');
-  await counts('morning').scrollIntoViewIfNeeded();
-  await shot('synced-counts');
+  // The address beside the name; below, how many, and the space on a line of its own.
+  const at = async (x) => (await clips.locator(x).boundingBox());
+  const [name, host, many, space] = [await at('.name'), await at('.host'), await at('.counts'), await at('.needs')];
+  assert.equal(await row.locator('.host').textContent(), 'morning.example');
+  assert.ok(host.x >= name.x + name.width && host.y < name.y + name.height, 'beside the name');
+  assert.ok(many.y > host.y + host.height && space.y >= many.y + many.height - 1, 'a line each');
+  await page.evaluate(() => { document.querySelector('.site-row [lang=el]').textContent = 'Μια εφημερίδα με μεγάλο όνομα'; scrollTo(0, 0); }); await shot('source-rows');
 
-  // Kept for longer: the older one counts too.
-  await go('#/sites');
-  await page.locator('label.row', { hasText: 'Keep articles for' }).locator('select').selectOption('14');
-  await go('#/sources');
-  await says('morning', `Synced ${onServer - 1} of ${onServer} articles`);
+  // An episode without its file isn't here.
+  await page.evaluate(async () => { for (const n of await caches.keys()) if (n.startsWith('op-media')) await caches.delete(n); });
+  await go('#/'); await go('#/sources'); await says('clips', '^0 videos$');
 
   // Off, and on again.
   page.on('dialog', (d) => d.accept());
-  const toggle = page.locator('label.row', { has: counts('morning') }).locator('input');
+  const toggle = row.locator('input');
   await toggle.click(); await says('morning', '^$');
-  await toggle.click(); await says('morning', `Synced ${onServer} of ${onServer} articles`);
+  await toggle.click(); await says('morning', '^\\d+ articles$');
 });
 
 feature('storage: deleting offline data frees the space, and only this app\'s is counted', { sources: ['clips', 'morning'] }, async ({ page, go, articles, eval: run }) => {

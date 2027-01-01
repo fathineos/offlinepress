@@ -1,6 +1,6 @@
 import { feature, assert } from '../lib.mjs';
 
-const names = (page) => page.locator('.site-row .label > span > span[lang]').allInnerTexts();
+const names = (page) => page.locator('.site-row .name [lang]').allInnerTexts();
 const button = (page, id) => page.locator(`.switch[data-site=${id}]`);
 
 feature('sources: they open by themselves the first time, once', { first: true }, async ({ page, go, shot }) => {

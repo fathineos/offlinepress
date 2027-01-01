@@ -1918,31 +1918,28 @@ async function refreshCatalog() {
 /** About how much a sync of each source brings to this device with the settings as they are: id -> bytes, from the server. */
 let needs = {}, needsAsk = 0;
 let taken = {}; // what the sources on this device really take: id -> bytes (see OPSync's measure)
-const needsText = (id) => (settings.sites.includes(id) && taken[id] ? ' · ' + t('Uses {size}', { size: mb(Math.max(taken[id], 1e5)) })
-  : needs[id] ? ' · ' + t('Needs ~{size}', { size: mb(Math.max(needs[id], 1e6)) }) : '');
+const needsText = (id) => (settings.sites.includes(id) && taken[id] ? t('Uses {size}', { size: mb(Math.max(taken[id], 1e5)) })
+  : needs[id] ? t('Needs ~{size}', { size: mb(Math.max(needs[id], 1e6)) }) : '');
 const showNeeds = () => {
   for (const el of document.querySelectorAll('.needs')) el.textContent = needsText(el.dataset.site);
   for (const el of document.querySelectorAll('.counts')) el.textContent = countsText(catalog.find((s) => s.id === el.dataset.site));
 };
-let stored = []; // the articles on this device
-let inTime = { days: 0, articles: {} }; // how many the server has within the days articles are kept: id -> number
-/** " · Synced 2 of 5 episodes": on this device / on the server; articles only within the days they are kept. Nothing for a source that's off. */
-function countsText(s) {
-  if (!s || !settings.sites.includes(s.id)) return '';
-  const mine = stored.filter((a) => a.siteId === s.id);
-  if ((s.kind || 'news') !== 'news') return ' · ' + t.n(s.articles ?? 0, 'Synced {mine} of {n} episode', 'Synced {mine} of {n} episodes', { mine: mine.length });
-  const n = inTime.days === settings.keepDays ? inTime.articles[s.id] : null;
-  if (n == null) return ' · ' + t.n(s.articles ?? 0, 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: mine.length }); // an older server, or not known yet
-  const here = mine.filter((a) => a.fetchedAt > Date.now() - settings.keepDays * 86400e3).length; // not the starred ones from before
-  return ' · ' + t.n(Math.max(n, here), 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: here });
+let stored = []; // what is on this device: articles, and episodes with their file
+async function loadStored() {
+  const all = await OPDB.listArticles();
+  const here = await Promise.all(all.map(async (a) => articleKind(a) === 'news' || await OPSync.cachedMediaBytes(a) > 0));
+  stored = all.filter((_, i) => here[i]);
 }
+const COUNTED = { news: (n) => t.n(n, '{n} article', '{n} articles'), podcast: (n) => t.n(n, '{n} episode', '{n} episodes'), video: (n) => t.n(n, '{n} video', '{n} videos') };
+/** "26 articles": how many of a source's are on this device. Nothing for a source that's off. */
+const countsText = (s) => (s && settings.sites.includes(s.id) ? COUNTED[s.kind || 'news'](stored.filter((a) => a.siteId === s.id).length) : '');
 /** The facts under "Feeds" in Settings: what syncs, when it last did, and what is on this device. */
 async function drawFacts(box = document.querySelector('.facts')) {
   if (!box) return;
   const last = await OPDB.getMeta('lastSync', null);
   const at = last && (last.good ?? (last.errors?.length ? null : last.at)); // before the app kept `good`
   const here = { news: 0, podcast: 0, video: 0 };
-  await Promise.all(stored.map(async (a) => { const k = articleKind(a); if (k === 'news' || await OPSync.cachedMediaBytes(a)) here[k]++; })); // an episode without its file isn't here
+  for (const a of stored) here[articleKind(a)]++;
   // This app's own articles and files only: the browser's figure is for the whole address, with any other app on it, and falls late after deleting.
   const size = { news: 0, podcast: 0, video: 0 };
   for (const [id, n] of Object.entries(taken)) size[siteKind(id)] += n;
@@ -1963,46 +1960,44 @@ async function drawFacts(box = document.querySelector('.facts')) {
 }
 addEventListener('op-sizes', async () => {
   if (!['sites', 'sources'].includes(route().name)) return;
-  taken = await OPDB.getMeta('siteBytes', {}); stored = await OPDB.listArticles();
+  taken = await OPDB.getMeta('siteBytes', {}); await loadStored();
   showNeeds(); drawFacts();
 });
 async function loadNeeds() {
-  const ask = ++needsAsk, days = settings.keepDays;
+  const ask = ++needsAsk;
   try {
     const r = await fetch('api/storage', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout?.(20000),
       body: JSON.stringify({ sites: catalog.filter((s) => settings.downloadMedia || (s.kind || 'news') === 'news').map((s) => s.id), quality: OPSync.quality(settings),
         images: settings.downloadImages !== false, inlineImageDays: settings.inlineImageDays ?? 2, keepDays: settings.keepDays, keepEpisodes: settings.keepEpisodes, keepVideos: settings.keepVideos ?? settings.keepEpisodes }) });
     if (!r.ok || ask !== needsAsk) return;
-    const { sizes, articles } = await r.json();
+    const { sizes } = await r.json();
     if (ask !== needsAsk) return; // a setting changed meanwhile: that answer is on its way
     needs = sizes;
-    if (articles) { inTime = { days, articles }; await OPDB.setMeta('inTime', inTime); }
     showNeeds();
   } catch { /* offline: the last ones, if any */ }
 }
 
 /** What the sources take on this device and how much of them is here, for their rows. */
 async function loadSizes() {
-  const all = await OPDB.listArticles();
+  await loadStored();
   const sized = await OPDB.getMeta('siteBytes', null);
   taken = sized || {};
-  if (!sized && all.length) OPSync.measureSoon(); // synced before the app kept sizes
-  stored = all;
-  inTime = await OPDB.getMeta('inTime', inTime);
+  if (!sized && stored.length) OPSync.measureSoon(); // synced before the app kept sizes
 }
 
-/** A source in a list: its icon, flag, name, what it is, its own sync button and its switch. `after`: once it's turned on or off. */
+/** A source in a list: its icon, flag, name, address, what it is, how much of it is here, its own sync button and its switch. `after`: once it's turned on or off. */
 function siteRow(s, after) {
   const desc = about(s) ? h('small', { class: 'about', lang: s.lang }, about(s)) : null;
   const all = s.kind === 'podcast' || s.kind === 'video' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, s.kind === 'video' ? t('All videos ›') : t('All episodes ›')) : null;
-  const sub = s.importing ? importingNote(s)
-    : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
-    : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('span', { class: 'counts', 'data-site': s.id }, countsText(s)), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
+  const host = new URL(s.url).hostname.replace(/^www\./, '');
+  const sub = s.importing ? [importingNote(s)] : [
+    s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently')) : null,
+    h('small', { class: 'counts', 'data-site': s.id }, countsText(s)), h('small', { class: 'needs', 'data-site': s.id }, needsText(s.id))];
   return h('label', { class: 'row site-row' },
     sourceFace(s.id),
-    h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
+    h('span', { class: 'label' }, h('span', { class: 'title' }, h('span', { class: 'name' }, flag(s), h('span', { lang: s.lang }, s.name)), host === s.name ? null : h('small', { class: 'host' }, host),
       s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
-      s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, sub, all),
+      s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, ...sub, all),
     h('span', { class: 'row-side' }, syncOne(s),
       h('input', { type: 'checkbox', class: 'switch', 'data-site': s.id, checked: settings.sites.includes(s.id), onchange: async (e) => { await toggleSite(s.id, e.target.checked); after(); } })));
 }

@@ -20,7 +20,7 @@ feature('settings: a source has its own sync button', { sources: ['morning', 'ev
   assert.equal(await run(async () => (await OPDB.getMeta('lastSync')).at), 1, 'not a sync of everything');
   assert.ok((await run(() => OPDB.getSettings())).sites.includes('morning'), 'its switch stays on');
   await page.waitForFunction(() => !document.querySelector('.row-sync.busy'));
-  await page.waitForFunction(() => /Synced 6 of 6/.test(document.querySelector('.counts[data-site=morning]').textContent));
+  await page.waitForFunction(() => /^6 articles$/.test(document.querySelector('.counts[data-site=morning]').textContent));
   await shot('sync-one');
 
   // Pressed during another's: waits for it, then comes too.

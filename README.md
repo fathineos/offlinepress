@@ -93,7 +93,7 @@ news sites directly (CORS blocks it).
 - **Sources** (`#/sources`) lists every source, to search by name or description (accents and either alphabet don't matter) and narrow by type
   and country; a switch turns one on, and *Enabled* lists only those that are on. Signed in, *Yours* has the link box for adding one of your own, those you added, and the links waiting for approval. It opens by itself the first time there is nothing to read, and from *Edit sources* in *Settings*.
   *Settings* lists no sources: its *Feeds* part says how many sync, when a sync last succeeded (every source answered), how many articles,
-  podcast episodes and videos are on the device (episodes with their file), and the space they take. On the sources page, each shows about how much storage it needs with the current settings
+  podcast episodes and videos are on the device (episodes with their file), and the space they take. On the sources page, each shows how many articles, episodes or videos it has on the device and the space they take, or, off, about how much storage it needs with the current settings
   (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes), and once
   it's synced, what it really takes on the device, and how many of the articles within your "Keep articles for" time are
   there. Turning one on downloads it at once. The ⟳ above its switch syncs only that source. Each sync pulls only what's new for each site

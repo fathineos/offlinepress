@@ -126,6 +126,9 @@ button.source-open { cursor: pointer; }
 .source-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
 .source-open .source-face, .site-row .source-face { flex: none; width: 36px; height: 36px; margin: 0; font-size: .85rem; }
 .site-row .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.site-row .title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; } /* the address is under a name too long to have it beside it */
+.site-row .title .host { font-size: .74rem; }
+.site-row .title .own-tag { margin-left: 0; }
 /* The sources page: words, kinds and country, then every source with its switch */
 .source-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 0; }
 .source-filters .country { border: 1px solid var(--faint); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .875rem; max-width: 100%; cursor: pointer; }
