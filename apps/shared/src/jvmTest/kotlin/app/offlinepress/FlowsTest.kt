@@ -103,7 +103,7 @@ class FlowsTest {
 
     @Test fun anArticle() = test("morning") {
         val (first, second, third) = app.shown().map { it.article }
-        press(first.title); assertEquals<Screen>(Screen.Read(first.id), app.stack.last()); until("its text") { seen("quick brown fox") }
+        press(first.title); assertEquals<Screen>(Screen.Read(first.id), app.stack.last()); until("its text") { seen("quick brown fox") }; assertTrue(item(first.id).read, "opening it reads it"); until("stored") { runBlocking { app.store.item(first.id)!!.read } }
         press("A+"); press("A+"); assertEquals(1.2f, app.settings.fontScale, .001f); repeat(8) { press("A+") }; assertEquals(1.6f, app.settings.fontScale, .001f); shot("44-large-text"); repeat(12) { press("A−") }; assertEquals(.8f, app.settings.fontScale, .001f)
         app.save(app.settings.copy(fontScale = 1f)); draw()
         // The link others get opens this very article, and has its title in it.
@@ -111,10 +111,12 @@ class FlowsTest {
         val page = java.net.URI(link).toURL().openConnection() as java.net.HttpURLConnection; page.instanceFollowRedirects = false; assertEquals(200, page.responseCode); assertTrue(first.title in page.inputStream.reader().readText())
         // Swiped right a star, left it's read and the next one opens.
         swipe(first.title, 500f); until("starred") { item(first.id).starred }; assertEquals<Screen>(Screen.Read(first.id), app.stack.last()); swipe(first.title, 500f); until("not any more") { !item(first.id).starred }
-        swipe(first.title, -500f); assertEquals<Screen>(Screen.Read(second.id), app.stack.last()); assertTrue(item(first.id).read); assertFalse(item(second.id).read)
-        press("Mark as read"); assertEquals<Screen>(Screen.Read(third.id), app.stack.last())
+        swipe(first.title, -500f); assertEquals<Screen>(Screen.Read(second.id), app.stack.last()); assertTrue(item(second.id).read, "this one too"); assertFalse(item(third.id).read)
+        swipe(second.title, -500f); assertEquals<Screen>(Screen.Read(third.id), app.stack.last())
         // One read before: unread again, and it stays open.
         app.back(); app.go(Screen.Read(first.id)); draw(); press("Mark as unread"); assertFalse(item(first.id).read); assertEquals<Screen>(Screen.Read(first.id), app.stack.last())
+        // Android closed the app meanwhile: back at that page, and still unread.
+        delay(200); val again = App(desk); until("opened again") { again.items.isNotEmpty() }; again.returnTo(app.place()); delay(200); assertFalse(again.items.first { it.id == first.id }.read); again.scope.cancel()
         // The last unread one leads back to the list.
         app.setRead(app.items.map { it.id }.filter { it != first.id }, true); press("Mark as read"); assertEquals<Screen>(Screen.Home, app.stack.last()); assertEquals("Marked as read · all caught up", app.note?.text)
     }

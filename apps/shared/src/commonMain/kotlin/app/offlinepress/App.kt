@@ -153,9 +153,11 @@ class App(val platform: Platform) {
         placed = true
         if (place.size < 3 || stack.size > 1) return
         chip = place[0]; source = place[1].ifEmpty { null }; withRead = place[2] == "1"
-        for (p in place.drop(3)) when (p.substringBefore(' ')) { "read" -> go(Screen.Read(p.substringAfter(' '))); "show" -> go(Screen.Show(p.substringAfter(' '))); "search" -> go(Screen.Search); "options" -> go(Screen.Options); "admin" -> go(Screen.Admin) }
+        for (p in place.drop(3)) when (p.substringBefore(' ')) { "read" -> stack.add(Screen.Read(p.substringAfter(' '))); "show" -> stack.add(Screen.Show(p.substringAfter(' '))); "search" -> stack.add(Screen.Search); "options" -> stack.add(Screen.Options); "admin" -> stack.add(Screen.Admin) }
     }
-    fun go(s: Screen) { if (stack.last() != s) stack.add(s) }
+    fun go(s: Screen) { if (stack.last() != s) { stack.add(s); opened(s) } }
+    /** Opening an article marks it read, as on the web; ✓ marks it unread again. */
+    private fun opened(s: Screen) { if (s is Screen.Read && items.any { it.id == s.id && !it.read }) setRead(listOf(s.id), true) }
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
         if (settings.deleteFinished) scope.launch { sync.deleteFinished(player.state.value.id.takeIf { player.state.value.playing }) }
@@ -543,7 +545,7 @@ class App(val platform: Platform) {
         val later = items.dropWhile { it.id != id }.mapTo(HashSet()) { it.id }
         val next = rest.firstOrNull { it.id in later } ?: rest.firstOrNull()
         setRead(listOf(id), true)
-        if (next != null) { stack[stack.lastIndex] = Screen.Read(next.id); say(t("Marked as read")) } else { back(); say(t("Marked as read · all caught up")) }
+        if (next != null) { stack[stack.lastIndex] = Screen.Read(next.id); opened(stack.last()); say(t("Marked as read")) } else { back(); say(t("Marked as read · all caught up")) }
     }
     fun shareLink(a: Article) = platform.share(a.title, api.base + "a/${a.id}" + (a.slug?.removePrefix(a.siteId + "-")?.drop(11)?.takeIf { it.isNotEmpty() }?.let { "/$it" } ?: ""))
 
