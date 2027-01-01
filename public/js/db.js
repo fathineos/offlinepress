@@ -115,13 +115,13 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     allArticles() {
       return tx('articles', 'readonly', (s) => done(s.getAll()));
     },
-    /** Insert articles that aren't stored yet; returns the ones added. */
-    addArticles(list) {
+    /** Insert articles that aren't stored yet, those in `read` (a Set of ids) as read; returns the ones added. */
+    addArticles(list, read = null) {
       return write(async (s) => {
         const added = [];
         for (const a of list) {
           const exists = await done(s.getKey(a.id));
-          if (!exists) { s.put({ ...a, read: false, starred: false }); added.push(a); }
+          if (!exists) { s.put({ ...a, read: !!read?.has(a.id), starred: false }); added.push(a); }
         }
         return added;
       });

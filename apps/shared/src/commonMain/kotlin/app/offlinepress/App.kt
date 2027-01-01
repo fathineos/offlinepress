@@ -34,6 +34,10 @@ class App(val platform: Platform) {
     val api = Api(platform.engine, store)
     val sync = Sync(api, store, platform)
     val votes = Votes(api, store)
+    private val reads = Reads(api, store)
+    /** The account's, both ways: votes, and what was read. */
+    private suspend fun sendMine() { sent = now(); reads.send(user?.id); votes.send(user != null) }
+    private var sent = 0L
     val picks = Picks(scope, api, store, sync, platform)
     val player get() = platform.player
 
@@ -85,10 +89,10 @@ class App(val platform: Platform) {
             ready = true; opened.complete(Unit)
             planSync()
             if (server != null) { refresh(); picks.resume() }
-            platform.whenOnline { scope.launch { if (server != null) { fetchLogos(); votes.send(user != null); picks.resume() } } }
+            platform.whenOnline { scope.launch { if (server != null) { fetchLogos(); sendMine(); picks.resume() } } }
             store.changes.collectLatest {
                 if (it == seen) return@collectLatest // read above
-                delay(50); reads++; reading = true
+                delay(50); listed++; reading = true
                 try { items = store.items() } finally { reading = false }
                 files++
             }
@@ -179,13 +183,13 @@ class App(val platform: Platform) {
         fetchLogos()
         refreshed = now()
         quietly { val me = api.me(); know(me); store.setMeta("account", json.encodeToString(me.copy(backup = null))); takeAnswered(); warnOfBackup(me.backup) }
-        votes.send(user != null)
+        sendMine()
     }
     /** The sources' icons: at once, not only with a sync, as Settings shows them before the first one. */
     private fun fetchLogos() = scope.launch { quietly { sync.logos(catalog) } }
     private var refreshed = 0L
-    /** On the screen again, after an hour or more. */
-    fun cameBack() { if (server != null && now() - refreshed > HOUR) refresh() }
+    /** On the screen again: after an hour or more all of it, after a minute what the other devices read. */
+    fun cameBack() { if (server == null) return; if (now() - refreshed > HOUR) refresh() else if (now() - sent > 60_000) scope.launch { sendMine() } }
     /** The page the admin area opens at: "backup", or its first. */
     var adminTab = ""; private set
     fun openAdmin(tab: String = "") { adminTab = tab; go(Screen.Admin) }
@@ -276,7 +280,7 @@ class App(val platform: Platform) {
         progress = Progress("articles") // at once: the buttons turn from the press
         this.only = only; bySelf = alone; cut = false
         val ended = { text: String, action: String?, stays: Boolean, run: () -> Unit -> if (!alone) ended(text, action, stays, run) }
-        scope.launch { votes.send(user != null); votes.refresh() } // of its own: the sync's end doesn't wait for it
+        scope.launch { sendMine(); votes.refresh() } // of its own: the sync's end doesn't wait for it
         job = scope.launch {
             try {
                 val r = withContext(Dispatchers.Default) { sync.run(only) }
@@ -463,7 +467,7 @@ class App(val platform: Platform) {
     }
     /** Another server: everything of the old one goes. */
     fun leaveServer() = scope.launch {
-        waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget()
+        waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget(); reads.forget()
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
         user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
@@ -472,16 +476,16 @@ class App(val platform: Platform) {
 
     /* ---- articles ---- */
 
-    private var reads = 0; private var reading = false
+    private var listed = 0; private var reading = false
     /** Shown at once, then stored. The list is read again only if it was being read meanwhile, perhaps from before this. */
     private fun edit(change: (Item) -> Item, keep: suspend () -> Unit) {
-        val at = if (reading) -1 else reads
+        val at = if (reading) -1 else listed
         items = items.map(change)
-        scope.launch { keep(); if (reads != at) store.changes.value++ }
+        scope.launch { keep(); if (listed != at) store.changes.value++ }
     }
     fun setRead(ids: List<String>, read: Boolean) {
         val set = ids.toSet()
-        edit({ if (it.id in set) it.copy(read = read) else it }) { store.setRead(ids, read) }
+        edit({ if (it.id in set) it.copy(read = read) else it }) { reads.set(ids, read); scope.launch { reads.send(user?.id) } }
     }
     fun setStarred(id: String, on: Boolean) {
         edit({ if (it.id == id) it.copy(starred = on) else it }) { store.setStarred(id, on) }

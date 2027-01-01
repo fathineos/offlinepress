@@ -146,6 +146,30 @@ test('votes: an account\'s devices share them, with what each voted before', asy
   assert.equal((await json(vote([{ id: other, vote: 0 }], { ...phone, ...me }))).votes[other], 0, 'the others hear it was taken back');
 });
 
+test('reads: an account\'s devices hear what changed, and the latest wins', async () => {
+  const me = await signIn('reader@example.org'), other1 = await signIn('reader2@example.org');
+  const send = (since, reads, who = me) => json(post('/api/reads', { since, reads }, who));
+  assert.equal((await post('/api/reads', { since: 0, reads: [] })).status, 401);
+  assert.equal((await post('/api/reads', { since: 0 }, me)).status, 400);
+  const first = await send(0, [{ id: lakes, read: true, ago: 5000 }, { id: other, read: true }, { id: 'nothing', read: true }, { id: lakes }, null]);
+  assert.deepEqual(first.reads, { [lakes]: 1, [other]: 1 });
+  assert.deepEqual((await send(0, [], other1)).reads, {}, 'nobody else\'s');
+  await new Promise((r) => setTimeout(r, 5));
+  const none = await send(Date.now(), []);
+  assert.deepEqual(none.reads, {}, 'nothing since');
+  await send(none.at, [{ id: other, read: false }]);
+  assert.deepEqual((await send(none.at, [])).reads, { [other]: 0 }, 'marked unread: the others hear');
+  assert.deepEqual((await send(0, [])).reads, { [lakes]: 1 }, 'a new device needs only what is read');
+  // Done before that, sent after: the later stays, and the device that sent it hears.
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual((await send(Date.now(), [{ id: other, read: true, ago: 60e3 }])).reads, { [other]: 0 });
+  // With a sync, those read elsewhere are named.
+  const batch = (who) => json(post('/api/articles/batch', { sites: { small: 0 } }, who));
+  assert.deepEqual((await batch(me)).read, [lakes]);
+  assert.equal((await batch(other1)).read, undefined);
+  assert.equal((await batch({})).read, undefined);
+});
+
 test('recommended: a week after the last 👍, two weeks at most', async () => {
   const put = db.prepare('INSERT INTO votes (device, article_id, site_id, vote, at) VALUES (?, ?, ?, 1, ?)');
   const on = (name, ...days) => days.forEach((d, i) => put.run(`${name}-${i}`, hash(name), 'n1', NOW - d * DAY));

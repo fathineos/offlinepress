@@ -88,13 +88,13 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         var done = 0
         while (ask.isNotEmpty()) {
             progress.value = Progress("articles", done, sites.size)
-            val pages = steady { api.batch(ask) }.sites
+            val answered = steady { api.batch(ask) }; val pages = answered.sites
             val again = HashMap<String, Long>()
             for ((id, page) in pages) {
                 val site = offered[id] ?: continue
                 if (page.error != null) { errors += "${site.name}: ${page.error}"; done++; continue }
                 val list = if (site.isShow) page.articles.sortedByDescending { it.publishedAt }.take(settings.keepOf(site.kind)) else page.articles
-                val new = store.add(list)
+                val new = store.add(list, answered.read)
                 added += new.size
                 if (new.isNotEmpty()) runCatching { api.saved(new.map { it.id }) }.onFailure { if (it is CancellationException) throw it }
                 if (site.isShow) { if (page.more && page.articles.isEmpty()) again[id] = 0 else done++ }

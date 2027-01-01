@@ -88,12 +88,12 @@ class Store(private val dir: Path) {
         query("SELECT $columns, content FROM articles WHERE id = ?", id) { s -> item(s).let { it.copy(article = it.article.copy(content = s.getText(9))) } }.firstOrNull()
     }
     /** Those of [list] that weren't here. A text or picture the server corrected replaces ours; what was read or starred stays. */
-    suspend fun add(list: List<Article>): List<Article> = change {
+    suspend fun add(list: List<Article>, /** New ones among these come as read. */ read: Set<String> = emptySet()): List<Article> = change {
         list.filter { a ->
             weights -= a.id
             val old = query("SELECT row, content FROM articles WHERE id = ?", a.id) { it.getText(0) to it.getText(1) }.firstOrNull()
             val row = json.encodeToString(a.copy(content = null)); val content = a.content ?: ""
-            if (old == null) run("INSERT INTO articles (id, site, published, fetched, row, content) VALUES (?, ?, ?, ?, ?, ?)", a.id, a.siteId, a.publishedAt, a.fetchedAt, row, content)
+            if (old == null) run("INSERT INTO articles (id, site, published, fetched, row, content, read) VALUES (?, ?, ?, ?, ?, ?, ?)", a.id, a.siteId, a.publishedAt, a.fetchedAt, row, content, a.id in read)
             else if (old.second != content || old.first != row) run("UPDATE articles SET row = ?, content = ?, pictures = 0 WHERE id = ?", row, content, a.id)
             old == null
         }

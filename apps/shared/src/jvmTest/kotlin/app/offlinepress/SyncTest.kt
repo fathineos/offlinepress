@@ -141,6 +141,26 @@ class SyncTest {
         api2.login("voter@example.com", "en"); val there = Votes(api2, store2).apply { load(); send(true) }
         assertEquals(1, there.of(id)); there.vote(id, 0); there.send(true); FileSystem.SYSTEM.deleteRecursively(dir2)
     }
+    /** Read on one device of the account, read on the other: what's there already, and what comes with a sync. */
+    @Test fun readsFollowTheAccount() = test(listOf("morning")) {
+        val reads = Reads(api, store); sync.run(); val (a, b, c) = store.items().map { it.id }
+        suspend fun read(s: Store) = s.items().filter { it.read }.map { it.id }.toSet()
+        reads.set(listOf(a), true); reads.send(null); assertNull(store.meta("readsUser"), "not signed in: it stays here")
+        api.login("reads@example.com", "en"); val me = api.me().user!!.id; reads.send(me); assertNull(store.meta("readsToSend"))
+        val dir2 = Files.createTempDirectory("op").toFile().toOkioPath(); val store2 = Store(dir2); val api2 = Api(OkHttp, store2).apply { base = api.base }
+        try {
+            api2.login("reads@example.com", "en"); store2.saveSettings(Settings(sites = listOf("morning"))); Sync(api2, store2, desk).run()
+            assertEquals(setOf(a), read(store2), "comes as read")
+            val there = Reads(api2, store2); there.send(me)
+            reads.set(listOf(b), true); reads.send(me); val before = store2.changes.value; there.send(me); assertEquals(setOf(a, b), read(store2)); assertTrue(store2.changes.value > before, "the lists hear of it")
+            there.set(listOf(b), false); there.send(me); reads.send(me); assertEquals(setOf(a), read(store))
+            // Without a line it waits; the later of the two stays.
+            val at = api.base; api.base = "http://127.0.0.1:9/"; reads.set(listOf(c), true); reads.send(me); assertNotNull(store.meta("readsToSend")); delay(5)
+            there.set(listOf(c), true); there.set(listOf(c), false); there.send(me); api.base = at; reads.send(me); assertEquals(setOf(a), read(store)); assertNull(store.meta("readsToSend"))
+            // Another account here: what this one read isn't sent as its own.
+            api.login("reads2@example.com", "en"); val second = api.me().user!!.id; reads.send(second); assertEquals(emptyMap(), api.reads(0, emptyMap()).reads)
+        } finally { FileSystem.SYSTEM.deleteRecursively(dir2) }
+    }
     @Test fun sizes() = test(listOf("morning", "talks")) {
         val answer = api.storage(store.settings(), listOf("morning", "talks", "clips")); val need = answer.sizes
         assertEquals(setOf("morning"), answer.articles.keys); assertEquals(answer.articles["morning"]!! + 1, api.sites().sites.first { it.id == "morning" }.articles, "one is older than a week")

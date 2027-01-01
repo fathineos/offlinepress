@@ -201,7 +201,74 @@
       }
     })();
   }
-  if (self.addEventListener && self.window) self.addEventListener('online', () => sendVotes());
+
+  /**
+   * What was read, for the account's other devices: kept in meta 'readsToSend' as { [articleId]: { read, at } }
+   * until the server has it, which then says what changed on the others since 'readsSince'. Sent when votes are.
+   * Without an account nothing is kept or sent. 'readsUser': whose they are; the first time, all that was
+   * read here before is sent. Pages hear 'op-reads' when it changes any article here.
+   */
+  let readsTurn = Promise.resolve();
+  const inTurn = (job) => (readsTurn = readsTurn.then(job, job)); // one change of these at a time
+  async function setRead(ids, read) {
+    await inTurn(async () => {
+      await OPDB.setRead(ids, read);
+      if (!(await OPDB.getMeta('readsUser', null))) return;
+      const wait = await OPDB.getMeta('readsToSend', {}), at = Date.now();
+      for (const id of ids) wait[id] = { read, at };
+      await OPDB.setMeta('readsToSend', wait);
+    });
+    sendReads();
+  }
+  let sendingReads = null, readsAgain = false;
+  function sendReads() {
+    if (sendingReads) { readsAgain = true; return sendingReads; }
+    return sendingReads = (async () => {
+      let changed = false;
+      try {
+        const user = (await OPDB.getMeta('account', null))?.user?.id;
+        if (!navigator.onLine || !user) return;
+        await inTurn(async () => {
+          const was = await OPDB.getMeta('readsUser', null);
+          if (was === user) return;
+          // Another account signed in here before: what it read is its own.
+          const mine = was ? [] : (await OPDB.listArticles()).filter((a) => a.read), at = Date.now();
+          await OPDB.setMeta('readsToSend', Object.fromEntries(mine.map((a) => [a.id, { read: true, at }])));
+          await OPDB.setMeta('readsSince', 0);
+          await OPDB.setMeta('readsUser', user);
+        });
+        for (let left = true; left;) {
+          const list = Object.entries(await OPDB.getMeta('readsToSend', {})).slice(0, 500), t = Date.now();
+          const r = await fetch('api/reads', {
+            method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ since: await OPDB.getMeta('readsSince', 0), reads: list.map(([id, x]) => ({ id, read: x.read, ago: Math.max(0, t - x.at) })) }),
+          });
+          if (!r.ok) return;
+          const got = await r.json();
+          if (got.user !== user) return; // someone else signed in meanwhile
+          await inTurn(async () => {
+            const wait = await OPDB.getMeta('readsToSend', {});
+            for (const [id, x] of list) if (wait[id]?.at === x.at && wait[id].read === x.read) delete wait[id]; // not changed since
+            const here = (await OPDB.listArticles()).filter((a) => a.id in got.reads && !(a.id in wait) && !!a.read !== !!got.reads[a.id]);
+            for (const read of [true, false]) {
+              const ids = here.filter((a) => !!got.reads[a.id] === read).map((a) => a.id);
+              if (ids.length) { await OPDB.setRead(ids, read); changed = true; }
+            }
+            await OPDB.setMeta('readsToSend', wait);
+            await OPDB.setMeta('readsSince', got.at);
+            left = list.length > 0 && Object.keys(wait).length > 0;
+          });
+        }
+      } catch { /* offline: next time */ } finally {
+        if (changed && self.window) self.dispatchEvent(new Event('op-reads'));
+        sendingReads = null;
+        if (readsAgain) { readsAgain = false; sendReads(); }
+      }
+    })();
+  }
+  /** The account's: votes and what was read, both ways. */
+  const sendMine = () => { sendVotes(); sendReads(); };
+  if (self.addEventListener && self.window) self.addEventListener('online', sendMine);
 
   /**
    * Recommended: articles anyone gave a 👍 in the last week, from the server, as
@@ -430,7 +497,7 @@
       leave = await place(auto, signal);
       if (!leave) return { busy: true };
       if (auto) await OPDB.setMeta('selfTried', Date.now());
-      sendVotes();
+      sendMine();
       refreshRecommended();
       let settings = await OPDB.getSettings();
       if (only && settings.sites.every((id) => only.includes(id))) only = null; // that's all of them: a full sync
@@ -487,19 +554,19 @@
               headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sites: ask }),
             });
             if (!r.ok) throw new Error('HTTP ' + r.status);
-            return (await r.json()).sites;
+            return r.json();
           }, signal);
         } catch (e) {
           stopped();
           throw e; // not "up to date"
         }
-        const again = {};
-        for (const [siteId, page] of Object.entries(answer)) {
+        const again = {}, read = new Set(answer.read); // on another device of the account
+        for (const [siteId, page] of Object.entries(answer.sites)) {
           if (page.error) { result.errors.push(`${siteId}: ${page.error}`); finished++; continue; }
           const list = isShow(siteId)
             ? page.articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, keepFor(settings, kinds[siteId]))
             : page.articles;
-          const added = await OPDB.addArticles(list);
+          const added = await OPDB.addArticles(list, read);
           newArticles.push(...added);
           report(added);
           if (isShow(siteId)) {
@@ -859,7 +926,7 @@
 
   self.OPSync = {
     run, due, inBackground, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
-    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, recommended, refreshRecommended,
+    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, setRead, sendReads, sendMine, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, resumePicks, set patience(ms) { patience = ms; }, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };

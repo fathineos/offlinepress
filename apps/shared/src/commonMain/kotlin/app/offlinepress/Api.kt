@@ -81,6 +81,11 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
     suspend fun vote(votes: Map<String, Vote>): VotesAnswer? = post("api/votes", buildJsonObject {
         putJsonArray("votes") { votes.forEach { (id, v) -> addJsonObject { put("id", id); put("vote", v.vote); put("ago", if (v.at > 0) maxOf(0, now() - v.at) else 0) } } }
     }).takeIf { it.isNotBlank() }?.let { json.decodeFromString(it) }
+    /** What was read here, or marked unread; the answer: what changed on the account's devices since [since]. */
+    suspend fun reads(since: Long, marks: Map<String, ReadMark>): ReadsAnswer = json.decodeFromString(post("api/reads", buildJsonObject {
+        put("since", since)
+        putJsonArray("reads") { marks.forEach { (id, m) -> addJsonObject { put("id", id); put("read", m.read); put("ago", maxOf(0, now() - m.at)) } } }
+    }, device = false))
     suspend fun recommended(): List<Recommended> = json.decodeFromString<RecommendedAnswer>(get("api/recommended", device = false)).items
 
     /** Every episode a show has; `listing` while the server is still reading them. */

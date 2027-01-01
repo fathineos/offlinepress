@@ -102,6 +102,17 @@ db.exec(`
     PRIMARY KEY (device, article_id)
   );
   CREATE INDEX IF NOT EXISTS idx_votes_article ON votes(article_id);
+  -- What an account has read, for its other devices. read 0: marked unread again, kept so they
+  -- hear of it. at: when they did it (the latest wins); changed: when the server heard, which
+  -- is what a device asks from. Gone after the longest time an app keeps articles (pruneReads).
+  CREATE TABLE IF NOT EXISTS reads (
+    user_id    TEXT NOT NULL,
+    article_id TEXT NOT NULL,
+    read       INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    changed    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, article_id)
+  ) WITHOUT ROWID;
   -- Every episode a podcast feed lists, stored or not, so the app can offer
   -- older ones; item is the feed entry (JSON) needed to download it later.
   CREATE TABLE IF NOT EXISTS episodes (
@@ -349,6 +360,7 @@ export const q = {
   pruneLog: db.prepare('DELETE FROM source_log WHERE at < ?'),
   dropSiteLog: db.prepare('DELETE FROM source_log WHERE site_id = ?'),
   dropSiteFullTries: db.prepare('DELETE FROM full_tries WHERE id IN (SELECT id FROM articles WHERE site_id = ?)'),
+  dropSiteReads: db.prepare('DELETE FROM reads WHERE article_id IN (SELECT id FROM articles WHERE site_id = ?)'),
   dropSiteArticles: db.prepare('DELETE FROM articles WHERE site_id = ?'),
   dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
   dropSiteStatus: db.prepare('DELETE FROM site_status WHERE site_id = ?'),
@@ -424,6 +436,13 @@ export const q = {
     SELECT ?1, id, site_id, ?3, ?4 FROM articles WHERE id = ?2
     ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at
     WHERE excluded.at >= votes.at AND excluded.vote <> votes.vote`), // an older one, sent late, doesn't win
+  // ?1 account, ?2 article, ?3 read, ?4 when, ?5 now. An older one, sent late, doesn't win.
+  setRead: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed) SELECT ?1, id, ?3, ?4, ?5 FROM articles WHERE id = ?2
+    ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN read <> excluded.read THEN excluded.changed ELSE changed END,
+      read = excluded.read, at = excluded.at WHERE excluded.at >= reads.at`),
+  readOf: db.prepare('SELECT read FROM reads WHERE user_id = ? AND article_id = ?'),
+  readsSince: db.prepare('SELECT article_id AS id, read FROM reads WHERE user_id = ?1 AND changed >= ?2 AND (?2 > 0 OR read = 1)'),
+  pruneReads: db.prepare('DELETE FROM reads WHERE at < ?'),
   clearVote: db.prepare('DELETE FROM votes WHERE device = ? AND article_id = ?'),
   // Signed in: what the device voted before is the account's now (?1 device, ?2 account's voter).
   claimVotes: db.prepare(`INSERT INTO votes (device, article_id, site_id, vote, at)

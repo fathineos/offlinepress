@@ -290,6 +290,7 @@ async function touchLiveImages() {
   try { for (const h of hashes) q.touchImage.run(now, h); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
 
+const KEEP_MAX_DAYS = 30; // the longest "Keep articles for" in the app's Settings
 /** Housekeeping both runs share: the archive, removed sites, old images and failures. */
 async function pruneShared(sites) {
   const arch = archiveOld(sites); // first, so its pictures are kept (in low quality)
@@ -303,6 +304,7 @@ async function pruneShared(sites) {
   const longest = Math.max(config.retentionDays, ...sites.map((s) => s.keepDays || 0));
   const cutoff = Date.now() - longest * day;
   q.pruneFailures.run(cutoff);
+  q.pruneReads.run(Date.now() - Math.max(longest, KEEP_MAX_DAYS) * day);
   // Pictures in use were just touched: anything older than a day is used only
   // by archived articles (kept in low quality) or by none (deleted).
   const img = pruneImageCache(Date.now() - day);
@@ -409,7 +411,7 @@ export async function fetchOne(site) {
  * Everything the server keeps for a source nobody has any more (one people
  * added): its articles (archived too) and their search entries, its pictures
  * unless another source's article shows them, its audio and video files, the
- * episodes its feed lists, its icon, its stats and votes. Returns what went.
+ * episodes its feed lists, its icon, its stats and votes, who read it. Returns what went.
  */
 export function purgeSite(site) {
   const rows = q.siteArticles.all(site.id);
@@ -431,6 +433,7 @@ export function purgeSite(site) {
   db.exec('BEGIN');
   try {
     q.dropSiteFullTries.run(site.id);
+    q.dropSiteReads.run(site.id); // before its articles, which say whose they are
     q.dropSiteLog.run(site.id);
     q.dropSiteArticles.run(site.id);
     q.dropSiteEpisodes.run(site.id);

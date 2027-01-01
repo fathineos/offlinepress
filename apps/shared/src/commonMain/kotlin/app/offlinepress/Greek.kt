@@ -225,7 +225,7 @@ internal val GREEK: Map<String, String> = mapOf(
     "The last good one: {time}." to "Το τελευταίο που πέτυχε: {time}.",
     "The list of episodes is ready." to "Η λίστα επεισοδίων είναι έτοιμη.",
     "The list of videos is ready." to "Η λίστα βίντεο είναι έτοιμη.",
-    "The server does not keep your email address, only a scrambled form of it to find your account. What you read and star stays on this device." to "Ο διακομιστής δεν κρατά τη διεύθυνση email σας, μόνο μια κρυπτογραφημένη μορφή της για να βρίσκει τον λογαριασμό σας. Ό,τι διαβάζετε και σημειώνετε με αστέρι μένει σε αυτή τη συσκευή.",
+    "The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you have read, for up to 30 days, so that your other devices show them as read too. What you star stays on this device." to "Ο διακομιστής δεν κρατά τη διεύθυνση email σας, μόνο μια κρυπτογραφημένη μορφή της για να βρίσκει τον λογαριασμό σας. Κρατά ποια άρθρα διαβάσατε, έως 30 ημέρες, ώστε να φαίνονται διαβασμένα και στις άλλες συσκευές σας. Ό,τι σημειώνετε με αστέρι μένει σε αυτή τη συσκευή.",
     "The server is getting it ({n} ahead)…" to "Το φέρνει ο διακομιστής ({n} πριν από αυτό)…",
     "The server is getting it…" to "Το φέρνει ο διακομιστής…",
     "The whole article is here." to "Το πλήρες άρθρο είναι εδώ.",

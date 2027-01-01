@@ -405,7 +405,10 @@ async function apiArticlesBatch(req, res) {
     out[site] = articlesPage(site, from, Math.min(PAGE, budget));
     budget -= out[site].articles.length;
   }
-  send(req, res, 200, { sites: out }, { ...CORS, 'cache-control': 'no-store' });
+  // Those the account has read on another device arrive as read.
+  const user = userOf(req), read = [];
+  if (user) for (const page of Object.values(out)) for (const a of page.articles || []) if (q.readOf.get(user, a.id)?.read) read.push(a.id);
+  send(req, res, 200, { sites: out, ...(read.length ? { read } : {}) }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 function apiArticles(req, res, url) {
@@ -521,6 +524,31 @@ const mayReadStats = (req) => isAdmin(userOf(req)) || hasToken(req);
 
 /** Today, the last 7 days and the last 30, today included: when each began (whole days, Greek time). */
 const periods = (now) => [dayStart(now), dayStart(now, 6), dayStart(now, 29)];
+
+/**
+ * POST /api/reads {since, reads: [{id, read: true | false, ago}]}: what was read, or marked unread, on
+ * this device (ago: ms), for the account's other devices. Answers with what changed on any of them since
+ * `since` (an answer's `at`; 0: everything read): { user, at, reads: { id: 1 | 0 } }.
+ */
+async function apiReads(req, res) {
+  const user = userOf(req);
+  if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+  const b = await readJson(req);
+  if (!Array.isArray(b?.reads)) return send(req, res, 400, { error: 'reads missing' });
+  const now = Date.now(), out = {};
+  db.exec('BEGIN');
+  try {
+    for (const r of b.reads.slice(0, 500)) {
+      if (typeof r?.id !== 'string' || typeof r.read !== 'boolean') continue;
+      const done = q.setRead.run(user, r.id, r.read ? 1 : 0, now - (r.ago > 0 ? Math.min(r.ago, 30 * 86400e3) : 0), now).changes;
+      const is = done ? null : q.readOf.get(user, r.id); // another device's was later: this one hears
+      if (is) out[r.id] = is.read;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  for (const r of q.readsSince.all(user, Math.max(0, Number(b.since) || 0))) out[r.id] = r.read;
+  send(req, res, 200, { user, at: now, reads: out }, { 'cache-control': 'no-store' });
+}
 
 /** Devices syncing now, and people, downloads per source and reactions by period. */
 function apiStats(req, res) {
@@ -762,6 +790,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
+    if (url.pathname === '/api/reads' && req.method === 'POST') return await apiReads(req, res);
     if (url.pathname === '/api/logout' && req.method === 'POST') return send(req, res, 200, { ok: true }, { 'set-cookie': logout(req, prefix), 'cache-control': 'no-store' });
     if (url.pathname === '/api/login' && req.method === 'POST') {
       const [status, body, headers] = await startLogin(req, prefix, await readJson(req, 4096));

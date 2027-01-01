@@ -934,8 +934,8 @@ async function renderHome(y = 0) {
   };
   const setRead = async (list, read, message) => {
     for (const a of list) a.read = read;
-    await OPDB.setRead(list.map((a) => a.id), read);
-    apply(list, async () => { await OPDB.setRead(list.map((a) => a.id), !read); redraw(); }, message);
+    await OPSync.setRead(list.map((a) => a.id), read);
+    apply(list, async () => { await OPSync.setRead(list.map((a) => a.id), !read); redraw(); }, message);
   };
   const setStar = async (a, starred) => {
     a.starred = starred;
@@ -1034,7 +1034,7 @@ async function renderArticle(id, opened = false) {
   const a = await OPDB.getArticle(id);
   if (leftPage('article', id)) return;
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
-  if (opened && !a.read) { a.read = true; await OPDB.updateArticle(id, { read: true }); }
+  if (opened && !a.read) { a.read = true; await OPSync.setRead([id], true); }
   const pictures = await articlePictures();
   if (leftPage('article', id)) return;
   // Opened as #/a/<id> (or with old words): show its full address, without a new history step.
@@ -1063,7 +1063,7 @@ async function renderArticle(id, opened = false) {
   const next = await nextUnread(id, getFilter());
   const doneAndNext = async () => {
     a.read = true;
-    await OPDB.updateArticle(id, { read: true });
+    await OPSync.setRead([id], true);
     if (next) { location.replace(`#/${articlePath(next)}`); toast(t('Marked as read')); }
     else { location.replace('#/'); toast(t('Marked as read · all caught up')); }
   };
@@ -1074,7 +1074,7 @@ async function renderArticle(id, opened = false) {
       a.read = false;
       paintRead();
       toast(t('Marked as unread'));
-      await OPDB.updateArticle(id, { read: false });
+      await OPSync.setRead([id], false);
     },
   }, svg(TICK));
   const paintRead = () => {
@@ -2446,7 +2446,7 @@ function accountSection() {
 function drawAccount() {
   const u = account?.user;
   const head = h('h2', { class: 'section-title' }, t('Account'));
-  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. What you read and star stays on this device.'));
+  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you have read, for up to 30 days, so that your other devices show them as read too. What you star stays on this device.'));
   if (u) {
     const signOut = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
       signOut.disabled = true;
@@ -2504,7 +2504,7 @@ function drawAccount() {
       if (r.ok) { // beta: signed in without a code
         account = { ...account, user: { id: r.id, email: address, since: null } };
         await OPDB.setMeta('account', account);
-        await refreshAccount(); drawAccount(); OPSync.sendVotes(); toast(t('Signed in')); return;
+        await refreshAccount(); drawAccount(); OPSync.sendMine(); toast(t('Signed in')); return;
       }
       if (r.id) { setPendingLogin({ id: r.id, email: address, at: Date.now() }); drawAccount(); return; }
       say(r);
@@ -2538,7 +2538,7 @@ function drawAccount() {
       setPendingLogin(null);
       account = { ...account, user: { id: r.id, email: p.email, since: null } }; // the address stays on this device
       await OPDB.setMeta('account', account);
-      await refreshAccount(); drawAccount(); OPSync.sendVotes(); toast(t('Signed in')); return;
+      await refreshAccount(); drawAccount(); OPSync.sendMine(); toast(t('Signed in')); return;
     }
     say(r);
     code.select();
@@ -2661,12 +2661,13 @@ if (!catalog.length && route().name !== 'sites') {
   });
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
+addEventListener('op-reads', () => { if (route().name === 'home') renderHome(scrollY); }); // read on another device
 if (IN_APP) await refreshAccount(); // the app signed it in: nothing is known here yet
 await render();
 if (!IN_APP) {
-  refreshAccount().then(() => OPSync.sendVotes()); // who is signed in, and the votes of its other devices
-  let last = Date.now(); // back in the app after a while: the votes again
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendVotes(); if (account?.user?.admin) refreshAccount(); } });
+  refreshAccount().then(() => OPSync.sendMine()); // who is signed in, and what its other devices read and voted
+  let last = Date.now(); // back in the app after a while: those again
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendMine(); if (account?.user?.admin) refreshAccount(); } });
 }
 addEventListener('online', refreshAccount);
 renderStatus();

@@ -131,6 +131,9 @@ news sites directly (CORS blocks it).
   (today, 7 days, 30 days, ever).
   Signed in, votes are the account's: one per article, kept on the server and shared by its devices
   (sent and fetched on opening the app, on voting and at each sync; the latest wins).
+- **Read on one device, read on all**: signed in, what you read or mark unread is sent to the server and fetched by your
+  other devices at the same moments (the latest wins), and an article read elsewhere arrives as read. What was read on a device before signing in goes too.
+  The records (`reads`) are kept 30 days, the longest *Keep articles for*. Not signed in, it stays on the device. Stars always do.
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
   are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
@@ -242,7 +245,7 @@ signed in, it shows the address and its first letter (also offline).
   The device that signed in shows the address. Sessions are one per browser (`sessions`:
   only a hash of the cookie's token); the cookie is `HttpOnly`, `SameSite=Lax`, `Secure` over
   https, limited to the app's path, and lasts a year from its last use. Codes are hashed and
-  kept a day. Reading and stars stay on the device as before; votes are shared
+  kept a day. Stars stay on the device; votes and what was read are shared
   between the account's devices.
 - To turn it on, set `SMTP_URL` and `MAIL_FROM` in `.env` (and `PUBLIC_URL` if the link's
   address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the
@@ -397,7 +400,7 @@ home page is behind a challenge may still have an open feed. Then:
   before is shared: `custom_sources` has one entry per feed, `user_sources` who has it, and
   only they see it (in `/api/sites` and search). Removed by its last person, it goes at once with
   everything kept for it: articles (archived ones too), their pictures unless another source
-  shows them, audio and video files, listed episodes, its votes and download stats
+  shows them, audio and video files, listed episodes, its votes, who read it and download stats
   (`purgeSite` in server/fetcher.js). Its lines in `source_imports` stay.
 - Every try goes in `source_imports` (who, what was pasted, the source or the error and why),
   and failures in the log (`sources: could not add …`). Up to 10 sources a person, of them at most 1 video (YouTube) and 3 podcasts; 20 tries an hour.
@@ -757,13 +760,15 @@ Phones update on their own time, so the API must keep serving older apps: add to
 - `GET /api/articles?site=<id>&since=<fetchedAt ms>`: up to 200 articles fetched after
   `since`, plus `more` and `cursor` for paging
 - `POST /api/articles/batch` `{"sites": {"<id>": <since>, ...}}`: the same for many sites in one
-  request (at most 600 articles in all; a site cut short says `more`)
+  request (at most 600 articles in all; a site cut short says `more`; signed in, `read` lists those read on another device)
 - `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
   what a sync from those cursors would download (counts and bytes)
 - `GET /api/search?q=`: matching source ids, articles (by title, newest first, at most 50) and
   listed podcast episodes the server hasn't downloaded (`episodes`, at most 30)
 - `POST /api/votes` `{votes: [{id, vote}]}` (vote 1, -1, or 0 to take it back; `x-op-device` header) and
   `GET /api/recommended`: articles with a 👍 in the last 7 days and their first 👍 at most 14 days ago, most 👍 first.
+- `POST /api/reads` `{since, reads: [{id, read: true|false, ago}]}` (signed in): what was read or marked unread, at most 500, `ago` ms;
+  answers `{user, at, reads: {id: 1|0}}`, what changed on the account's devices since `since` (the last answer's `at`; 0: all read)
 - `GET /api/episode?id=`: a podcast episode or video: the stored one, or a preview of a listed
   episode the server hasn't downloaded (its notes, and `media.streamUrl` to play it from the
   podcast's host)
