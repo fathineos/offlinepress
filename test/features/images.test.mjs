@@ -7,12 +7,12 @@ feature('images: none downloaded until an article is asked for its own', async (
   context.on('request', (r) => { if (/\/img\/[a-f0-9]{24}/.test(r.url())) asked.push(r.url()); });
   await go('#/sites');
   const row = (name) => page.locator('label.row', { hasText: name });
-  await page.waitForFunction(() => /Needs ~/.test(document.querySelector('.needs[data-site=morning]')?.textContent));
-  const wants = page.waitForRequest((r) => r.url().endsWith('api/storage'));
+  await row('Download images').waitFor();
   await row('Download images').locator('input').click();
-  assert.equal((await wants).postDataJSON().images, false);
   await row('Pictures inside articles').waitFor({ state: 'hidden' });
-  await go('#/');
+  const wants = page.waitForRequest((r) => r.url().endsWith('api/storage')); // what each source needs, without them
+  await go('#/sources');
+  assert.equal((await wants).postDataJSON().images, false);
   await go('#/sites');
   await row('Pictures inside articles').waitFor({ state: 'hidden' });
   await row('Download images').scrollIntoViewIfNeeded();

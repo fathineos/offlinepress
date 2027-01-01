@@ -5,7 +5,7 @@ feature('admin: a source’s icon, name and description are edited in its row', 
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   await go('#/admin/sources');
   const row = (name) => page.locator('.source-row', { hasText: name });
   const site = () => page.evaluate(async () => (await (await fetch('api/sites')).json()).sites.find((s) => s.id === 'evening'));

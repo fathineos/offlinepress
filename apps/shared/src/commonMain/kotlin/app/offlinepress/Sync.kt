@@ -69,7 +69,7 @@ class Sync(private val api: Api, private val store: Store, private val platform:
     private suspend fun sync(onlyThese: Set<String>?): SyncResult {
         var settings = store.settings()
         var only = onlyThese
-        val errors = ArrayList<String>()
+        val errors = ArrayList<String>(); var missed = false // a source didn't answer
 
         // The catalog. A source that became another is swapped; one no longer offered is turned off.
         val answer = steady { api.sites() }
@@ -92,7 +92,7 @@ class Sync(private val api: Api, private val store: Store, private val platform:
             val again = HashMap<String, Long>()
             for ((id, page) in pages) {
                 val site = offered[id] ?: continue
-                if (page.error != null) { errors += "${site.name}: ${page.error}"; done++; continue }
+                if (page.error != null) { errors += "${site.name}: ${page.error}"; missed = true; done++; continue }
                 val list = if (site.isShow) page.articles.sortedByDescending { it.publishedAt }.take(settings.keepOf(site.kind)) else page.articles
                 val new = store.add(list, answered.read)
                 added += new.size
@@ -129,7 +129,8 @@ class Sync(private val api: Api, private val store: Store, private val platform:
             progress.value = Progress("cleanup")
             prune(settings)
             store.collectGarbage()
-            store.setMeta("lastSync", now().toString())
+            val good = store.goodSync(); val now = now() // an episode that failed is tried again next time: still a good one
+            store.setMeta("lastSync", now.toString()); store.setMeta("goodSync", (if (missed) good ?: 0 else now).toString())
         }
         return SyncResult(added, media, skipped, errors)
     }

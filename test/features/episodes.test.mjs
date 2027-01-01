@@ -1,11 +1,11 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, until } from '../lib.mjs';
 
 const files = (page) => page.evaluate(async () => (await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length);
 const stored = (page) => page.evaluate(async () => (await (await fetch('api/articles?site=talks&since=0')).json()).articles[0]);
 
 feature('episodes: every one of a podcast; one downloaded, played and removed', { sources: ['morning'] }, async ({ page, go, articles, shot }) => {
   const ep = await stored(page);
-  await go('#/sites');
+  await go('#/sources');
   await page.locator('.site-row', { hasText: 'Test Talks' }).getByText('All episodes ›').click();
   await page.waitForSelector('.episodes li');
   const summary = page.locator('.show-actions + .hint');
@@ -43,7 +43,7 @@ feature('episodes: the ones on this device can be removed from the list', { sour
   await shot('episodes-on-device');
   await row.getByRole('button', { name: 'Remove' }).click();
   await row.getByRole('button', { name: 'Download' }).waitFor();
-  await page.waitForFunction(async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length); // the file goes just after its entry
+  await until(page, async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length); // the file goes just after its entry
   await row.getByRole('button', { name: 'Download' }).click();
   await row.getByText('✓ On device').waitFor({ timeout: 20e3 });
   assert.equal(await files(page), 1);

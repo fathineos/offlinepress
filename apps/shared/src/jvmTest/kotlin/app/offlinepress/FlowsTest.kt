@@ -169,17 +169,17 @@ class FlowsTest {
             "/api/sites" -> if (there) """{"sites":[{"id":"morning","name":"Morning Paper","kind":"news","articles":6},{"id":"c00000002","name":"Hill Walks","kind":"news","custom":true,"limited":true,"url":"https://hills.example"}]}""" else null
             else -> null
         } }) {
-            app.go(Screen.Options); until("signed in") { app.user != null }; draw()
+            app.go(Screen.Sources); until("signed in") { app.user != null }; press("Yours"); shot("56-yours")
             // Every answer the server has gets words of its own.
             val texts = listOf("url", "private", "unreachable", "notfound", "blocked", "robots", "nofeed", "empty", "unreadable", "spotify", "ytvideo", "wait", "signin", "off", "limit", "limit-video", "limit-audio").associateWith { said = """{"error":"$it","max":3}"""; app.addSource("https://hills.example").text }
             assertEquals(texts.size, texts.values.toSet().size); said = """{"error":"failed"}"""; assertTrue(app.addSource("https://hills.example").text !in texts.values)
             // A site that asks not to be read: added only when they insist.
-            said = """{"error":"robots"}"""; type("hills.example"); press("Add source"); until("asked") { seen("This site asks apps like this one not to read it.") }; assertFalse("true" in sent.last()); shot("48-add-anyway")
+            said = """{"error":"robots"}"""; type("hills.example", 1); press("Add source"); until("asked") { seen("This site asks apps like this one not to read it.") }; assertFalse("true" in sent.last()); shot("48-add-anyway")
             said = """{"source":"c00000002","name":"Hill Walks","limited":true}"""; there = true; press("Add anyway"); until("added") { "c00000002" in app.settings.sites }
             assertTrue(Regex("\"ignoreRobots\":\\s*true").containsMatchIn(sent.last())); assertEquals(listOf("Hill Walks"), app.ownSources.map { it.name }); assertTrue(app.note!!.text.startsWith("Added Hill Walks, with limited access")); app.stopSync()
             // One that needs a check by hand waits in the list, also after the next start.
-            said = """{"error":"nofeed","request":"r000000000001"}"""; type("fields.example"); press("Add source"); until("waits") { seen("Waiting for approval") }; shot("55-waits"); assertEquals(listOf("fields.example"), app.requests.map { it.input })
-            assertFalse(app.sourcesFull); said = """{"error":"nofeed","request":"r000000000002"}"""; type("woods.example"); press("Add source"); until("full") { app.sourcesFull }; draw(); assertTrue(seen("You have 3 of 3 sources")); assertTrue(seen("Limit reached")); shot("49-sources-full")
+            said = """{"error":"nofeed","request":"r000000000001"}"""; type("fields.example", 1); press("Add source"); until("waits") { seen("Waiting for approval") }; shot("55-waits"); assertEquals(listOf("fields.example"), app.requests.map { it.input })
+            assertFalse(app.sourcesFull); said = """{"error":"nofeed","request":"r000000000002"}"""; type("woods.example", 1); press("Add source"); until("full") { app.sourcesFull }; draw(); assertTrue(seen("You have 3 of 3 sources")); assertTrue(seen("Limit reached")); shot("49-sources-full")
             val again = App(desk); until("opened again") { again.ready }; assertEquals("u2", again.user?.id); again.scope.cancel()
             desk.net = Connection.OFFLINE; assertEquals("Adding a source needs a connection.", app.addSource("x.example").text)
         }
@@ -193,7 +193,7 @@ class FlowsTest {
             "/api/sources/requests/r000000000003" -> if (works) { there = false; """{"ok":true}""" } else null
             else -> null
         } }) {
-            app.go(Screen.Options); until("declined") { seen("Could not be added: The site asks not to be read by apps.") }; shot("54-declined")
+            app.go(Screen.Sources); until("signed in") { seen("Yours") }; press("Yours"); until("declined") { seen("Could not be added: The site asks not to be read by apps.") }; shot("54-declined")
             desk.net = Connection.OFFLINE; press("Dismiss"); until("offline") { app.note?.text == "Dismissing needs a connection." }; assertEquals(1, app.requests.size)
             desk.net = Connection.WIFI; app.note = null; draw(); press("Dismiss"); until("refused") { app.note?.text == "Could not dismiss it. Please try again." }; assertEquals(1, app.requests.size)
             works = true; app.note = null; draw(); press("Dismiss"); until("gone") { app.requests.isEmpty() }; draw(); assertFalse(seen("https://lakes.example/"))
@@ -267,13 +267,58 @@ class FlowsTest {
         }
     }
 
+    /** Every source on a page of its own, each with its switch; found by words, kind and country, or those that are on. */
+    @Test fun choosingSources() = test {
+        val names = { app.catalog.map { it.name }.filter { n -> words().any { it.endsWith(n) } }.toSet() }; val all = app.catalog.filter(app::offered).map { it.name }.toSet()
+        press("Settings"); assertEquals(emptySet(), names(), "no list of them here"); assertTrue(seen("0 sources get synced")); assertTrue(seen("Last successful sync: None yet")); shot("70-settings-none")
+        press("Edit sources"); assertEquals<Screen>(Screen.Sources, app.stack.last()); until("the page alone") { !seen("Delete offline data") }; assertEquals(all, names()); assertFalse(words().any { it == "Yours" }, "signed in only"); shot("71-sources")
+        for (q in listOf("εσπερινα", "esperina", "φανταστικη")) { type(q); until("only it for $q: ${names()}") { names() == setOf("Εσπερινά Νέα") } }; shot("72-sources-search")
+        type("zzz"); until("none") { names().isEmpty() && seen("Nothing found.") }; press("Clear")
+        press("Podcasts"); assertTrue("Test Talks" in names() && "Morning Paper" !in names()); press("All countries"); shot("73-countries"); press("Greece"); until("none there") { names().isEmpty() }; press("All"); assertEquals(setOf("Εσπερινά Νέα"), names())
+        // Kept while a show's episodes are looked at; gone when it's opened anew.
+        press("Greece"); press("United Kingdom"); press("All episodes"); assertTrue(app.stack.last() is Screen.Show); app.back(); draw(); assertEquals("GB", app.picking.land)
+        press("Enabled"); until("none is on") { seen("No source is on yet") }; press("All")
+        press("Morning Paper"); until("came") { app.note?.stays == true && app.progress == null && of("morning").isNotEmpty() }; assertTrue(seen("Sync Morning Paper")); app.note = null; shot("74-source-added")
+        press("Enabled"); until("only it") { names() == setOf("Morning Paper") }; shot("76-enabled")
+        // Turned off: it stays, to turn on again; gone when the list is another.
+        press("Morning Paper"); until("gone") { app.items.isEmpty() && app.settings.sites.isEmpty() }; assertEquals(setOf("Morning Paper"), names()); assertFalse(seen("Sync Morning Paper")); press("All"); press("Enabled"); until("none again") { names().isEmpty() }
+        app.back(); until("Settings") { !seen("No source is on yet") }; press("Edit sources"); assertEquals(Picking(), app.picking); until("all again") { names() == all }
+        // Without a connection: the list is here, and nothing is downloaded until asked.
+        desk.net = Connection.OFFLINE; app.home(); app.go(Screen.Sources); draw(); assertEquals(all, names()); press("Morning Paper"); assertEquals(listOf("morning"), app.settings.sites); draw(1800); assertTrue(app.items.isEmpty()); assertNull(app.progress)
+        desk.net = Connection.WIFI; app.syncNow(); until("came") { of("morning").isNotEmpty() && app.progress == null }
+    }
+
+    /** Settings say what is here, and when a sync last went well: one where every source answered. */
+    @Test fun howTheSourcesGo() {
+        var fails = false
+        test("morning", "talks", "clips", answers = { path, _ -> if (fails && path == "/api/articles/batch") """{"sites":{"morning":{"error":"not now"},"talks":{"articles":[]},"clips":{"articles":[]}}}""" else null }) {
+            press("Settings"); until("how many") { seen("6 articles") && seen("1 podcast") && seen("1 video") && seen("3 sources get synced") && seen("Last successful sync: just now") }
+            until("how much") { app.takes.size == 3 && !seen("…") }; app.takes.values.sum().let { assertTrue(seen(mb(it)), "${mb(it)} in ${words()}") }; shot("77-feeds")
+            // An episode without its file isn't here.
+            app.store.deleteFile(of("talks").single().article.media!!.url!!); app.store.changes.value++; until("one less") { seen("0 podcasts") }
+            val before = now() - 2 * HOUR; app.store.setMeta("lastSync", "$before"); app.store.setMeta("goodSync", "$before")
+            fails = true; app.syncNow(); until("tried") { app.progress == null && app.note != null }; until("not a good one") { seen("Last successful sync: 2 hours ago") }; assertTrue(app.lastSync!! > before)
+            desk.net = Connection.OFFLINE; app.syncNow(); draw(); assertTrue(seen("Last successful sync: 2 hours ago")); desk.net = Connection.WIFI
+            fails = false; app.syncNow(); until("good again") { app.progress == null && seen("Last successful sync: just now") }
+            val again = App(desk); until("opened again") { again.ready }; assertEquals(app.goodSync, again.goodSync); again.scope.cancel()
+        }
+    }
+
+    /** Settings and the sources open at their top, and are where they were after a page over them. */
+    @Test fun opensAtTheTop() = test("talks") {
+        val down = suspend { nodes().last { SemanticsActions.ScrollBy in it.config }.config[SemanticsActions.ScrollBy].action!!(0f, 900f).let { }; draw() }
+        val at = { nodes().filter { SemanticsProperties.VerticalScrollAxisRange in it.config }.maxOf { it.config[SemanticsProperties.VerticalScrollAxisRange].value() } }
+        press("Settings"); assertEquals(0f, at()); down(); assertTrue(at() > 0f); app.go(Screen.Sources); draw(900); app.back(); draw(900); assertTrue(at() > 0f, "where it was")
+        app.home(); draw(900); press("Settings"); draw(900); assertEquals(0f, at(), "at the top")
+    }
+
     /** The sources' icons are there before anything is synced: Settings shows them first. */
     @Test fun iconsBeforeASync() {
         val asked = java.util.concurrent.ConcurrentLinkedQueue<String>(); val broken = MutableStateFlow(true)
         val sites = """{"sites":[{"id":"morning","name":"Morning Paper","articles":6,"logo":"logo/morning.webp?v=1"},{"id":"evening","name":"Other Paper","articles":6,"logo":"logo/evening.webp?v=1"},{"id":"talks","name":"Plain Talks","kind":"podcast","articles":2}]}"""
         test(answers = { path, _ -> asked += path.trimStart('/'); if (path == "/api/sites") sites else if (path == "/logo/morning.webp" || (path == "/logo/evening.webp" && !broken.value)) "an icon" else null }) {
             val shows = { initials: String -> words().any { it == initials } }
-            app.go(Screen.Options); until("the first icon, without going anywhere") { seen("Morning Paper") && !shows("MP") }
+            app.go(Screen.Sources); until("the first icon, without going anywhere") { seen("Morning Paper") && !shows("MP") }
             assertTrue(shows("OP"), "one that failed shows its letters"); assertTrue(shows("PT"), "one without an icon too")
             // The connection is back: only the one that's missing is asked for.
             asked.clear(); broken.value = false; desk.net = Connection.OFFLINE; desk.net = Connection.CELLULAR

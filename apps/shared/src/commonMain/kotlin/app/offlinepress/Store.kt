@@ -120,9 +120,12 @@ class Store(private val dir: Path) {
 
     suspend fun delete(ids: Collection<String>) { if (ids.isNotEmpty()) change { ids.forEach { run("DELETE FROM articles WHERE id = ?", it); weights -= it } } }
 
+    /** The last sync where every source answered. Before this was kept: the last one. */
+    suspend fun goodSync(): Long? = (meta("goodSync") ?: meta("lastSync"))?.toLong()?.takeIf { it > 0 }
+
     /** Everything downloaded; settings, the server and the account stay. */
     suspend fun clear() {
-        change { weights.clear(); run("DELETE FROM articles"); run("DELETE FROM meta WHERE key LIKE 'cursor:%' OR key IN ('lastSync', 'picks')") }
+        change { weights.clear(); run("DELETE FROM articles"); run("DELETE FROM meta WHERE key LIKE 'cursor:%' OR key IN ('lastSync', 'goodSync', 'picks')") }
         use { for (d in listOf("img", "media")) { fs.deleteRecursively(dir / d); fs.createDirectories(dir / d) } }
         sizing.withLock { pictures = emptyMap() }
     }

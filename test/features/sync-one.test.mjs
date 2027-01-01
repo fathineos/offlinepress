@@ -6,9 +6,9 @@ const empty = (run) => run(async () => { await OPDB.deleteWhere(() => true); for
 
 feature('settings: a source has its own sync button', { sources: ['morning', 'evening'] }, async ({ page, go, note, articles, eval: run, shot }) => {
   await empty(run);
-  await go('#/sites');
+  await go('#/sources');
   const btn = (id) => page.locator(`.row-sync[data-site=${id}]`);
-  assert.equal(await btn('talks').isVisible(), false, 'none on a source that is off');
+  assert.ok(!await btn('talks').isVisible(), 'not for a source that is off');
   const morning = page.locator('.site-row', { hasText: 'Morning Paper' });
   assert.equal(await morning.locator('.source-face').count(), 1, 'its icon');
   assert.equal(await morning.locator('.flag').textContent(), '🇬🇧');
@@ -33,17 +33,20 @@ feature('settings: a source has its own sync button', { sources: ['morning', 'ev
   await page.waitForFunction(() => !document.querySelector('.row-sync.busy'));
   assert.deepEqual(sitesOf(await articles()), ['evening', 'morning']);
 
-  // Turned on: the button comes with it; off: it goes.
-  const toggle = page.locator('label.row', { hasText: 'Test Talks' }).locator('.switch');
-  await toggle.check();
-  await btn('talks').waitFor();
+  // Turned off: the button goes; on again, while the page is open: it's back.
+  const toggle = page.locator('label.row', { hasText: 'Εσπερινά Νέα' }).locator('.switch');
   await toggle.uncheck();
-  await btn('talks').waitFor({ state: 'hidden' });
+  await btn('evening').waitFor({ state: 'hidden' });
+  await toggle.check();
+  await btn('evening').waitFor();
+  await go('#/sites');
+  await page.locator('.facts p').first().waitFor();
+  assert.equal(await page.locator('.site-row').count(), 0, 'no sources in Settings');
 });
 
 feature('settings: a source that waits doesn’t turn for good when the connection goes', { sources: ['morning', 'evening'], line: true }, async (app) => {
   const { page, go, line, context } = app;
-  await go('#/sites');
+  await go('#/sources');
   const busy = () => page.locator('.row-sync.busy').count();
   await page.route('**/api/articles/batch', async (r) => { await new Promise((ok) => setTimeout(ok, 700)); await r.continue().catch(() => {}); });
   await page.locator('.row-sync[data-site=morning]').click();

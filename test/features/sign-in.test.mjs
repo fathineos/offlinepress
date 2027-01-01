@@ -47,7 +47,7 @@ feature('sign in: the code from the email', async ({ page, go, shot }) => {
   await page.getByText('Signed in', { exact: true }).first().waitFor();
   assert.deepEqual(asked.at(-1), { id: 'l2', code: '654321' });
   await page.locator('.account-card', { hasText: 'other@example.com' }).waitFor();
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   await shot('signed-in');
 });
 

@@ -6,6 +6,9 @@ import kotlinx.serialization.json.Json
 
 val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = true }
 
+/** "GR" → "🇬🇷" */
+fun flag(land: String) = land.map { l -> "\uD83C" + ('\uDDE6' + (l - 'A')) }.joinToString("")
+
 /** A source, as GET /api/sites lists it. */
 @Serializable
 data class Site(
@@ -16,8 +19,10 @@ data class Site(
 ) {
     val isShow get() = kind == "podcast" || kind == "video"
     val label get() = short ?: name
+    /** "GR", when known. */
+    val land get() = country?.uppercase()?.takeIf { it.length == 2 && it.all { l -> l in 'A'..'Z' } }
     /** "🇬🇷 The name": its country's flag first, when known. */
-    val flagged get() = (country?.uppercase()?.takeIf { it.length == 2 && it.all { l -> l in 'A'..'Z' } }?.let { it.map { l -> "\uD83C" + ('\uDDE6' + (l - 'A')) }.joinToString("") + " " } ?: "") + name
+    val flagged get() = (land?.let { flag(it) + " " } ?: "") + name
     /** "example.com" */
     val host get() = url.substringAfter("://").substringBefore('/').removePrefix("www.")
 }

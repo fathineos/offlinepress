@@ -73,5 +73,7 @@ expect fun now(): Long
 /** Midnight at the start of this moment's day, here. */
 expect fun startOfDay(ms: Long): Long
 expect fun newId(): String
+/** "GR" → "Greece", in this language. */
+expect fun countryName(code: String, language: String): String
 /** Greek and other accents off: "Ειδήσεις" → "Ειδησεις". */
 expect fun stripAccents(text: String): String

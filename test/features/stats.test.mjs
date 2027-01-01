@@ -4,11 +4,11 @@ const signIn = async ({ page, go }) => {
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
 };
 const signOut = async ({ page, go }) => {
   await go('#/sites');
-  await page.locator('.account .linkbtn').first().click();
+  await page.locator('.sign-out').click();
   await page.locator('input[type=email]').waitFor();
 };
 
@@ -45,7 +45,7 @@ feature('stats: people by whole days', async ({ page, go, shot }) => {
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   await go('#/admin');
   // The downloads graph: a line per source, by day. See test/seed.mjs.
   const lines = page.locator('[data-graph=downloads] .graph g[data-line]'), named = (name) => page.locator('[data-graph=downloads] .graph-list button', { hasText: name });
@@ -112,7 +112,7 @@ feature('stats: people by whole days', async ({ page, go, shot }) => {
   await people.locator('button[data-line=users]').click();
   await shot('stats-people');
   await go('#/sites');
-  await page.locator('.account .linkbtn').first().click();
+  await page.locator('.sign-out').click();
   await page.locator('input[type=email]').waitFor();
 });
 

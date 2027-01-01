@@ -73,6 +73,8 @@ import kotlinx.coroutines.flow.map
                 LaunchedEffect(turn.count) { if (turn.from != null) repeat(2) { withFrameNanos { } } /* the page is drawn first: that can take a moment */; turn.part.animateTo(1f, tween(300, easing = FastOutSlowInEasing)); turn.end() }
                 // Each screen keeps its place (how far it was scrolled) while another is over it.
                 val kept = rememberSaveableStateHolder()
+                // Settings and the sources open at their top; coming back to them from a page over them is another matter.
+                LaunchedEffect(app.stack.size, leaving) { for (s in listOf(Screen.Options, Screen.Sources)) if (s !in app.stack && s != leaving) kept.removeState(s.toString()) }
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).clipToBounds()) {
                         val moving by remember { derivedStateOf { pulled.value > 0f } }
@@ -97,6 +99,7 @@ import kotlinx.coroutines.flow.map
                                         is Screen.Read -> Reader(app, s.id)
                                         Screen.Search -> Search(app)
                                         Screen.Options -> Options(app)
+                                        Screen.Sources -> Sources(app)
                                         is Screen.Show -> Show(app, s.id)
                                         Screen.Admin -> Admin(app)
                                     }

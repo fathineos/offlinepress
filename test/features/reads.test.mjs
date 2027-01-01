@@ -1,15 +1,15 @@
 // What is read on one device of an account is read on its others.
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, until } from '../lib.mjs';
 
 const signIn = async (page, email) => {
   await page.evaluate(() => { location.hash = '#/sites'; });
   await page.fill('input[type=email]', email);
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
 };
 const home = async (page) => { await page.evaluate(() => { location.hash = '#/'; }); await page.waitForTimeout(400); };
 const reads = (page) => page.evaluate(async () => { await OPSync.sendReads(); return (await OPDB.listArticles()).filter((a) => a.read).map((a) => a.id).sort(); });
-const nothingWaits = (page) => page.waitForFunction(async () => !Object.keys(await OPDB.getMeta('readsToSend', {})).length);
+const nothingWaits = (page) => until(page, async () => !Object.keys(await OPDB.getMeta('readsToSend', {})).length);
 const sync = (page) => page.evaluate(() => OPSync.run());
 
 /** Another device: a browser of its own, with these sources chosen. */
@@ -17,7 +17,7 @@ async function device({ context, page }, sources) {
   const c = await context.browser().newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB' }), other = await c.newPage();
   other.setDefaultTimeout(8000);
   await other.goto(page.url().split('#')[0]);
-  await other.waitForFunction(() => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
+  await until(other, () => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
   await other.evaluate(async (s) => { await OPDB.setMeta('swipeHintArrow', 1); await OPDB.saveSettings({ sites: s, keepEpisodes: 1, keepVideos: 1 }); }, sources);
   return { page: other, close: async () => { await other.evaluate(async () => fetch('api/sync', { method: 'POST', headers: { 'x-op-device': await OPDB.getMeta('deviceId'), 'content-type': 'application/json' }, body: '{"op":"leave"}' })); await c.close(); } };
 }
@@ -30,7 +30,7 @@ feature('reads: shared by the devices of an account', { sources: ['morning'] }, 
   await page.waitForTimeout(300);
   assert.deepEqual(sent, [], 'not signed in: it stays here');
   await signIn(page, 'two-devices@example.com');
-  await page.waitForFunction(async () => await OPDB.getMeta('readsSince', 0)); // what was read before goes too
+  await until(page, async () => await OPDB.getMeta('readsSince', 0)); // what was read before goes too
   const tablet = await device(app, ['morning']);
   try {
     // A new device: what comes is read already, where it was read.
@@ -71,10 +71,10 @@ feature('reads: each account has its own', { sources: ['morning'] }, async (app)
   const { page, articles } = app, [a, b] = (await articles()).map((x) => x.id);
   await signIn(page, 'first@example.com');
   await page.evaluate((id) => OPSync.setRead([id], true), a); await nothingWaits(page);
-  await page.locator('.account .linkbtn').first().click();
+  await page.locator('.sign-out').click();
   await page.locator('input[type=email]').waitFor();
   await signIn(page, 'second@example.com');
-  await page.waitForFunction(async () => (await OPDB.getMeta('readsUser')) === (await OPDB.getMeta('account')).user.id);
+  await until(page, async () => (await OPDB.getMeta('readsUser')) === (await OPDB.getMeta('account')).user.id);
   await page.evaluate((id) => OPSync.setRead([id], true), b); await nothingWaits(page);
   const mine = await page.evaluate(async () => (await (await fetch('api/reads', { method: 'POST', body: '{"since":0,"reads":[]}' })).json()).reads);
   assert.deepEqual(mine, { [b]: 1 }, 'not what the first one read');
@@ -84,7 +84,7 @@ feature('reads: each account has its own', { sources: ['morning'] }, async (app)
 feature('reads: kept until the server has them', { sources: ['morning'], line: true }, async (app) => {
   const { page, line, articles } = app, [a, b, c] = (await articles()).map((x) => x.id);
   await signIn(page, 'bad-line@example.com');
-  await page.waitForFunction(async () => await OPDB.getMeta('readsSince', 0));
+  await until(page, async () => await OPDB.getMeta('readsSince', 0));
   line.cut();
   await page.evaluate((id) => OPSync.setRead([id], true), a);
   await page.evaluate(() => OPSync.sendReads());

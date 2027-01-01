@@ -673,7 +673,9 @@
       onProgress({ phase: 'cleanup', eta: 1 });
       result.removed = (await prune(settings)) + (await removeDeselected(settings));
       await collectGarbage();
-      await OPDB.setMeta('lastSync', { at: Date.now(), ...result });
+      // `good`: the last one where every source answered (an episode that failed is tried again next time).
+      const now = Date.now(), before = await OPDB.getMeta('lastSync', null), missed = result.errors.some((e) => !e.startsWith('media '));
+      await OPDB.setMeta('lastSync', { ...result, at: now, good: !missed ? now : before?.good ?? (before?.errors?.length ? null : before?.at ?? null) });
       completed = true;
       return result;
      } catch (e) {

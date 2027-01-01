@@ -35,8 +35,8 @@ feature('navigation: short messages come in the pop-up bar, and go by themselves
   await brief.waitFor({ state: 'detached' });
 
   // One that stays, and a short one: one above the other.
-  await go('#/sites');
-  await page.locator('label.row', { has: page.locator('.needs[data-site=talks]') }).locator('input').click();
+  await go('#/sources');
+  await page.locator('.switch[data-site=talks]').click();
   await page.locator('.note-bar[data-kind=synced]').waitFor();
   await page.waitForFunction(() => !OPSync.running && !document.querySelector('.note-bar[data-kind=brief]'));
   await go('#/');

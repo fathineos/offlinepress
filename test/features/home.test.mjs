@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, until } from '../lib.mjs';
 
 feature('home: chips and sources filter the list', { sources: ['morning', 'evening', 'talks'] }, async ({ page, shot }) => {
   assert.equal(await page.locator('.item').count(), 11);
@@ -13,7 +13,7 @@ feature('home: chips and sources filter the list', { sources: ['morning', 'eveni
 feature('home: s stars an item, r marks it read', { sources: ['morning'] }, async ({ page, articles }) => {
   await page.locator('.item a').first().focus();
   await page.keyboard.press('s');
-  await page.waitForFunction(async () => (await OPDB.listArticles()).some((a) => a.starred));
+  await until(page, async () => (await OPDB.listArticles()).some((a) => a.starred));
   assert.equal(await page.locator('.note-bar:not([data-kind=synced])').count(), 0, 'no pop-up for a star');
   await page.keyboard.press('r');
   await page.waitForTimeout(300);

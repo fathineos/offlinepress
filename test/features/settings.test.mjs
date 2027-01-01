@@ -56,7 +56,7 @@ feature('settings: how long articles and episodes are kept', { sources: ['mornin
 feature('settings: turning a source off keeps what is starred', { sources: ['morning'] }, async ({ page, go, articles }) => {
   const [a] = await articles();
   await page.evaluate((id) => OPDB.updateArticle(id, { starred: true }), a.id);
-  await go('#/sites');
+  await go('#/sources');
   await page.locator('.site-row', { hasText: 'Morning Paper' }).locator('.switch').uncheck();
   await page.getByText('Removed 5 articles from Morning Paper').waitFor();
   assert.deepEqual((await articles()).map((x) => x.id), [a.id]);

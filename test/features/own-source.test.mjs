@@ -1,11 +1,12 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, ownPage } from '../lib.mjs';
 
 // The test server can't go online to look for feeds (test/server/ tests that part): what it would answer is played here.
 async function signedIn({ page, go }) {
   await go('#/sites');
   await page.fill('input[type=email]', 'own@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
+  await ownPage({ page, go });
   const app = { answer: null, asked: [] };
   await page.route('**/api/sources', async (r) => { app.asked.push(r.request().postDataJSON()); await r.fulfill({ status: app.answer.source ? 200 : 400, json: app.answer }); });
   app.add = async (url, answer) => { app.answer = answer; await page.fill('input[name=source]', url); await page.keyboard.press('Enter'); };
@@ -30,8 +31,11 @@ feature('own source: added by its link, then removed', async ({ page, go, settin
   await mine.waitFor();
   assert.deepEqual(own.asked, [{ url: 'https://weekly.example' }]);
   assert.ok((await settings()).sites.includes('c0000aaaa'), 'turned on');
-  await page.locator('.site-row', { hasText: 'My Weekly' }).getByText('Your source').waitFor();
   await shot('own-source');
+  await page.locator('.source-filters .chip', { hasText: 'All' }).click(); // among all the others too
+  await page.locator('.site-row', { hasText: 'My Weekly' }).getByText('Your source').waitFor();
+  assert.ok(!await mine.isVisible());
+  await page.locator('.source-filters .chip', { hasText: 'Yours' }).click();
   await mine.getByRole('button', { name: 'Remove' }).click();
   await page.getByText('Removed My Weekly').waitFor();
   assert.equal(await mine.count(), 0);
@@ -72,4 +76,32 @@ feature('own source: what can’t be added waits for the admin, or says why', as
   await page.getByText('Adding a source needs a connection.').waitFor();
   assert.equal(own.asked.length, asked);
   await context.setOffline(false);
+});
+
+feature('own source: under a chip of its own, signed in only', async ({ page, go, shot }) => {
+  const chip = page.locator('.source-filters .chip', { hasText: 'Yours' }), link = page.locator('input[name=source]');
+  await go('#/sources');
+  await page.waitForSelector('.site-row');
+  assert.equal(await chip.count(), 0);
+  await signedIn({ page, go });
+  assert.ok(await link.isVisible());
+  assert.ok(!await page.locator('.site-row').first().isVisible());
+  assert.ok(!await page.locator('.country').isVisible());
+  await shot('own-chip');
+  // Searching is in all of them.
+  await page.locator('.search-input').pressSequentially('morning');
+  await page.locator('.site-row', { hasText: 'Morning Paper' }).waitFor();
+  assert.ok(!await link.isVisible());
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false');
+  await chip.click();
+  assert.equal(await page.locator('.search-input').inputValue(), '');
+  await go('#/sites');
+  await page.waitForSelector('.account-card');
+  assert.equal(await link.count(), 0, 'not in Settings any more');
+  // Signed out: gone from there too.
+  await page.locator('.sign-out').click();
+  await page.waitForSelector('input[type=email]');
+  await go('#/sources');
+  await page.waitForSelector('.site-row');
+  assert.equal(await chip.count(), 0);
 });

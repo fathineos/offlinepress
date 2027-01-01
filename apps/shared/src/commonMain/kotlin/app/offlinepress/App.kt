@@ -11,11 +11,16 @@ sealed interface Screen {
     data class Read(val id: String) : Screen
     data object Search : Screen
     data object Options : Screen
+    /** Every source there is, to add. */
+    data object Sources : Screen
     /** Every episode of a podcast or video channel. */
     data class Show(val id: String) : Screen
     /** The web app's admin area, for the admin. */
     data object Admin : Screen
 }
+
+/** [kind]: one of KINDS, [ON] or [OWN]; none: all. */
+data class Picking(val text: String = "", val kind: String = "", val land: String = "") { companion object { const val ON = "on"; const val OWN = "own" } }
 
 /** The pop-up bar at the bottom. One that [stays] waits for its ×. */
 data class Note(val text: String, val action: String? = null, val stays: Boolean = false, val closed: () -> Unit = {}, /** Only on this page: it goes when the page is left. */ val page: Screen? = null, val run: () -> Unit = {})
@@ -51,6 +56,8 @@ class App(val platform: Platform) {
     /** Goes up as the sources' icons come, for those on the screen to be drawn again. */
     var logos by mutableStateOf(0); private set
     var lastSync by mutableStateOf<Long?>(null); private set
+    /** The last one where every source answered. */
+    var goodSync by mutableStateOf<Long?>(null); private set
     var progress by mutableStateOf<Progress?>(null); private set
     var note by mutableStateOf<Note?>(null)
     var user by mutableStateOf<User?>(null); private set
@@ -65,6 +72,8 @@ class App(val platform: Platform) {
     val waits = mutableStateMapOf<String, String>()
     var pendingLogin by mutableStateOf<PendingLogin?>(null); private set
 
+    /** What the sources page is narrowed to, kept while a show's episodes are looked at. */
+    var picking by mutableStateOf(Picking())
     val stack = mutableStateListOf<Screen>(Screen.Home)
     // Home's chip and source, kept while an article is open.
     var chip by mutableStateOf("unread")
@@ -82,7 +91,7 @@ class App(val platform: Platform) {
         scope.launch {
             settings = store.settings(); languageFromSystem()
             val seen = store.changes.value; catalog = store.catalog(); items = store.items()
-            lastSync = store.meta("lastSync")?.toLong()
+            lastSync = store.meta("lastSync")?.toLong(); goodSync = store.goodSync()
             email = store.meta("email"); votes.load()
             store.meta("inTime")?.let { runCatching { json.decodeFromString<Pair<Int, Map<String, Int>>>(it) }.getOrNull() }?.let { inTime = it }
             store.meta("account")?.let { runCatching { json.decodeFromString<MeAnswer>(it) }.getOrNull() }?.let(::know)
@@ -148,7 +157,7 @@ class App(val platform: Platform) {
         }
     }
     /** Where they are, for Android to keep when it closes the app to save memory. */
-    fun place() = listOf(chip, source ?: "", if (withRead) "1" else "") + stack.drop(1).map { when (it) { is Screen.Read -> "read " + it.id; is Screen.Show -> "show " + it.id; Screen.Search -> "search"; Screen.Options -> "options"; Screen.Admin -> "admin"; Screen.Home -> "" } }
+    fun place() = listOf(chip, source ?: "", if (withRead) "1" else "") + stack.drop(1).map { when (it) { is Screen.Read -> "read " + it.id; is Screen.Show -> "show " + it.id; Screen.Search -> "search"; Screen.Options -> "options"; Screen.Sources -> "sources"; Screen.Admin -> "admin"; Screen.Home -> "" } }
     private var placed = false
     /** Back there, once, when the app is opened again from nothing. */
     fun returnTo(place: List<String>) {
@@ -156,9 +165,9 @@ class App(val platform: Platform) {
         placed = true
         if (place.size < 3 || stack.size > 1) return
         chip = place[0]; source = place[1].ifEmpty { null }; withRead = place[2] == "1"
-        for (p in place.drop(3)) when (p.substringBefore(' ')) { "read" -> stack.add(Screen.Read(p.substringAfter(' '))); "show" -> stack.add(Screen.Show(p.substringAfter(' '))); "search" -> stack.add(Screen.Search); "options" -> stack.add(Screen.Options); "admin" -> stack.add(Screen.Admin) }
+        for (p in place.drop(3)) when (p.substringBefore(' ')) { "read" -> stack.add(Screen.Read(p.substringAfter(' '))); "show" -> stack.add(Screen.Show(p.substringAfter(' '))); "search" -> stack.add(Screen.Search); "options" -> stack.add(Screen.Options); "sources" -> stack.add(Screen.Sources); "admin" -> stack.add(Screen.Admin) }
     }
-    fun go(s: Screen) { if (stack.last() != s) { stack.add(s); opened(s) } }
+    fun go(s: Screen) { if (stack.last() != s) { if (s == Screen.Sources) picking = Picking(); stack.add(s); opened(s) } }
     /** Opening an article marks it read, as on the web; ✓ marks it unread again. */
     private fun opened(s: Screen) { if (s is Screen.Read && items.any { it.id == s.id && !it.read }) setRead(listOf(s.id), true) }
     fun back() {
@@ -175,7 +184,7 @@ class App(val platform: Platform) {
             val answer = api.tryServer(address)
             store.setMeta("server", address); store.saveCatalog(answer.sites)
             api.base = address; catalog = answer.sites; server = address
-            stack.clear(); stack.add(Screen.Home); stack.add(Screen.Options)
+            stack.clear(); stack.add(Screen.Home); stack.add(Screen.Sources) // what to read, first
             refresh(); null
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (platform.connection() == Connection.OFFLINE) t("You are offline") else t("No OfflinePress server answers at this address.")
@@ -280,7 +289,7 @@ class App(val platform: Platform) {
     fun cutSync() { if (bySelf && job?.isActive == true) { cut = true; job?.cancel() } }
 
     private fun startSync(only: Set<String>?, alone: Boolean = false) {
-        if (settings.sites.isEmpty()) { go(Screen.Options); return }
+        if (settings.sites.isEmpty()) { go(Screen.Sources); return }
         if (platform.connection() == Connection.OFFLINE) { say(t("You are offline. Saved articles are still readable.")); return }
         progress = Progress("articles") // at once: the buttons turn from the press
         this.only = only; bySelf = alone; cut = false
@@ -289,7 +298,7 @@ class App(val platform: Platform) {
         job = scope.launch {
             try {
                 val r = withContext(Dispatchers.Default) { sync.run(only) }
-                lastSync = store.meta("lastSync")?.toLong()
+                lastSync = store.meta("lastSync")?.toLong(); goodSync = store.goodSync()
                 val brought = only?.let { val here = store.items().mapTo(HashSet()) { it.article.siteId }; only.filter { it in here } }
                 val names = brought?.map(::siteName)
                 when {
@@ -351,6 +360,9 @@ class App(val platform: Platform) {
             }
         }
     }
+
+    /** Has something to read, or is on. */
+    fun offered(x: Site) = x.articles > 0 || x.listed > 0 || x.importing || x.id in settings.sites
 
     fun turn(ids: List<String>, on: Boolean, quiet: Boolean = false) {
         val s = if (on) (settings.sites + ids).distinct() else settings.sites - ids.toSet()
@@ -467,7 +479,7 @@ class App(val platform: Platform) {
         if (n > 0) say(tn(n, "Deleted {n} finished episode", "Deleted {n} finished episodes"))
     }
     fun clearDownloads() = scope.launch {
-        waiting.clear(); job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null; planSync()
+        waiting.clear(); job?.cancelAndJoin(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); lastSync = null; goodSync = null; planSync()
         say(t("Offline data deleted"))
     }
     /** Another server: everything of the old one goes. */
@@ -475,7 +487,7 @@ class App(val platform: Platform) {
         waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget(); reads.forget()
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
-        user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null
+        user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); inTime = 0 to emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null; goodSync = null
         stack.clear(); stack.add(Screen.Home); server = null; planSync()
     }
 

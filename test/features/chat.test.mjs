@@ -11,7 +11,7 @@ feature('admin: a source is discussed with Claude, tried, and discussed again', 
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   const job = work(); // the helper waits for work
   await page.waitForTimeout(200);
   await go('#/admin/sources');
@@ -103,7 +103,7 @@ feature('admin: a source is discussed with Claude, tried, and discussed again', 
   await chat.getByRole('button', { name: 'New conversation' }).click();
   // Not in Settings: only here.
   await go('#/sites');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   assert.equal(await open.count(), 0);
 });
 
@@ -112,7 +112,7 @@ feature('admin: a source is added for everyone, or for me', { sources: ['morning
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   await go('#/admin/sources');
   const link = page.locator('input[name=default-source]'), ask = page.getByRole('dialog', { name: 'Who is it for?' }), sent = [];
   let answer = null;

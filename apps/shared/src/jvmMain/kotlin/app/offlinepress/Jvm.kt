@@ -23,4 +23,5 @@ val backGesture = MutableStateFlow<Flow<BackSwipe>?>(null)
 actual fun now() = System.currentTimeMillis()
 actual fun startOfDay(ms: Long): Long = Calendar.getInstance().run { timeInMillis = ms; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0); timeInMillis }
 actual fun newId(): String = UUID.randomUUID().toString()
+actual fun countryName(code: String, language: String): String = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.forLanguageTag(language))
 actual fun stripAccents(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")

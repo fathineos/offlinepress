@@ -386,7 +386,7 @@ function syncAdded() {
   addQueue.clear();
   if (only.length) sync({ only });
 }
-/** A source's own sync button, in Settings: only for one that's on; turning while it syncs or waits to. */
+/** A source's own sync button, beside its switch: only for one that's on; turning while it syncs or waits to. */
 const SYNC = 'M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3v4.5H14M5.5 21v-4.5H10';
 const syncOne = (s) => h('button', {
   class: 'icon-btn row-sync', type: 'button', 'data-site': s.id, 'aria-label': t('Sync {name}', { name: s.name }), title: t('Sync {name}', { name: s.name }),
@@ -439,7 +439,7 @@ const addedText = (name) => (navigator.onLine ? t('Added {name} · downloading i
 async function sync({ manual = false, only = null, auto = false } = {}) {
   if (OPSync.running) return;
   if (!navigator.onLine) { if (manual) toast(t('You are offline. Saved articles are still readable.')); return; }
-  if (!settings.sites.length) { if (manual) location.hash = '#/sites'; return; }
+  if (!settings.sites.length) { if (manual) location.hash = '#/sources'; return; }
   let brought = false;
   try {
     if (!only && !auto) addQueue.clear(); // it brings those too
@@ -581,6 +581,7 @@ function route() {
   if (hash === '/stats') return { name: 'admin', tab: 'overview' }; // stats are the admin area's first tab now
   if ((m = hash.match(/^\/admin(?:\/(requests|sources|backup))?$/))) return { name: 'admin', tab: m[1] === 'requests' ? 'sources' : m[1] || 'overview' }; // requests: older links
   if (hash === '/search') return { name: 'search' };
+  if (hash === '/sources') return { name: 'sources' };
   if (hash === '/whatsnew') return { name: 'whatsnew' };
   if ((m = hash.match(/^\/show\/([\w-]+)$/))) return { name: 'show', id: m[1] };
   return { name: 'home' };
@@ -593,6 +594,7 @@ const readerBack = () => h('a', { class: 'icon-btn', href: '#/', 'aria-label': b
   onclick: (e) => { if (backToShow && history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
 /** Another page was opened while this one waited for its data: it must not be drawn over it. */
 const leftPage = (name, id) => route().name !== name || route().id !== id;
+let showFrom = 0; // how far down the page a show's episodes were opened from was
 async function render() {
   const r = route();
   // Opening an article marks it read; a redraw of the same one (after a sync,
@@ -601,10 +603,12 @@ async function render() {
   if (r.name === 'article' && lastArticle !== r.id) backToShow = lastRoute === 'show' || lastRoute === 'episode'; // not after "next"
   lastArticle = r.name === 'article' ? r.id : null;
   if (lastRoute === 'home' && r.name !== 'home') sessionStorage.setItem('scroll', String(scrollY));
+  if (['sites', 'sources'].includes(lastRoute) && r.name === 'show') showFrom = scrollY;
   // A search is kept while its results are read, and cleared on going to another page.
   if (!['search', 'article', 'episode'].includes(r.name)) sessionStorage.removeItem('search');
+  if (!['sources', 'show'].includes(r.name)) picking = { text: '', kind: '', country: '' };
   // The gear is lit on the settings pages; tapping it there goes back to the list.
-  const inSettings = r.name === 'sites' || r.name === 'whatsnew' || r.name === 'admin';
+  const inSettings = r.name === 'sites' || r.name === 'sources' || r.name === 'whatsnew' || r.name === 'admin';
   const gear = document.getElementById('sites-btn');
   gear.classList.toggle('on', inSettings);
   gear.setAttribute('href', inSettings ? '#/' : '#/sites');
@@ -621,12 +625,15 @@ async function render() {
   if (r.name !== 'article') followReading(null);
   if (r.name === 'article') await renderArticle(r.id, opened);
   else if (r.name === 'sites') await renderSites();
+  else if (r.name === 'sources') await renderSources();
   else if (r.name === 'admin') await renderAdmin(r.tab);
   else if (r.name === 'show') await renderShow(r.id);
   else if (r.name === 'search') await renderSearch();
   else if (r.name === 'episode') await renderEpisode(r.id);
   else if (r.name === 'whatsnew') await renderWhatsNew();
   else await renderHome(lastRoute === 'article' ? Number(sessionStorage.getItem('scroll') || 0) : lastRoute === 'home' ? scrollY : 0);
+  // Settings and the sources open at their top; back from a show's episodes, at its row.
+  if (['sites', 'sources'].includes(r.name) && lastRoute && lastRoute !== r.name && !leftPage(r.name, r.id)) scrollTo(0, lastRoute === 'show' ? showFrom : 0);
   if (!leftPage(r.name, r.id)) lastRoute = r.name;
   if (finishedOne) dropFinished();
 }
@@ -826,7 +833,7 @@ async function renderHome(y = 0) {
     $view.replaceChildren(h('div', { class: 'empty' },
       h('h2', {}, t('Your newsstand is empty')),
       h('p', {}, t('Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection.')),
-      h('a', { class: 'btn', href: '#/sites' }, t('Choose sites'))));
+      h('a', { class: 'btn', href: '#/sources' }, t('Choose sites'))));
     return;
   }
 
@@ -1632,16 +1639,17 @@ addEventListener('keydown', (e) => {
 const LATIN = { α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', π: 'p', ρ: 'r', σ: 's', τ: 't', υ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o' };
 const latin = (text) => fold(text).replace(/[α-ω]/g, (c) => LATIN[c] || c);
 
-/** The sources whose name, id or site has all the words typed, best first: yours, then those starting with them. */
-function matchSources(text) {
+/** The sources whose name, id or site has all the words typed, best first: yours, then those starting with them. `wide`: also in what they are about, after those; yours not first. */
+function matchSources(text, wide = false) {
   const words = latin(text).match(/[\p{L}\p{N}]+/gu) || [];
-  const on = (s) => settings.sites.includes(s.id);
+  const on = (s) => wide || settings.sites.includes(s.id);
+  const has = (s, more) => { const all = latin([s.name, s.short, s.custom ? '' : s.id, host(s), more].join(' ')); return words.every((w) => all.includes(w)); };
   const rank = (s) => {
     const names = [s.name, s.short, s.custom ? '' : s.id].map(latin), first = words[0] || '';
-    return (on(s) ? 0 : 4) + (names.some((n) => n.startsWith(first)) ? 0 : names.some((n) => n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(first))) ? 1 : 2);
+    return (on(s) ? 0 : 4) + (wide && !has(s) ? 8 : 0) + (names.some((n) => n.startsWith(first)) ? 0 : names.some((n) => n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(first))) ? 1 : 2);
   };
   const host = (s) => { try { const x = new URL(s.url).hostname.replace(/^www\./, ''); return /youtube/.test(x) ? '' : x; } catch { return ''; } };
-  return catalog.filter((s) => available(s) && words.every((w) => latin([s.name, s.short, s.custom ? '' : s.id, host(s)].join(' ')).includes(w)))
+  return catalog.filter((s) => available(s) && has(s, wide ? s.description : ''))
     .map((s, i) => [s, rank(s), i]).sort((x, y) => x[1] - y[1] || x[2] - y[2]).map(([s]) => s);
 }
 
@@ -1661,8 +1669,8 @@ let showListener = null;
 /** Every episode a podcast has: pick which to download, or all. */
 async function renderShow(siteId) {
   const s = site(siteId);
-  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Not found')), h('a', { class: 'btn', href: '#/sites' }, t('Back')))); return; }
-  const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
+  if (!s) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Not found')), h('a', { class: 'btn', href: '#/sources' }, t('Back')))); return; }
+  const back = h('a', { class: 'icon-btn', href: '#/sources', 'aria-label': t('Back'), title: t('Back'), onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, svg('M15 5l-7 7 7 7'));
   const box = h('div', {});
   $view.replaceChildren(...[
     h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title', lang: s.lang }, flag(s), s.name)),
@@ -1846,14 +1854,14 @@ function watchImports() {
   const before = ids();
   if (!before) return;
   importTimer = setTimeout(async () => {
-    if ((route().name !== 'sites' && !importWait.size) || !navigator.onLine) return;
+    if ((!['sites', 'sources'].includes(route().name) && !importWait.size) || !navigator.onLine) return;
     try {
       const r = await fetch('api/sites', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       catalog = (await r.json()).sites;
       await OPDB.setMeta('catalog', catalog);
     } catch { /* try again in a while */ }
-    if (route().name === 'sites' && ids() !== before) render(); else watchImports();
+    if (['sites', 'sources'].includes(route().name) && ids() !== before) render(); else watchImports();
   }, 15000);
 }
 
@@ -1897,15 +1905,36 @@ function countsText(s) {
   const here = mine.filter((a) => a.fetchedAt > Date.now() - settings.keepDays * 86400e3).length; // not the starred ones from before
   return ' · ' + t.n(Math.max(n, here), 'Synced {mine} of {n} article', 'Synced {mine} of {n} articles', { mine: here });
 }
-/** What this app takes on the device. Its own articles and files only: the browser's figure is for the
- *  whole address, with any other app on it, and falls late after deleting. */
-function showUsed(el = document.querySelector('.hint.used'), kept = el?.dataset.kept) {
-  if (!el) return;
-  if (kept) el.dataset.kept = '1';
-  const bytes = Object.values(taken).reduce((sum, n) => sum + n, 0);
-  el.textContent = t('{size} MB used on this device', { size: (bytes / 1048576).toFixed(1) }) + (kept ? ' · ' + t('protected from automatic cleanup') : '');
+/** The facts under "Feeds" in Settings: what syncs, when it last did, and what is on this device. */
+async function drawFacts(box = document.querySelector('.facts')) {
+  if (!box) return;
+  const last = await OPDB.getMeta('lastSync', null);
+  const at = last && (last.good ?? (last.errors?.length ? null : last.at)); // before the app kept `good`
+  const here = { news: 0, podcast: 0, video: 0 };
+  await Promise.all(stored.map(async (a) => { const k = articleKind(a); if (k === 'news' || await OPSync.cachedMediaBytes(a)) here[k]++; })); // an episode without its file isn't here
+  // This app's own articles and files only: the browser's figure is for the whole address, with any other app on it, and falls late after deleting.
+  const size = { news: 0, podcast: 0, video: 0 };
+  for (const [id, n] of Object.entries(taken)) size[siteKind(id)] += n;
+  const bytes = size.news + size.podcast + size.video;
+  const fact = (name, ...value) => h('b', { class: 'fact', 'data-fact': name }, ...value);
+  const kinds = [['news', t.n(here.news, '{n} article', '{n} articles')], ['podcast', t.n(here.podcast, '{n} podcast', '{n} podcasts')], ['video', t.n(here.video, '{n} video', '{n} videos')]];
+  const bar = h('div', { class: 'space-bar', 'aria-hidden': 'true' }, kinds.filter(([k]) => size[k]).map(([k]) => {
+    const part = h('i', { class: k, title: mb(Math.max(size[k], 1e5)) });
+    part.style.flexGrow = size[k] / bytes;
+    return part;
+  }));
+  box.replaceChildren(
+    h('div', { class: 'space' }, fact('used', `${(bytes / 1048576).toFixed(1)} MB`), h('span', {}, t('on this device'))),
+    bar,
+    h('div', { class: 'space-kinds' }, kinds.map(([k, text]) => h('span', { title: mb(size[k]) }, h('i', { class: k }), h('span', { 'data-fact': k }, text)))),
+    h('p', { 'data-fact': 'on' }, t.n(catalog.filter((s) => settings.sites.includes(s.id)).length, '{n} source gets synced', '{n} sources get synced')),
+    h('p', { title: at ? new Date(at).toLocaleString(OPI18N.locale, { dateStyle: 'medium', timeStyle: 'short' }) : null }, t('Last successful sync') + ': ', fact('last', at ? ago(at) : t('None yet'))));
 }
-addEventListener('op-sizes', async () => { if (route().name === 'sites') { taken = await OPDB.getMeta('siteBytes', {}); stored = await OPDB.listArticles(); showNeeds(); showUsed(); } });
+addEventListener('op-sizes', async () => {
+  if (!['sites', 'sources'].includes(route().name)) return;
+  taken = await OPDB.getMeta('siteBytes', {}); stored = await OPDB.listArticles();
+  showNeeds(); drawFacts();
+});
 async function loadNeeds() {
   const ask = ++needsAsk, days = settings.keepDays;
   try {
@@ -1921,67 +1950,108 @@ async function loadNeeds() {
   } catch { /* offline: the last ones, if any */ }
 }
 
-async function renderSites() {
-  // Drawn at once from the list this device has; the server's comes in when it answers.
-  if (!catalog.length) await refreshCatalog();
-  else {
-    const own = () => JSON.stringify(catalog.filter((s) => s.custom)), before = own();
-    refreshCatalog().then((changed) => {
-      if (!changed || !sections.isConnected) return;
-      drawSections();
-      if (own() !== before && !document.activeElement?.closest?.('.account form')) drawAccount();
-      watchImports();
-    });
-  }
-  const sections = h('div', { class: 'site-sections' });
-  watchImports();
+/** What the sources take on this device and how much of them is here, for their rows. */
+async function loadSizes() {
   const all = await OPDB.listArticles();
   const sized = await OPDB.getMeta('siteBytes', null);
   taken = sized || {};
   if (!sized && all.length) OPSync.measureSoon(); // synced before the app kept sizes
   stored = all;
   inTime = await OPDB.getMeta('inTime', inTime);
+}
 
-  const siteRow = (s) => {
-    const checked = settings.sites.includes(s.id);
-    const desc = about(s) ? h('small', { class: 'about', lang: s.lang }, about(s)) : null;
-    const all = s.kind === 'podcast' || s.kind === 'video' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, s.kind === 'video' ? t('All videos ›') : t('All episodes ›')) : null;
-    const sub = s.importing ? importingNote(s)
-      : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
-      : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('span', { class: 'counts', 'data-site': s.id }, countsText(s)), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
-    return h('label', { class: 'row site-row' },
-      sourceFace(s.id),
-      h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
-        s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
-        s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, sub, all),
-      h('span', { class: 'row-side' }, syncOne(s),
-        h('input', { type: 'checkbox', class: 'switch', checked, onchange: (e) => toggleSite(s.id, e.target.checked) })));
-  };
-  const SECTIONS = {
-    news: [t('Articles'), t('Articles from the sites you turn on are downloaded to this device with their images.')],
-    podcast: [t('Podcasts'), t('The latest episodes are downloaded so you can listen offline.')],
-    video: [t('Video'), t('The latest videos from these YouTube channels are downloaded so you can watch offline.')],
-  };
-  const siteSections = () => (catalog.length
-    ? KINDS.map(([k]) => [k, catalog.filter((s) => (s.kind || 'news') === k && available(s))]).filter(([, list]) => list.length).flatMap(([k, list]) => [
-      // None of this kind on yet: one tap turns them all on.
-      list.some((s) => settings.sites.includes(s.id))
-        ? h('h2', { class: 'section-title' }, SECTIONS[k][0])
-        : h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, SECTIONS[k][0]),
-          h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
-            settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...list.map((s) => s.id)])] });
-            navigator.storage?.persist?.();
-            addedToast(list.length, list[0].name);
-            syncSources(list.map((s) => s.id));
-            render();
-          } }, t('Select all'))),
-      h('p', { class: 'hint' }, SECTIONS[k][1]),
-      h('div', { class: 'panel' }, list.map(siteRow)),
-    ])
-    : [h('h2', { class: 'section-title' }, t('Sites')),
-      h('div', { class: 'panel' }, h('div', { class: 'row' }, h('span', { class: 'label' }, navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.'))))]);
+/** A source in a list: its icon, flag, name, what it is, its own sync button and its switch. `after`: once it's turned on or off. */
+function siteRow(s, after) {
+  const desc = about(s) ? h('small', { class: 'about', lang: s.lang }, about(s)) : null;
+  const all = s.kind === 'podcast' || s.kind === 'video' ? h('a', { class: 'row-link', href: `#/show/${s.id}` }, s.kind === 'video' ? t('All videos ›') : t('All episodes ›')) : null;
+  const sub = s.importing ? importingNote(s)
+    : s.lastError ? h('small', { class: 'err' }, t('Server could not fetch this site recently'))
+    : h('small', {}, new URL(s.url).hostname.replace(/^www\./, ''), h('span', { class: 'counts', 'data-site': s.id }, countsText(s)), h('span', { class: 'needs', 'data-site': s.id }, needsText(s.id)));
+  return h('label', { class: 'row site-row' },
+    sourceFace(s.id),
+    h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name),
+      s.custom ? h('small', { class: 'own-tag' }, t('Your source')) : null,
+      s.limited ? h('small', { class: 'own-tag limited' }, t('Limited access')) : null), desc, sub, all),
+    h('span', { class: 'row-side' }, syncOne(s),
+      h('input', { type: 'checkbox', class: 'switch', 'data-site': s.id, checked: settings.sites.includes(s.id), onchange: async (e) => { await toggleSite(s.id, e.target.checked); after(); } })));
+}
 
-  const drawSections = () => { sections.replaceChildren(...siteSections()); paintRowSync(sections); };
+const PENCIL = 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20zM14.5 6l3.5 3.5';
+const TRASH = 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13';
+const ON = 'on'; // the chip with those that are on
+const OWN = 'own'; // the chip with their own sources and the links they asked for
+/** What the sources page is narrowed to, kept while a show's episodes are looked at. */
+let picking = { text: '', kind: '', country: '' };
+
+/** Every source there is, each with its switch: by words, kind and country. Opens by itself the first time (see boot). */
+async function renderSources() {
+  if (!catalog.length) await refreshCatalog();
+  else refreshCatalog().then((changed) => { if (changed && list.isConnected) { drawCountries(); draw(); if (!typingLink()) drawOwn(); watchImports(); } });
+  watchImports();
+  await loadSizes();
+  if (leftPage('sources')) return;
+  const back = h('a', { class: 'icon-btn', href: lastRoute === 'sites' ? '#/sites' : '#/', 'aria-label': t('Back'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
+  const input = h('input', { class: 'search-input', type: 'search', placeholder: t('Search sources'), 'aria-label': t('Search sources'), autocomplete: 'off', enterkeyhint: 'search', oninput: () => { picking.text = input.value; if (picking.kind === OWN) picking.kind = ''; draw(); } }); // the search is in all of them
+  input.value = picking.text;
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  const choices = [['', t('All')], [ON, t('Enabled')], ...KINDS, ...(account?.user ? [[OWN, t('Yours')]] : [])];
+  if (!choices.some(([k]) => k === picking.kind)) picking.kind = '';
+  const kinds = choices.map(([k, label]) => h('button', { class: 'chip', type: 'button', onclick: () => { picking.kind = k; if (k === OWN) picking.text = input.value = ''; draw(); } }, label));
+  if (account?.user) { ownBox = h('div', { class: 'account own-box' }); drawOwn(); } else ownBox = null;
+  const country = h('select', { class: 'country', 'aria-label': t('Country'), onchange: () => { picking.country = country.value; draw(); } });
+  const list = h('div', {});
+
+  let few = false; // from one country only: nothing to choose
+  const countryOf = (s) => String(s.country || '').toUpperCase();
+  /** Those there are sources from, the ones with most first; none to choose when it's only one. */
+  function drawCountries() {
+    const n = {};
+    for (const s of catalog.filter(available)) if (/^[A-Z]{2}$/.test(countryOf(s))) n[countryOf(s)] = (n[countryOf(s)] || 0) + 1;
+    const all = Object.keys(n).sort((x, y) => n[y] - n[x]);
+    if (!n[picking.country]) picking.country = '';
+    country.replaceChildren(h('option', { value: '' }, t('All countries')), ...all.map((c) => h('option', { value: c }, `${flag({ country: c }).textContent} ${regionNames?.of(c) || c} (${n[c]})`)));
+    country.value = picking.country;
+    few = all.length < 2;
+  }
+  function draw() {
+    kinds.forEach((b, i) => b.setAttribute('aria-pressed', String(choices[i][0] === picking.kind)));
+    const own = picking.kind === OWN;
+    country.hidden = few || own;
+    list.hidden = own;
+    if (ownBox) ownBox.hidden = !own;
+    if (own) return;
+    const onOnly = picking.kind === ON; // one turned off stays until the list is drawn again, to turn on again
+    const found = matchSources(picking.text, true).filter((s) => (!onOnly || settings.sites.includes(s.id)) && (!picking.country || countryOf(s) === picking.country));
+    const groups = KINDS.filter(([k]) => !picking.kind || onOnly || k === picking.kind).map(([k, label]) => [label, found.filter((s) => (s.kind || 'news') === k)]).filter(([, l]) => l.length);
+    list.replaceChildren(...(groups.length ? groups.flatMap(([label, l]) => {
+      // None of these on yet: one tap adds them all.
+      const all = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+        settings = await OPDB.saveSettings({ sites: [...new Set([...settings.sites, ...l.map((s) => s.id)])] });
+        navigator.storage?.persist?.();
+        addedToast(l.length, l[0].name);
+        syncSources(l.map((s) => s.id));
+        draw();
+      } }, t('Select all'));
+      const after = () => { all.hidden = !!picking.text.trim() || l.some((s) => settings.sites.includes(s.id)); };
+      after();
+      return [h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, label), all), h('div', { class: 'panel' }, l.map((s) => siteRow(s, after)))];
+    }) : [h('div', { class: 'empty' }, h('p', {}, catalog.length ? (onOnly && !settings.sites.length ? t('No source is on yet') : t('Nothing found')) : navigator.onLine ? t('Could not load the site list.') : t('Connect once to load the list of sites.')))]));
+    paintRowSync(list);
+  }
+  drawCountries();
+  draw();
+  loadNeeds();
+  $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Edit sources'))), input,
+    h('div', { class: 'source-filters' }, kinds, country), ownBox || '', list);
+}
+
+async function renderSites() {
+  // Drawn at once from the list this device has; the server's comes in when it answers.
+  if (!catalog.length) await refreshCatalog();
+  else refreshCatalog().then((changed) => { if (changed && facts.isConnected) { drawFacts(facts); watchImports(); } });
+  const facts = h('div', { class: 'facts' });
+  watchImports();
+  await loadSizes();
 
   const toggle = (key, label, hint, after) => h('label', { class: 'row' },
     h('span', { class: 'label' }, label, hint ? h('small', {}, hint) : null),
@@ -1995,48 +2065,57 @@ async function renderSites() {
   const EPISODES = [[1, t('Latest only')], [2, t('Latest {n}', { n: 2 })], [3, t('Latest {n}', { n: 3 })], [5, t('Latest {n}', { n: 5 })]];
   /** Fewer: free the space now. More: fetch the older ones. */
   const keepChanged = (what) => async () => {
-    loadNeeds();
     const n = await OPSync.prune(settings);
     await OPSync.collectGarbage();
     if (what === 'video') toast(n ? t.n(n, 'Removed {n} older video', 'Removed {n} older videos') : t('Press sync to download the older videos'));
     else toast(n ? t.n(n, 'Removed {n} older episode', 'Removed {n} older episodes') : t('Press sync to download the older episodes'));
   };
 
-  const persisted = await navigator.storage?.persisted?.();
   const inBackground = await askBackground();
-  const used = h('p', { class: 'hint used' });
-  showUsed(used, persisted);
+  await drawFacts(facts);
 
   if (leftPage('sites')) return;
   const conn = OPSync.connection();
   let imagesInside, imagesLow; // of no use without images
   const imageRows = () => { imagesInside.hidden = imagesLow.hidden = settings.downloadImages === false; };
-  drawSections();
-  loadNeeds();
   $view.replaceChildren(
     isSecureContext ? '' : h('div', { class: 'notice' },
       h('strong', {}, t('Limited offline mode.') + ' '),
       t('This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline.') + ' ',
       t('Article text is still saved. Open it over HTTPS for full offline reading.')),
     accountSection(),
-    sections,
+    h('h2', { class: 'section-title' }, t('Feeds')),
+    h('div', { class: 'panel' }, facts,
+      h('a', { class: 'row act add-sources', href: '#/sources' }, svg(PENCIL), h('span', { class: 'label' }, t('Edit sources')), h('span', { 'aria-hidden': 'true' }, '›')),
+      h('button', {
+        class: 'row act delete-data', type: 'button',
+        onclick: async () => {
+          if (!confirm(t('Delete all downloaded articles, images and videos from this device? Your site choices are kept.'))) return;
+          const job = syncing;
+          if (job) { OPSync.stop(); await job.done.catch(() => {}); } // it would bring them back
+          await OPDB.clearAll();
+          await OPSync.clearFiles();
+          toast(t('Offline data deleted'));
+          render();
+        },
+      }, svg(TRASH), h('span', { class: 'label' }, t('Delete offline data')))),
 
     h('h2', { class: 'section-title' }, t('Syncing')),
     h('div', { class: 'panel' },
       select('syncEvery', t('Sync automatically'), [[0, t('Off')], ...[1, 4, 12, 24].map((n) => [n, t.n(n, 'Every hour', 'Every {n} hours')])], () => { askBackground(); syncBySelf(); }, undefined,
         inBackground ? t('Also with the app closed. The browser picks the moment, and may do it less often') : t('While the app is open, or when you open it')),
-      toggle('downloadMedia', t('Download videos and podcasts'), t('An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low'), loadNeeds),
+      toggle('downloadMedia', t('Download videos and podcasts'), t('An hour of video is about 100 MB on high quality, 70 MB on medium, 35 MB on low')),
       h('label', { class: 'row' },
         h('span', { class: 'label' }, t('Download quality'),
           h('small', {}, t('For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on'))),
-        h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); loadNeeds(); } },
+        h('select', { onchange: async (e) => { settings = await OPDB.saveSettings({ quality: e.target.value }); } },
           [['high', t('High')], ['medium', t('Medium')], ['low', t('Low')]].map(([v, label]) => h('option', { value: v, selected: OPSync.quality(settings) === v }, label)))),
-      toggle('downloadImages', t('Download images'), t('When off, a link in each article loads its images'), () => { imageRows(); loadNeeds(); }),
-      imagesInside = select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], loadNeeds, undefined,
+      toggle('downloadImages', t('Download images'), t('When off, a link in each article loads its images'), imageRows),
+      imagesInside = select('inlineImageDays', t('Pictures inside articles'), [[1, t('Last day')], [2, t('Last {n} days', { n: 2 })], [3, t('Last {n} days', { n: 3 })], [7, t('Last week')], [0, t('All articles')]], undefined, undefined,
         t('Older articles download only their main picture; the rest load when you’re online')),
       imagesLow = toggle('lowImagesOnCellular', t('Lower image quality on mobile data'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t apply here') : t('Images download in low quality over mobile data, whatever the quality above')),
       toggle('wifiOnly', t('Only on Wi-Fi'), conn === 'unknown' ? t('This browser can’t tell Wi-Fi from mobile data, so this can’t be enforced here') : t('Now: {connection}', { connection: t(CONNECTION_LABEL[conn] || conn) })),
-      select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => { loadNeeds(); return OPSync.prune(settings); }),
+      select('keepDays', t('Keep articles for'), [[2, t('{n} days', { n: 2 })], [3, t('{n} days', { n: 3 })], [7, t('1 week')], [14, t('{n} weeks', { n: 2 })], [30, t('1 month')]], () => OPSync.prune(settings)),
       select('keepEpisodes', t('Keep podcast episodes'), EPISODES, keepChanged('episode')),
       select('keepVideos', t('Keep videos'), EPISODES, keepChanged('video'), settings.keepVideos ?? settings.keepEpisodes),
       toggle('deleteFinished', t('Delete finished episodes'), t('Podcasts and videos you played to the end, unless starred'), async () => {
@@ -2062,24 +2141,7 @@ async function renderSites() {
     h('h2', { class: 'section-title' }, t('About')),
     h('div', { class: 'panel' },
       installRow(),
-      h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, t("What's new"), h('small', {}, t('Version {version} · what changed in each version', { version: APP_VERSION }))), h('span', { 'aria-hidden': 'true' }, '›'))),
-
-    h('h2', { class: 'section-title' }, t('Storage')),
-    used,
-    h('div', { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', onclick: () => sync({ manual: true }) }, t('Sync now')),
-      h('button', {
-        class: 'btn danger', type: 'button',
-        onclick: async () => {
-          if (!confirm(t('Delete all downloaded articles, images and videos from this device? Your site choices are kept.'))) return;
-          const job = syncing;
-          if (job) { OPSync.stop(); await job.done.catch(() => {}); } // it would bring them back
-          await OPDB.clearAll();
-          await OPSync.clearFiles();
-          toast(t('Offline data deleted'));
-          render();
-        },
-      }, t('Delete offline data'))));
+      h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, t("What's new"), h('small', {}, t('Version {version} · what changed in each version', { version: APP_VERSION }))), h('span', { 'aria-hidden': 'true' }, '›'))));
   imageRows();
 }
 
@@ -2205,6 +2267,7 @@ async function refreshAccount() {
     await OPDB.setMeta('account', account);
     // Redraw, unless they're typing in the form and nothing but that changed.
     if (accountBox?.isConnected && (account.user?.id !== whoWas || !document.activeElement?.closest?.('.account form'))) drawAccount();
+    if (ownBox?.isConnected || route().name === 'sources') { if (account.user?.id !== whoWas) render(); else if (!typingLink()) drawOwn(); }
   } catch { /* offline or server away: keep what we knew */ }
 }
 
@@ -2234,7 +2297,7 @@ async function takeAnsweredRequests() {
     await OPDB.setMeta('requestsToTell', [...await OPDB.getMeta('requestsToTell', []), ...fresh.map((r) => r.id)]);
     navigator.storage?.persist?.();
     await refreshCatalog();
-    if (route().name === 'sites') render();
+    if (['sites', 'sources'].includes(route().name)) render();
   }
   await tellAnswered();
 }
@@ -2435,6 +2498,10 @@ function ownSources() {
   return [form, list, requests];
 }
 let drawRequests = () => {};
+/** Where the above is shown: the sources page, under its own chip. */
+let ownBox = null;
+const drawOwn = () => ownBox?.replaceChildren(...ownSources().filter(Boolean)); // no list yet: null, which would be printed
+const typingLink = () => !!document.activeElement?.closest?.('.own-box form');
 
 /** The Account section at the top of Settings: who is signed in, or the sign-in form. */
 let accountBox = null;
@@ -2449,7 +2516,7 @@ function drawAccount() {
   const head = h('h2', { class: 'section-title' }, t('Account'));
   const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you have read, for up to 30 days, so that your other devices show them as read too. What you star stays on this device.'));
   if (u) {
-    const signOut = h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+    const signOut = h('button', { class: 'icon-btn sign-out', type: 'button', 'aria-label': t('Sign out'), title: t('Sign out'), onclick: async () => {
       signOut.disabled = true;
       try {
         const r = await fetch('api/logout', { method: 'POST' });
@@ -2459,14 +2526,13 @@ function drawAccount() {
         drawAccount();
         toast(t('Signed out'));
       } catch { signOut.disabled = false; toast(navigator.onLine ? t('Could not sign out. Please try again.') : t('Signing out needs a connection.')); }
-    } }, t('Sign out'));
+    } }, svg('M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h10M16.5 8.5L20 12l-3.5 3.5'));
     accountBox.replaceChildren(head,
       h('div', { class: 'panel account-card' },
         h('span', { class: 'avatar big', 'aria-hidden': 'true' }, initial(u) || svg(PERSON)),
-        h('div', { class: 'who' }, h('strong', {}, u.email || t('Signed in')), signOut,
-          u.admin ? h('a', { class: 'linkbtn', href: '#/admin' }, t('Admin area')) : null)),
-      h('h2', { class: 'section-title' }, t('Your sources')),
-      ...ownSources().filter(Boolean)); // no list yet: null, which replaceChildren would print
+        h('div', { class: 'who' }, h('strong', {}, u.email || t('Signed in')),
+          u.admin ? h('a', { class: 'linkbtn', href: '#/admin' }, t('Admin area')) : null),
+        signOut));
     return;
   }
 
@@ -2650,8 +2716,13 @@ if (self.OP_NS) {
   document.title += ' beta';
 }
 applyAppearance();
+// The first time there is nothing to read: the sources, to choose from. Back leads to the list.
+if (!IN_APP && route().name === 'home' && !settings.sites.length && !(await OPDB.getMeta('sourcesShown', false))) {
+  OPDB.setMeta('sourcesShown', true);
+  if (!(await OPDB.listArticles()).length) history.pushState(null, '', '#/sources');
+}
 // First open: the source list comes in after the first screen, which is then drawn again (Settings asks for it itself).
-if (!catalog.length && route().name !== 'sites') {
+if (!catalog.length && !['sites', 'sources'].includes(route().name)) {
   refreshCatalog().then((changed) => { if (changed && ['home', 'article', 'show', 'episode'].includes(route().name)) render(); });
 } else if (route().name === 'home') {
   // Sources' icons may be new or changed; the list on screen is drawn again only then.

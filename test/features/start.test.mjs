@@ -12,7 +12,7 @@ feature('start: from nothing to the first articles', async ({ page, articles, sh
   assert.equal((await articles()).length, 0);
   await page.goBack();
   await page.getByRole('link', { name: 'Choose sites' }).click();
-  await site(page, 'Morning Paper').check();
+  await site(page, 'Morning Paper').click();
   await page.locator('.note-bar', { hasText: 'Morning Paper is synced' }).getByRole('button', { name: 'Show' }).click();
   await page.waitForSelector('.item');
   assert.equal(await page.locator('.item').count(), 6);
@@ -20,10 +20,10 @@ feature('start: from nothing to the first articles', async ({ page, articles, sh
 });
 
 feature('start: a whole kind at once, and the note of the first sync', async ({ page, go, articles, eval: run }) => {
-  await go('#/sites');
+  await go('#/sources');
   await page.locator('.section-head', { hasText: 'Articles' }).getByRole('button', { name: 'Select all' }).click();
   await page.getByText('Added 2 sources · downloading their latest').waitFor();
-  await page.locator('.section-head', { hasText: 'Articles' }).waitFor({ state: 'detached' }); // only while none is on
+  await page.locator('.section-head', { hasText: 'Articles' }).getByRole('button', { name: 'Select all' }).waitFor({ state: 'hidden' }); // only while none is on
   await page.getByText('2 sources are synced').waitFor();
   assert.deepEqual([...new Set((await articles()).map((a) => a.site))].sort(), ['evening', 'morning']);
   // As new again, everything with one press.

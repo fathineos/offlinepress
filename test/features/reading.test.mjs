@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, until } from '../lib.mjs';
 
 const hash = (page) => page.evaluate(() => location.hash);
 const swipe = (page, from, to) => page.evaluate(([from, to]) => {
@@ -27,7 +27,7 @@ feature('reading: opening marks read, star, text size, vote', { sources: ['morni
   assert.equal(await page.locator('.star-btn.on').count(), 2);
   assert.equal(await page.locator('.note-bar').count(), 0, 'no pop-up for a star');
   await page.locator('.reader-tools.bottom .group button').first().click(); // 👍
-  await page.waitForFunction(async () => Object.values(await OPDB.getMeta('votes', {})).some((v) => v.vote === 1 && v.sent));
+  await until(page, async () => Object.values(await OPDB.getMeta('votes', {})).some((v) => v.vote === 1 && v.sent));
 });
 
 feature('reading: swipe left opens the next, swipe right stars', { sources: ['morning'] }, async ({ page, articles }) => {

@@ -14,5 +14,6 @@ import platform.Foundation.*
 actual fun now(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
 actual fun startOfDay(ms: Long): Long = (NSCalendar.currentCalendar.startOfDayForDate(NSDate.dateWithTimeIntervalSince1970(ms / 1000.0)).timeIntervalSince1970 * 1000).toLong()
 actual fun newId(): String = NSUUID().UUIDString.lowercase()
+actual fun countryName(code: String, language: String): String = NSLocale(language).displayNameForKey(NSLocaleCountryCode, code) ?: code
 @Suppress("CAST_NEVER_SUCCEEDS")
 actual fun stripAccents(text: String): String = (text as NSString).stringByFoldingWithOptions(NSDiacriticInsensitiveSearch, null)

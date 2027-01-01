@@ -57,7 +57,7 @@ val KINDS = listOf("news" to "Articles", "podcast" to "Podcasts", "video" to "Vi
             SyncButton(app)
             IconBtn(Icons.settings, t("Settings")) { app.go(Screen.Options) }
         }
-        if (app.settings.sites.isEmpty() && all.isEmpty()) { Empty(t("Your newsstand is empty"), t("Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection."), t("Choose sites")) { app.go(Screen.Options) }; return@Column }
+        if (app.settings.sites.isEmpty() && all.isEmpty()) { Empty(t("Your newsstand is empty"), t("Pick the sites you want to read. Their articles are saved on this device so you can read them without a connection."), t("Choose sites")) { app.go(Screen.Sources) }; return@Column }
         val list = rememberSaveable(app.chip, app.source, saver = LazyListState.Saver) { LazyListState() }
         // Pulled down: sync. The circle leaves at once; the line at the top says how far it is.
         var pulled by remember { mutableStateOf(false) }
@@ -67,7 +67,7 @@ val KINDS = listOf("news" to "Articles", "podcast" to "Podcasts", "video" to "Vi
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = sides(), end = sides(), bottom = 80.dp)) {
             item("status") { Status(app) }
             item("chips") { Chips(app, all) }
-            item("sources") { Sources(app, all) }
+            item("sources") { Circles(app, all) }
             if (app.chip != "starred" && (app.source != null || app.chip != "unread")) item("read") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.End, Alignment.CenterVertically) { Hint(t("Include read"), Modifier.padding(end = 10.dp)); Toggle(app.withRead) { app.withRead = it } }
             }
@@ -127,7 +127,7 @@ private fun dayLabel(app: App, day: Long): String {
 }
 
 /** The sources, as a row of circles under every chip: those with something under it. */
-@Composable private fun Sources(app: App, all: List<Item>) {
+@Composable private fun Circles(app: App, all: List<Item>) {
     val under = { i: Item -> when (app.chip) { "unread" -> true; "starred" -> i.starred; "recommended" -> i.id in app.votes.recommended; else -> i.article.kind == app.chip } }
     val counts = remember(all, app.chip, app.withRead, app.votes.recommended) { all.filter(under).groupBy { it.article.siteId }.mapValues { (_, l) -> l.count { app.chip == "starred" || app.withRead || !it.read } } }
     val ids = counts.keys.sortedBy { id -> KINDS.indexOfFirst { it.first == app.site(id)?.kind } }

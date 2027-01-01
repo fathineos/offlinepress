@@ -88,7 +88,10 @@ news sites directly (CORS blocks it).
 - **In an article,** swipe left (or ›) marks it read and opens the next unread one; swipe right stars it. An animated
   arrow shows the swipe once. A line under the top bar fills as you read, up to the end of the text (not when it all fits on
   the screen, nor for episodes). The row of buttons (back, text size, star, share, …) is at the top and again at the end.
-- In *Settings* you turn sources on. Each shows about how much storage it needs with the current settings
+- **Sources** (`#/sources`) lists every source, to search by name or description (accents and either alphabet don't matter) and narrow by type
+  and country; a switch turns one on, and *Enabled* lists only those that are on. Signed in, *Yours* has the link box for adding one of your own, those you added, and the links waiting for approval. It opens by itself the first time there is nothing to read, and from *Edit sources* in *Settings*.
+  *Settings* lists no sources: its *Feeds* part says how many sync, when a sync last succeeded (every source answered), how many articles,
+  podcast episodes and videos are on the device (episodes with their file), and the space they take. On the sources page, each shows about how much storage it needs with the current settings
   (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes), and once
   it's synced, what it really takes on the device, and how many of the articles within your "Keep articles for" time are
   there. Turning one on downloads it at once. The ⟳ above its switch syncs only that source. Each sync pulls only what's new for each site
@@ -281,7 +284,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   phone has on); for sources people added, the accounts that have it. A source being worked on
   says what and at which step. The pencil on each changes its name, short name, description and icon. *Add a source*, at the top, takes any link people may
   add (the same checks, robots.txt's *Add anyway* too) and asks who it's for. *For me*: one of your own, within the usual
-  limits, turned on (in the Android app, turn it on in its Settings). *For everyone*: a default, with no
+  limits, turned on (in the Android app, turn it on under its Edit sources). *For everyone*: a default, with no
   limits. Neither makes a request when it fails; a link someone already added becomes the default. A picture chosen
   there, or made with *Generate icon* from the publisher's own (a show's cover, a channel's picture, the site's icon; remove it and press
   again for the next; `POST /api/admin/icon`), becomes the source's round icon (for one that's a default already, paste its link again with the picture).
@@ -369,7 +372,7 @@ area, or with `scripts/backup.sh restore latest --target <folder>` (`.env` is th
 
 ### Sources of your own
 
-Signed in, *Account* has a box to paste a link: a website, an RSS/Atom feed, a podcast (its
+Signed in, *Edit sources* › *Yours* has a box to paste a link: a website, an RSS/Atom feed, a podcast (its
 feed, or its Apple Podcasts page) or a YouTube channel or playlist. `server/sources.js` finds
 the feed: the link itself, the page's `<link rel="alternate">` feeds, then `/feed`, `/rss`,
 `/feed.xml`, `/rss.xml`, `/atom.xml`, `/index.xml`, … on its site (one after another), also when the page itself is blocked or down: a site whose

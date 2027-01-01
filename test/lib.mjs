@@ -15,12 +15,12 @@ let browser = null;
 /**
  * One case, in a clean browser (a new device): feature('name', { sources: [...] }, async (app) => {}).
  * `sources`: turned on and synced before it starts. Other options go to the browser
- * (viewport, colorScheme, locale). `line`: the app is reached over a line that can be slowed,
+ * (viewport, colorScheme, locale). `first`: stays where the app opens the first time (the sources). `line`: the app is reached over a line that can be slowed,
  * cut or silent (test/line.mjs), given as `line`. Any script error or blocked content fails it.
  */
 export function feature(name, options, run) {
   if (!run) [options, run] = [{}, options];
-  const { sources = [], line: overLine = false, ...context } = options;
+  const { sources = [], line: overLine = false, first = false, ...context } = options;
   test(`${name} [${BROWSER}]`, { timeout: 60e3 }, async () => {
     const line = overLine ? await openLine(APP) : null;
     browser ||= await playwright[BROWSER].launch();
@@ -43,14 +43,15 @@ export function feature(name, options, run) {
     };
     try {
       await page.goto(line?.address || APP);
-      await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
+      await until(page, () => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
       await page.waitForSelector('#view > *');
+      if (!first) { await page.evaluate(() => { location.hash = '#/'; }); await page.waitForFunction(() => !document.querySelector('.source-filters')); } // it opens at the sources
       if (sources.length) {
         await page.evaluate(async (s) => { await OPDB.setMeta('swipeHintArrow', 1); await OPDB.saveSettings({ sites: s, keepEpisodes: 1, keepVideos: 1 }); }, sources);
         await page.reload();
         await page.waitForSelector('#view > *');
         await page.click('#sync-btn');
-        await page.waitForFunction(async () => !OPSync.running && (await OPDB.getMeta('lastSync', null))?.at, null, { timeout: 30e3 });
+        await until(page, async () => !OPSync.running && (await OPDB.getMeta('lastSync', null))?.at, 30e3);
         await page.waitForSelector('.item');
         // The end of a sync draws the page once more: wait for that too.
         await page.waitForFunction(() => !OPSync.running && !document.querySelector('#sync-btn.spinning'));
@@ -73,3 +74,18 @@ export function feature(name, options, run) {
 }
 test.after?.(() => browser?.close());
 fs.mkdirSync(SHOTS, { recursive: true });
+
+/** Waits until `f`, run in the page, gives something true. For a promise: page.waitForFunction takes one for true at once. */
+export async function until(page, f, ms = 8000) {
+  for (const end = Date.now() + ms; !(await page.evaluate(f));) {
+    if (Date.now() > end) throw new Error('never came: ' + f);
+    await page.waitForTimeout(50);
+  }
+}
+
+/** The sources page, at their own ones: the box to add a link, and the links asked for. Signed in only. */
+export async function ownPage({ page, go }) {
+  await go('#/sources');
+  await page.locator('.source-filters .chip', { hasText: 'Yours' }).click();
+  await page.waitForSelector('input[name=source]');
+}

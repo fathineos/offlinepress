@@ -2,7 +2,7 @@ import { feature, assert } from '../lib.mjs';
 
 // Every page at three widths, light and dark, in both languages: nothing wider than the
 // screen. The pictures in test-results/<browser>/ are for looking at.
-const PAGES = [['home', '#/'], ['search', '#/search'], ['settings', '#/sites'], ['episodes', '#/show/talks'], ['whatsnew', '#/whatsnew'], ['article', null]];
+const PAGES = [['home', '#/'], ['search', '#/search'], ['settings', '#/sites'], ['sources', '#/sources'], ['episodes', '#/show/talks'], ['whatsnew', '#/whatsnew'], ['article', null]];
 for (const [width, colorScheme, locale] of [[320, 'light', 'el-GR'], [390, 'dark', 'en-GB'], [1100, 'light', 'el-GR']]) {
   feature(`layout: ${width} px, ${colorScheme}, ${locale}`, { sources: ['morning', 'evening', 'talks', 'clips'], viewport: { width, height: 800 }, colorScheme, locale }, async ({ page, go, articles, shot }) => {
     const wide = [];

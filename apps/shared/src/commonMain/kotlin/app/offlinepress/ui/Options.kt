@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -27,43 +28,22 @@ import app.offlinepress.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Settings: the account, the sources and how they sync, as in the web app. */
+/** Settings: the account, how the sources go and how they sync, as in the web app. */
 @Composable fun Options(app: App) {
     val s = app.settings
-    LaunchedEffect(Unit) { app.refresh() }
-    // What each source needs with these settings, asked again when one of them changes.
-    LaunchedEffect(app.catalog.map { it.id }, s.downloadMedia, s.quality, s.downloadImages, s.inlineImageDays, s.keepDays, s.keepEpisodes, s.keepVideos) { delay(150); app.askNeeds() }
-    val idle by remember { derivedStateOf { app.progress == null } } // not every step of a download
-    LaunchedEffect(app.items, app.files, idle) { if (idle) { delay(300); app.measure() } }
-    val importing = app.catalog.any { it.importing }
-    if (importing) LaunchedEffect(Unit) { while (true) { delay(15_000); app.refresh() } }
+    KeepSizes(app, false)
+    var ask by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     Column(Modifier.fillMaxSize()) {
         TopBar(app, t("Settings")) { SyncButton(app) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp + sides()).padding(bottom = 96.dp)) {
             Title(t("Account")); Account(app)
-            if (app.user != null) { Title(t("Your sources")); OwnSources(app) }
-            val mine = remember(app.items) { app.items.groupBy { it.article.siteId } }
-            for ((kind, label) in KINDS) {
-                val list = app.catalog.filter { it.kind == kind && (it.articles > 0 || it.listed > 0 || it.importing || it.id in s.sites) }
-                if (list.isEmpty()) continue
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Title(t(label), Modifier.weight(1f))
-                    if (list.none { it.id in s.sites }) Link(t("Select all")) { app.turn(list.map { it.id }, true) }
-                }
-                Panel {
-                    list.forEachIndexed { i, x ->
-                        if (i > 0) Line()
-                        Option(x.flagged, null, onClick = { app.turn(listOf(x.id), x.id !in s.sites) }, face = { Face(app, x.id) }, below = {
-                            x.description?.let { Hint(it, size = 13.sp) }
-                            if (x.custom || x.limited) Hint(listOfNotNull(if (x.custom) t("Your source") else null, if (x.limited) t("Limited access") else null).joinToString(" · "), color = c.accent, size = 12.sp)
-                            if (x.importing) Importing(x) else if (x.lastError != null) Hint(t("Server could not fetch this site recently"), color = c.accent, size = 12.sp)
-                            else Hint(listOf(x.host, app.about(x, mine[x.id] ?: emptyList())).filter { it.isNotEmpty() }.joinToString(" · "), size = 12.sp)
-                            if (x.isShow) Link(if (kind == "video") t("All videos ›") else t("All episodes ›"), size = 13.sp) { app.go(Screen.Show(x.id)) }
-                        }) { Column(horizontalAlignment = Alignment.CenterHorizontally) { if (x.id in s.sites && !x.importing) SyncOne(app, x); Toggle(x.id in s.sites) { app.turn(listOf(x.id), it) } } }
-                    }
-                }
+            Title(t("Feeds"))
+            val clear = t("Delete all downloaded articles, images and videos from this device? Your site choices are kept.")
+            Panel {
+                Facts(app); Line()
+                Act(Icons.pencil, t("Edit sources"), true) { app.go(Screen.Sources) }; Line()
+                Act(Icons.trash, t("Delete offline data"), false, c.accent) { ask = clear to { app.clearDownloads() } }
             }
-            if (app.catalog.isEmpty()) Hint(t("Could not load the site list."), Modifier.padding(top = 16.dp))
 
             Title(t("Syncing"))
             Panel {
@@ -89,14 +69,6 @@ import kotlinx.coroutines.launch
                 Choice(t("Language"), t("Changes the app’s own text. Articles stay in their own language."), listOf("auto" to t("Device language"), "en" to "English", "el" to "Ελληνικά"), s.language, last = true) { app.save(s.copy(language = it)) }
             }
 
-            Title(t("Storage"))
-            var used by remember { mutableStateOf<Long?>(null) }
-            LaunchedEffect(app.items, idle) { used = app.store.bytesUsed() }
-            used?.let { Hint(t("{size} used on this device", "size" to mb(it))) }
-            var ask by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-            val clear = t("Delete all downloaded articles, images and videos from this device? Your site choices are kept.")
-            Btn(t("Delete offline data"), { ask = clear to { app.clearDownloads() } }, danger = true, modifier = Modifier.padding(top = 10.dp))
-
             if (app.user?.admin == true) {
                 Title(t("Admin area"))
                 Panel { Option(t("Admin area"), t("Usage, requested sources, and how each source syncs"), { app.openAdmin() }) { Icon(Icons.next, null, tint = c.muted) } }
@@ -118,23 +90,44 @@ import kotlinx.coroutines.launch
     }
 }
 
+/** What the sources take on this device by kind, how many sync, and when that last went well. */
+@Composable private fun Facts(app: App) {
+    val kinds = KINDS.map { it.first }
+    val size = LongArray(kinds.size).also { for ((id, n) in app.takes) it[kinds.indexOf(app.site(id)?.kind).coerceAtLeast(0)] += n }; val all = size.sum()
+    // An episode without its file isn't here.
+    val here = remember(app.items, app.files) { kinds.map { k -> app.items.count { it.article.kind == k && (k == "news" || it.article.media?.url?.let(app.store::has) == true) } } }
+    val says = listOf(tn(here[0], "{n} article", "{n} articles"), tn(here[1], "{n} podcast", "{n} podcasts"), tn(here[2], "{n} video", "{n} videos"))
+    val colors = if (c.dark) listOf(Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888)) else listOf(Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894))
+    Column(Modifier.padding(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (all == 0L && app.items.isNotEmpty()) "…" else mb(all), Modifier.alignByBaseline(), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp); Hint(t("on this device"), Modifier.alignByBaseline())
+        }
+        Row(Modifier.padding(top = 10.dp, bottom = 10.dp).fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).then(if (all == 0L) Modifier.background(c.faint) else Modifier), Arrangement.spacedBy(2.dp)) {
+            size.forEachIndexed { i, n -> if (n > 0) Box(Modifier.weight((n.toFloat() / all).coerceAtLeast(.015f)).fillMaxHeight().background(colors[i])) }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            says.forEachIndexed { i, text -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(colors[i])); Text(text, fontSize = 14.sp) } }
+        }
+        Text(tn(app.catalog.count { it.id in app.settings.sites }, "{n} source gets synced", "{n} sources get synced"), Modifier.padding(top = 12.dp), fontSize = 14.sp)
+        Text(t("Last successful sync") + ": " + (app.goodSync?.let(::ago) ?: t("None yet")), Modifier.padding(top = 4.dp), fontSize = 14.sp)
+    }
+}
+
+@Composable private fun Act(icon: ImageVector, label: String, goes: Boolean, tint: Color = c.ink, run: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = run).padding(horizontal = 16.dp, vertical = 13.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(20.dp), tint = tint); Text(label, Modifier.weight(1f), color = tint); if (goes) Icon(Icons.next, null, Modifier.size(20.dp), tint = c.muted)
+    }
+
 /** Continue, or not? */
 @Composable fun Ask(text: String, no: () -> Unit, yes: () -> Unit) =
     AlertDialog(no, { TextButton(yes) { Text(t("Continue"), color = c.accent) } }, dismissButton = { TextButton(no) { Text(t("Cancel"), color = c.ink) } }, text = { Text(text) }, containerColor = c.card)
 
-@Composable private fun Option(label: String, hint: String?, onClick: () -> Unit, face: (@Composable () -> Unit)? = null, below: @Composable () -> Unit = {}, control: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+@Composable fun Option(label: String, hint: String?, onClick: (() -> Unit)?, face: (@Composable () -> Unit)? = null, below: @Composable () -> Unit = {}, control: @Composable () -> Unit) =
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (face != null) Box(Modifier.size(40.dp).clip(CircleShape)) { face() }
         Column(Modifier.weight(1f)) { Text(label, lineHeight = 21.sp); hint?.let { Hint(it, size = 13.sp) }; below() }
         control()
     }
-
-/** Syncs only this source; turns while it does, or waits to. */
-@Composable private fun SyncOne(app: App, x: Site) {
-    val on = app.isSyncing(x.id)
-    val turn = if (on) rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing))) else null
-    IconButton({ if (!on) app.syncOne(x.id) }, Modifier.size(40.dp)) { Icon(Icons.sync, t("Sync {name}", "name" to x.name), Modifier.size(20.dp).graphicsLayer { rotationZ = turn?.value ?: 0f }, tint = if (on) c.accent else c.muted) }
-}
 
 @Composable private fun Switched(label: String, hint: String?, on: Boolean, last: Boolean = false, set: (Boolean) -> Unit) { Option(label, hint, { set(!on) }) { Toggle(on, change = set) }; if (!last) Line() }
 
@@ -159,7 +152,8 @@ import kotlinx.coroutines.launch
         if (user != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(46.dp).clip(CircleShape).background(c.accent), Alignment.Center) { Text((app.email ?: "?").take(1).uppercase(), color = androidx.compose.ui.graphics.Color.White, fontSize = 20.sp) }
-                Column { Text(app.email ?: t("Signed in"), fontSize = 14.sp); Link(t("Sign out"), size = 13.sp) { app.logout() } }
+                Text(app.email ?: t("Signed in"), Modifier.weight(1f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconBtn(Icons.leave, t("Sign out"), c.muted) { app.logout() }
             }
         } else if (pending != null) {
             var code by remember { mutableStateOf("") }
@@ -178,51 +172,9 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable private fun Importing(s: Site) = Hint(if (s.kind == "news") t("Importing: its first articles are on their way…") else t("Importing: its first episodes are on their way. Videos can take a few minutes."), size = 12.sp)
+@Composable fun Importing(s: Site) = Hint(if (s.kind == "news") t("Importing: its first articles are on their way…") else t("Importing: its first episodes are on their way. Videos can take a few minutes."), size = 12.sp)
 
-/** Signed in: a source added by its link, the ones added, and the links that wait for the admin. */
-@Composable private fun OwnSources(app: App) {
-    val scope = rememberCoroutineScope()
-    var link by rememberSaveable { mutableStateOf("") }
-    var said by remember { mutableStateOf<App.Said?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var gone by remember { mutableStateOf(emptySet<String>()) } // being removed
-    val full = app.sourcesFull
-    val add = { anyway: Boolean -> if (!busy) { busy = true; said = null; scope.launch { val r = app.addSource(link, anyway); busy = false; said = r; if (r.done) link = "" } } }
-    Hint(t("Add a website, an RSS feed, a podcast, or a YouTube channel or playlist") + " " + t("(works with most sites)"))
-    Field(link, { link = it; if (said?.anyway == true) said = null }, if (full) t("Limit reached") else t("Paste a link"), KeyboardType.Uri, !busy && !full && Regex("""\S+\.\S+""").matches(link.trim()), t("Add source"), Icons.plus, !busy && !full) { add(false) }
-    if (full) Hint(t("You have {n} of {n} sources (waiting ones count). Remove one to add another.", "n" to app.sourceMax), size = 12.sp)
-    if (busy) Hint(t("Looking for its feed…"))
-    said?.takeIf { it.text.isNotEmpty() }?.let { Hint(it.text, color = if (it.bad) c.accent else c.muted); if (it.anyway) Link(t("Add anyway")) { add(true) } }
-    val own = app.ownSources; val asked = app.requests.filter { it.status == "pending" || it.status == "declined" }
-    if (own.isEmpty() && asked.isEmpty()) return
-    val remove = { id: String, run: suspend () -> Unit -> gone = gone + id; app.scope.launch { run(); gone = gone - id }; Unit }
-    Spacer(Modifier.height(8.dp))
-    Panel {
-        own.forEachIndexed { i, x ->
-            if (i > 0) Line()
-            OwnRow(x.name, t("Remove"), x.id !in gone, { remove(x.id) { app.removeSource(x) } }) {
-                if (x.importing) Importing(x) else Hint(listOfNotNull(x.url.substringAfter("://").removePrefix("www.").substringBefore('/'), if (x.limited) t("Limited access") else null,
-                    if (app.requests.any { it.status == "added" && it.source == x.id }) t("approved") else null).joinToString(" · "), size = 12.sp)
-            }
-        }
-        asked.forEachIndexed { i, r ->
-            if (i > 0 || own.isNotEmpty()) Line()
-            OwnRow(r.input, if (r.status == "pending") t("Cancel") else t("Dismiss"), r.id !in gone, { remove(r.id) { app.cancelRequest(r) } }, if (r.status == "pending") null else Icons.close, waits = r.status == "pending") {
-                if (r.status == "pending") Hint(t("Waiting for approval"), size = 12.sp)
-                else Hint(r.note?.let { t("Could not be added: {why}", "why" to it) } ?: t("Could not be added"), color = c.accent, size = 12.sp)
-            }
-        }
-    }
-}
-@Composable private fun OwnRow(name: String, action: String, enabled: Boolean, run: () -> Unit, icon: ImageVector? = null, waits: Boolean = false, below: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth().background(if (waits) c.info else Color.Transparent).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        if (waits) Icon(Icons.clock, null, Modifier.size(20.dp), tint = c.muted)
-        Column(Modifier.weight(1f)) { Text(name, color = if (waits) c.muted else c.ink, fontStyle = if (waits) FontStyle.Italic else null, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); below() }
-        if (icon != null) IconBtn(icon, action, c.muted, enabled, Modifier.align(Alignment.Top).offset(x = 12.dp, y = (-9).dp), run) else if (enabled) Link(action, onClick = run)
-    }
-
-@Composable private fun Field(value: String, set: (String) -> Unit, hint: String, type: KeyboardType, ok: Boolean, label: String, icon: ImageVector = Icons.send, enabled: Boolean = true, go: () -> Unit) =
+@Composable fun Field(value: String, set: (String) -> Unit, hint: String, type: KeyboardType, ok: Boolean, label: String, icon: ImageVector = Icons.send, enabled: Boolean = true, go: () -> Unit) =
     OutlinedTextField(value, set, Modifier.fillMaxWidth().padding(vertical = 8.dp), enabled, placeholder = { Text(hint, color = c.muted) }, singleLine = true, shape = RoundedCornerShape(12.dp),
         keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = ImeAction.Go, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onGo = { if (ok) go() }),
         trailingIcon = { IconBtn(icon, label, c.accent, ok, onClick = go) })

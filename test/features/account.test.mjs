@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, ownPage } from '../lib.mjs';
 
 feature('account: sign in, the admin pages, sign out', async ({ page, go, shot }) => {
   const asked = [];
@@ -8,7 +8,8 @@ feature('account: sign in, the admin pages, sign out', async ({ page, go, shot }
   assert.ok(await send.isDisabled());
   await email.fill('test@example.com'); // the admin here (scripts/test.sh), without a code
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
+  await ownPage({ page, go });
   await page.fill('input[name=source]', 'https://new.example/feed'); // the test server is offline: it says no
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => /can’t add sources/.test(document.querySelector('#view').innerText));
@@ -28,6 +29,8 @@ feature('account: sign in, the admin pages, sign out', async ({ page, go, shot }
   await page.fill('input[name=default-source]', '');
   assert.ok(await make.isDisabled());
   await go('#/sites');
-  await page.locator('.account .linkbtn').first().click();
+  await page.locator('.account-card').waitFor();
+  await shot('account-signed-in');
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await email.waitFor();
 });

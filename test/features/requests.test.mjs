@@ -1,14 +1,14 @@
-import { feature, assert, APP } from '../lib.mjs';
+import { feature, assert, APP, ownPage, until } from '../lib.mjs';
 
 const signIn = async ({ page, go }, email) => {
   await go('#/sites');
   await page.fill('input[type=email]', email);
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
 };
 const signOut = async ({ page, go }) => {
   await go('#/sites');
-  await page.locator('.account .linkbtn').first().click();
+  await page.locator('.sign-out').click();
   await page.locator('input[type=email]').waitFor();
 };
 
@@ -94,7 +94,7 @@ feature('requests: answered with a source already here, and a message', { source
   await bar.waitFor();
   assert.equal(await page.evaluate(async () => (await OPDB.listArticles()).filter((a) => a.siteId === 'talks').length), 0, 'nothing downloads by itself');
   await bar.getByRole('button', { name: 'Download' }).click();
-  await page.waitForFunction(async () => (await OPDB.listArticles()).some((a) => a.siteId === 'talks'), null, { timeout: 20e3 });
+  await until(page, async () => (await OPDB.listArticles()).some((a) => a.siteId === 'talks'), 20e3);
   await page.waitForFunction(() => !OPSync.running);
   await page.reload();
   await page.waitForSelector('#view > *');
@@ -184,10 +184,11 @@ feature('requests: the icon row fits on one line', { locale: 'el-GR' }, async (a
   await signOut(app);
 });
 
-// One that was declined stays in the person's Settings until they dismiss it, on all their devices.
+// One that was declined stays among the person's sources until they dismiss it, on all their devices.
 feature('requests: a declined one is dismissed', async (app) => {
   const { page, go, shot, context } = app;
   await signIn(app, 'reader@example.com');
+  await ownPage(app);
   const row = page.locator('.own-requests .row', { hasText: 'lakes.example' });
   await row.getByText('Could not be added: The site asks not to be read by apps.').waitFor();
   const dismiss = row.getByRole('button', { name: 'Dismiss' });
@@ -206,6 +207,7 @@ feature('requests: a declined one is dismissed', async (app) => {
   await row.waitFor({ state: 'detached' });
   await signOut(app);
   await signIn(app, 'reader@example.com');
+  await ownPage(app);
   await page.locator('.own-requests').waitFor({ state: 'attached' });
   assert.ok(!(await page.evaluate(async () => (await (await fetch('api/me')).json()).requests)).some((r) => r.input.includes('lakes')), 'the server knows');
   assert.equal(await row.count(), 0);

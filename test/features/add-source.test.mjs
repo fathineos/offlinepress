@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, until } from '../lib.mjs';
 
 const add = async (page, name) => {
   await page.locator('.search-sources .row', { hasText: name }).locator('.btn').click();
@@ -30,13 +30,13 @@ feature('adding a source with nothing on the server yet says so', { sources: ['m
 });
 
 feature('settings: several ticked download together, one turned off goes', { sources: ['morning'] }, async ({ page, go, note, articles }) => {
-  await go('#/sites');
-  const row = (name) => page.locator('label.row', { hasText: name }).locator('.switch');
-  await row('Εσπερινά Νέα').check();
-  await row('Test Talks').check();
+  await go('#/sources');
+  const button = (id) => page.locator(`.switch[data-site=${id}]`);
+  await button('evening').click();
+  await button('talks').click();
   await note().waitFor();
   assert.match(await note().innerText(), /2 sources are synced/);
   assert.deepEqual(sitesOf(await articles()), ['evening', 'morning', 'talks']);
-  await row('Morning Paper').uncheck();
-  await page.waitForFunction(async () => !(await OPDB.listArticles()).some((a) => a.siteId === 'morning'));
+  await button('morning').click();
+  await until(page, async () => !(await OPDB.listArticles()).some((a) => a.siteId === 'morning'));
 });

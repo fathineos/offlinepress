@@ -43,7 +43,7 @@ class ScreensTest {
     @Test fun fromTheFirstOpening() = test {
         until("ready") { app.ready }; shot("1-welcome")
         assertNotNull(app.connect("127.0.0.1:1")); assertNull(app.server)
-        assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); shot("2-settings")
+        assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); shot("2-sources"); assertEquals<Screen>(Screen.Sources, app.stack.last(), "what to read, first")
         app.turn(listOf("morning", "evening"), true); app.turn(listOf("talks", "clips"), true)
         until("synced") { app.note?.stays == true && app.progress == null }
         app.back(); shot("3-home")
@@ -121,7 +121,7 @@ class ScreensTest {
         // Sizes, and sources of one's own.
         app.note = null; assertNull(app.login("owner@example.com")); until("signed in") { app.user != null && app.requests.isNotEmpty() && app.site("c000000a0") != null }
         assertTrue("soon" in app.settings.sites, "what the admin added is turned on"); assertTrue(app.note!!.text.startsWith("You asked for paper.example/listed. Added: Coming Soon."), app.note!!.text)
-        app.go(Screen.Options); until("sizes") { app.takes.isNotEmpty() && app.needs.isNotEmpty() }; shot("26-own-sources"); app.note!!.closed()
+        app.go(Screen.Sources); until("sizes") { app.takes.isNotEmpty() && app.needs.isNotEmpty() }; app.picking = Picking(kind = Picking.OWN); shot("26-own-sources"); app.picking = Picking(); app.note!!.closed()
         app.about(app.site("morning")!!, emptyList()).let { assertTrue("Uses " in it, it) }; app.turn(listOf("soon"), false)
         assertEquals("That does not look like a web address.", app.addSource("nonsense").text)
         app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
@@ -169,7 +169,7 @@ class ScreensTest {
         empty(); val last = app.lastSync; app.syncOne("morning"); assertTrue(app.isSyncing("morning")); assertFalse(app.isSyncing("evening"))
         until("it came") { app.note != null && app.progress == null }; assertEquals("Morning Paper is synced", app.note!!.text); assertFalse(app.isSyncing("morning"))
         until("listed") { app.items.isNotEmpty() }; assertEquals(setOf("morning"), app.items.map { it.article.siteId }.toSet()); assertEquals(last, app.lastSync, "not a sync of everything"); shot("37-one-synced")
-        empty(); app.go(Screen.Options); delay(100); app.syncOne("morning"); app.syncOne("evening"); assertTrue(app.isSyncing("evening")); shot("36-one-syncing", 1, 16)
+        empty(); app.go(Screen.Sources); delay(100); app.syncOne("morning"); app.syncOne("evening"); assertTrue(app.isSyncing("evening")); shot("36-one-syncing", 1, 16)
         until("both") { app.items.map { it.article.siteId }.toSet() == setOf("morning", "evening") && app.progress == null && !app.isSyncing("evening") }
     }
 
@@ -241,7 +241,7 @@ class ScreensTest {
         app.askNeeds(); app.measure(); val all = app.site("morning")!!.articles
         assertTrue(about("morning").startsWith("Synced ${all - 1} of ${all - 1} articles · Uses"), about("morning"))
         assertTrue(about("clips").startsWith("Synced 1 of 1 episode · Uses"), about("clips")); assertTrue(about("evening").startsWith("Needs ~"), about("evening"))
-        app.go(Screen.Options); shot("31-synced-counts")
+        app.go(Screen.Sources); shot("31-synced-counts")
         app.save(app.settings.copy(keepDays = 14)); app.askNeeds(); assertTrue(about("morning").startsWith("Synced ${all - 1} of $all articles"), about("morning"))
     }
 

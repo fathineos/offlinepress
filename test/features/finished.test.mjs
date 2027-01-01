@@ -1,4 +1,4 @@
-import { feature, assert } from '../lib.mjs';
+import { feature, assert, until } from '../lib.mjs';
 
 for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
   feature(`finished: ${kind} played to the end is deleted, and stays deleted`, { sources: [source] }, async ({ page, go, shot, articles }) => {
@@ -72,7 +72,7 @@ for (const [kind, source] of [['audio', 'talks'], ['video', 'clips']]) {
     await page.waitForTimeout(300);
     assert.equal(await files(), 1, 'still open: stays');
     await go('#/sites');
-    await page.waitForFunction(async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length);
+    await until(page, async () => !(await (await caches.open(OPSync.MEDIA_CACHE)).keys()).length);
   });
 }
 

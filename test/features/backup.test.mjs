@@ -11,7 +11,7 @@ feature('backup: back up now, and choose one to restore', async ({ page, go, sho
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   assert.equal((await fetch(new URL('api/admin/backup', APP))).status, 403, 'the admin only');
   assert.equal((await fetch(new URL('api/helper/backup/next', APP), { method: 'POST' })).status, 403, 'the helper only');
   await list(3);
@@ -64,7 +64,7 @@ feature('backup: a restore, through the restart', async ({ page, go, shot }) => 
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   const at = Date.now() - 5 * HOUR, snapshots = [{ id: id('a'), at, bytes: 2 ** 30, before: false }];
   const base = { helper: true, list: { at, snapshots }, job: null, restored: null };
   const job = { id: 'x', kind: 'restore', snapshot: id('a'), of: at, state: 'running', step: 'fetching' };
@@ -92,7 +92,7 @@ feature('backup: delete the old ones', async ({ page, go, shot }) => {
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   const some = (...days) => say('list', { snapshots: days.map((d, i) => ({ id: id('abcdef'[i]), at: Date.now() - d * 24 * HOUR, bytes: 2 ** 30, before: false })) });
   const ask = (body) => page.evaluate(async (b) => (await fetch('api/admin/backup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).status, body);
   await some(0, 3);
@@ -138,7 +138,7 @@ feature('backup: the admin is warned when one fails', async ({ page, go, shot })
   await go('#/sites');
   await page.fill('input[type=email]', 'test@example.com');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('input[name=source]');
+  await page.waitForSelector('.account-card');
   await bar.getByText(/The backup failed \(.+\): the NAS is off/).waitFor();
   await bar.getByText(/The last good one: .+\./).waitFor();
   await home();
