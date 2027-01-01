@@ -88,7 +88,6 @@ internal val GREEK: Map<String, String> = mapOf(
     "Every {n} hours" to "Κάθε {n} ώρες",
     "Extra large" to "Πολύ μεγάλο",
     "Failed" to "Απέτυχε",
-    "Feeds" to "Πηγές",
     "For images, videos and podcasts. Lower uses less data and storage. Applies to what downloads from now on" to "Για εικόνες, βίντεο και podcast. Η χαμηλότερη θέλει λιγότερα δεδομένα και χώρο. Ισχύει για ό,τι κατεβαίνει από εδώ και πέρα",
     "Forward 30 seconds" to "Μπροστά 30 δευτερόλεπτα",
     "Full screen" to "Πλήρης οθόνη",

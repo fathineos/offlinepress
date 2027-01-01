@@ -293,7 +293,7 @@ class FlowsTest {
         var fails = false
         test("morning", "talks", "clips", answers = { path, _ -> if (fails && path == "/api/articles/batch") """{"sites":{"morning":{"error":"not now"},"talks":{"articles":[]},"clips":{"articles":[]}}}""" else null }) {
             press("Settings"); until("how many") { seen("6 articles") && seen("1 podcast") && seen("1 video") && seen("3 sources get synced") && seen("Last successful sync: just now") }
-            until("how much") { app.takes.size == 3 && !seen("…") }; app.takes.values.sum().let { assertTrue(seen(mb(it)), "${mb(it)} in ${words()}") }; shot("77-feeds")
+            until("how much") { app.takes.size == 3 && !seen("…") }; app.takes.values.sum().let { assertTrue(seen(mb(it)), "${mb(it)} in ${words()}") }; shot("77-sources")
             // An episode without its file isn't here.
             app.store.deleteFile(of("talks").single().article.media!!.url!!); app.store.changes.value++; until("one less") { seen("0 podcasts") }
             val before = now() - 2 * HOUR; app.store.setMeta("lastSync", "$before"); app.store.setMeta("goodSync", "$before")

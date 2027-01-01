@@ -25,7 +25,6 @@
     'A sync is running. Reload now and stop it?': 'Γίνεται συγχρονισμός. Να γίνει επαναφόρτωση τώρα και να σταματήσει;',
     'About': 'Σχετικά',
     'Add': 'Προσθήκη',
-    'Feeds': 'Πηγές',
     '{n} source gets synced': 'Συγχρονίζεται {n} πηγή',
     '{n} sources get synced': 'Συγχρονίζονται {n} πηγές',
     'on this device': 'στη συσκευή',

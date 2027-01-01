@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
         TopBar(app, t("Settings")) { SyncButton(app) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp + sides()).padding(bottom = 96.dp)) {
             Title(t("Account")); Account(app)
-            Title(t("Feeds"))
+            Title(t("Sources"))
             val clear = t("Delete all downloaded articles, images and videos from this device? Your site choices are kept.")
             Panel {
                 Facts(app); Line()

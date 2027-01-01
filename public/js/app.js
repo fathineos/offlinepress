@@ -1933,7 +1933,7 @@ async function loadStored() {
 const COUNTED = { news: (n) => t.n(n, '{n} article', '{n} articles'), podcast: (n) => t.n(n, '{n} episode', '{n} episodes'), video: (n) => t.n(n, '{n} video', '{n} videos') };
 /** "26 articles": how many of a source's are on this device. Nothing for a source that's off. */
 const countsText = (s) => (s && settings.sites.includes(s.id) ? COUNTED[s.kind || 'news'](stored.filter((a) => a.siteId === s.id).length) : '');
-/** The facts under "Feeds" in Settings: what syncs, when it last did, and what is on this device. */
+/** The facts under "Sources" in Settings: what syncs, when it last did, and what is on this device. */
 async function drawFacts(box = document.querySelector('.facts')) {
   if (!box) return;
   const last = await OPDB.getMeta('lastSync', null);
@@ -2110,7 +2110,7 @@ async function renderSites() {
       t('This page is open over plain HTTP, so the browser won’t let it install as an app or keep images offline.') + ' ',
       t('Article text is still saved. Open it over HTTPS for full offline reading.')),
     accountSection(),
-    h('h2', { class: 'section-title' }, t('Feeds')),
+    h('h2', { class: 'section-title' }, t('Sources')),
     h('div', { class: 'panel' }, facts,
       h('a', { class: 'row act add-sources', href: '#/sources' }, svg(PENCIL), h('span', { class: 'label' }, t('Edit sources')), h('span', { 'aria-hidden': 'true' }, '›')),
       h('button', {
