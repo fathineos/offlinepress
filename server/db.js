@@ -112,6 +112,7 @@ db.exec(`
     read       INTEGER NOT NULL,
     at         INTEGER NOT NULL,
     changed    INTEGER NOT NULL,
+    site_id    TEXT, -- kept here: old episodes are deleted before their reads are
     PRIMARY KEY (user_id, article_id)
   ) WITHOUT ROWID;
   -- Every episode a podcast feed lists, stored or not, so the app can offer
@@ -198,6 +199,9 @@ for (const [col, type] of [['media_url', 'TEXT'], ['media_type', 'TEXT'], ['medi
   // Archived (past retention): the text is brotli in content_z, content is ''.
   ['archived', 'INTEGER NOT NULL DEFAULT 0'], ['content_z', 'BLOB']]) {
   if (!have.has(col)) db.exec(`ALTER TABLE articles ADD COLUMN ${col} ${type}`);
+}
+if (!db.prepare('PRAGMA table_info(reads)').all().some((c) => c.name === 'site_id')) {
+  db.exec('ALTER TABLE reads ADD COLUMN site_id TEXT; UPDATE reads SET site_id = (SELECT site_id FROM articles WHERE id = article_id)');
 }
 // Pictures of archived articles: kept in low quality until keep_low_until;
 // demoted once the high and medium versions are deleted.
@@ -361,7 +365,7 @@ export const q = {
   pruneLog: db.prepare('DELETE FROM source_log WHERE at < ?'),
   dropSiteLog: db.prepare('DELETE FROM source_log WHERE site_id = ?'),
   dropSiteFullTries: db.prepare('DELETE FROM full_tries WHERE id IN (SELECT id FROM articles WHERE site_id = ?)'),
-  dropSiteReads: db.prepare('DELETE FROM reads WHERE article_id IN (SELECT id FROM articles WHERE site_id = ?)'),
+  dropSiteReads: db.prepare('DELETE FROM reads WHERE site_id = ?'),
   dropSiteArticles: db.prepare('DELETE FROM articles WHERE site_id = ?'),
   dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
   dropSiteStatus: db.prepare('DELETE FROM site_status WHERE site_id = ?'),
@@ -438,11 +442,11 @@ export const q = {
     ON CONFLICT(device, article_id) DO UPDATE SET vote = excluded.vote, at = excluded.at
     WHERE excluded.at >= votes.at AND excluded.vote <> votes.vote`), // an older one, sent late, doesn't win
   // ?1 account, ?2 article, ?3 read, ?4 when, ?5 now. An older one, sent late, doesn't win.
-  setRead: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed) SELECT ?1, id, ?3, ?4, ?5 FROM articles WHERE id = ?2
+  setRead: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed, site_id) SELECT ?1, id, ?3, ?4, ?5, site_id FROM articles WHERE id = ?2
     ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN read <> excluded.read THEN excluded.changed ELSE changed END,
       read = excluded.read, at = excluded.at WHERE excluded.at >= reads.at`),
   // Signed in: what the device read before is the account's now (?1 the device's, ?2 the account's, ?3 now); the latest wins.
-  claimReads: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed) SELECT ?2, article_id, read, at, ?3 FROM reads WHERE user_id = ?1
+  claimReads: db.prepare(`INSERT INTO reads (user_id, article_id, read, at, changed, site_id) SELECT ?2, article_id, read, at, ?3, site_id FROM reads WHERE user_id = ?1
     ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN read <> excluded.read THEN excluded.changed ELSE changed END,
       read = excluded.read, at = excluded.at WHERE excluded.at >= reads.at`),
   // Where the account's is the later one and says otherwise: the device hears.
@@ -450,6 +454,8 @@ export const q = {
   dropReader: db.prepare('DELETE FROM reads WHERE user_id = ?'),
   // How many were read, and by how many people, since today, 7 and 30 days ago. They are kept no longer.
   readStats: db.prepare(`SELECT ${['today', 'week', 'month'].map((p, i) => `COUNT(*) FILTER (WHERE at >= ?${i + 1}) AS ${p}, COUNT(DISTINCT user_id) FILTER (WHERE at >= ?${i + 1}) AS ${p}_people`).join(', ')} FROM reads WHERE read = 1`),
+  // The same by source and by the hour: a day in Greece starts on a whole one.
+  readHours: db.prepare('SELECT site_id, at / 3600000 AS hour, COUNT(*) AS n FROM reads WHERE read = 1 AND at >= ? GROUP BY site_id, hour'),
   readOf: db.prepare('SELECT read FROM reads WHERE user_id = ? AND article_id = ?'),
   readsSince: db.prepare('SELECT article_id AS id, read FROM reads WHERE user_id = ?1 AND changed >= ?2 AND (?2 > 0 OR read = 1)'),
   pruneReads: db.prepare('DELETE FROM reads WHERE at < ?'),

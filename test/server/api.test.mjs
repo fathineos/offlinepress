@@ -186,6 +186,10 @@ test('reads: a device not signed in is counted, and its reads become its account
   assert.equal((await send([{ id: lakes, read: true }], phone)).status, 204);
   await send([{ id: lakes, read: true }, { id: sound, read: true, ago: 3 * 86400e3 }], phone);
   assert.deepEqual([await more('today'), await more('week')], [[1, 1], [2, 1]], 'each once, on its day');
+  const siteOf = (id) => db.prepare('SELECT site_id FROM articles WHERE id = ?').get(id).site_id;
+  const graph = async () => { const s = await json(get('/api/stats', token)); for (const k of ['week', 'month']) assert.equal(Object.values(s.readDays.sites).flatMap((v) => (k === 'week' ? v.slice(-7) : v)).reduce((n, v) => n + v, 0), s.reads[k].read, 'the lines add up to the number: ' + k); return s.readDays; };
+  const g = await graph();
+  assert.ok(g.days.length >= 4 && g.sites[siteOf(lakes)].at(-1) >= 1 && g.sites[siteOf(sound)].at(-4) >= 1, JSON.stringify(g));
   await send([{ id: lakes, read: true }, { id: other, read: true }], tablet); await send([{ id: other, read: false }], tablet);
   assert.deepEqual(await more('today'), [2, 2], 'marked unread: not counted');
   // Signed in: the two devices are one person, and hear of each other's.
@@ -195,6 +199,8 @@ test('reads: a device not signed in is counted, and its reads become its account
   await send([{ id: other, read: true }], tablet);
   assert.deepEqual((await json(send([], { ...tablet, ...me }, user.id))).reads, { [lakes]: 1, [other]: 1 });
   assert.deepEqual([await more('today'), await more('week')], [[2, 1], [2, 1]], 'one person, nothing twice');
+  await graph();
+  assert.equal(db.prepare('SELECT count(*) n FROM reads WHERE site_id IS NULL').get().n, 0, 'their source came along');
   assert.equal(db.prepare("SELECT count(*) n FROM reads WHERE user_id IN ('device:reads-aaaa', 'device:reads-bbbb')").get().n, 0);
   // The account's later word stays, and the device that read it before hears.
   const old = { 'x-op-device': 'reads-cccc' };

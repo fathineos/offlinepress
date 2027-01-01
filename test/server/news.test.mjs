@@ -142,7 +142,7 @@ test('deleting a source takes all of its own, and leaves pictures another one sh
   put('staying', 'b', 1, { image: `img/${shared}` });
   for (const h of [shared, own]) db.prepare('INSERT INTO images (hash, url, seen_at) VALUES (?, ?, ?)').run(h, 'https://example.org/p.jpg', Date.now());
   db.prepare('INSERT INTO votes (device, article_id, site_id, vote, at) VALUES (?, ?, ?, 1, ?)').run('device-1', 'a', 'going', Date.now());
-  for (const id of ['a', 'b']) db.prepare('INSERT INTO reads VALUES (?, ?, 1, ?, ?)').run('ann', id, Date.now(), Date.now());
+  for (const [id, site] of [['a', 'going'], ['deleted-before', 'going'], ['b', 'staying']]) db.prepare('INSERT INTO reads (user_id, article_id, read, at, changed, site_id) VALUES (?, ?, 1, ?, ?, ?)').run('ann', id, Date.now(), Date.now(), site);
   const r = purgeSite({ id: 'going', feed: 'https://example.org/feed' });
   assert.deepEqual([r.articles, r.pictures], [1, 1]);
   assert.deepEqual([rows('going').length, rows('staying').length], [0, 1]);

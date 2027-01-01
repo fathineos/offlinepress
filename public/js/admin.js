@@ -678,7 +678,7 @@ async function statsTab(box) {
       ...activitySection(s.activity),
       ...peopleSection(s, box.clientWidth),
       ...votesSection(s.votes),
-      ...readsSection(s.reads),
+      ...readsSection(s, box.clientWidth),
       ...trafficSection(s.traffic, num),
       ...downloadsSection(s, box.clientWidth),
       h('p', { class: 'hint small' }, t('Updated {time} · refreshes every 10 seconds. Devices are counted by a random id the app makes; what each downloaded and read is kept under it.', { time: new Date(s.serverTime).toLocaleTimeString(OPI18N.locale) })));
@@ -688,7 +688,7 @@ async function statsTab(box) {
 }
 
 // Each graph's choices, kept while the page refreshes: days shown, the line picked, the day pointed at.
-const graphs = { people: { period: 'month', line: null, day: null }, downloads: { period: 'month', line: null, day: null } };
+const graphs = { people: { period: 'month', line: null, day: null }, downloads: { period: 'month', line: null, day: null }, reads: { period: 'month', line: null, day: null } };
 const LINES = 6; // sources with a colour of their own (.line-1 to .line-6 in styles.css); the others are grey
 /** An SVG element. */
 const sv = (tag, attrs, ...children) => {
@@ -702,7 +702,7 @@ const sv = (tag, attrs, ...children) => {
  * Lines by day, all in one graph; the list under it names them, with the period's number, and picks one out.
  * lines: [{ id, name, lang, cls, values (one a day), week, month }], in the order of their colours.
  */
-function lineGraph(which, { title, hint, about, empty, days: all, lines, note }, width) {
+function lineGraph(which, { title, head, hint, about, empty, none, days: all, lines, note }, width) {
   const graph = graphs[which], show = (v) => v.toLocaleString(OPI18N.locale);
   const sum = (x) => x.values.reduce((n, v) => n + v, 0);
   const PERIODS = [['week', t('7 days')], ['month', t('30 days')]];
@@ -751,7 +751,7 @@ function lineGraph(which, { title, hint, about, empty, days: all, lines, note },
         .sort((a, b) => (b[0].id === graph.line) - (a[0].id === graph.line) || b[1] - a[1]);
       tip.replaceChildren(h('strong', {}, date(days[i], { weekday: 'short', day: 'numeric', month: 'short' })),
         ...rows.slice(0, 6).map(([x, v]) => h('span', { class: x.cls }, h('span', { class: 'key' }), h('span', { class: 'name' }, x.name), h('b', {}, show(v)))),
-        rows.length > 6 ? h('span', {}, t('and {n} more', { n: rows.length - 6 })) : rows.length ? '' : h('span', {}, t('Nobody')));
+        rows.length > 6 ? h('span', {}, t('and {n} more', { n: rows.length - 6 })) : rows.length ? '' : h('span', {}, none || t('Nobody')));
       tip.classList.toggle('left', X(i) > W / 2);
     };
     const near = (e) => { const r = g.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W; return Math.max(0, Math.min(days.length - 1, Math.round(((px - L) / (W - L - R)) * (days.length - 1)))); };
@@ -784,20 +784,24 @@ function lineGraph(which, { title, hint, about, empty, days: all, lines, note },
   }
   draw();
   return [h('section', { 'data-graph': which },
-    adminTitle(title),
+    adminTitle(title), head || null,
     hint ? h('p', { class: 'hint' }, hint) : null,
     h('div', { class: 'graph-periods', role: 'group', 'aria-label': title }, chips),
     box, list,
     note && lines.length ? h('p', { class: 'hint small' }, note) : null)];
 }
 
+/** The sources in the downloads graph, the most used first: the first ones have a colour of their own. */
+function byDownloads(s) {
+  const { sites } = s.downloads, by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
+  const sum = (id) => (sites[id] || []).reduce((n, v) => n + v, 0), month = (id) => by[id]?.month || 0;
+  // Colours go by people in the whole 30 days, as the list does, so they stay when the period changes.
+  return app.catalog.filter((x) => sum(x.id)).sort((x, y) => month(y.id) - month(x.id) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name));
+}
 /** People who downloaded, a line per source. */
 function downloadsSection(s, width) {
   const { days, sites } = s.downloads, by = Object.fromEntries(s.sites.map((x) => [x.id, x]));
-  const sum = (id) => (sites[id] || []).reduce((n, v) => n + v, 0), month = (id) => by[id]?.month || 0;
-  // Colours go by people in the whole 30 days, as the list does, so they stay when the period changes.
-  const lines = app.catalog.filter((x) => sum(x.id)).sort((x, y) => month(y.id) - month(x.id) || sum(y.id) - sum(x.id) || x.name.localeCompare(y.name))
-    .map((x, i) => ({ id: x.id, name: x.short || x.name, lang: x.lang, cls: i < LINES ? `line-${i + 1}` : 'line-rest', values: sites[x.id], week: by[x.id]?.week, month: month(x.id) }));
+  const lines = byDownloads(s).map((x, i) => ({ id: x.id, name: x.short || x.name, lang: x.lang, cls: i < LINES ? `line-${i + 1}` : 'line-rest', values: sites[x.id], week: by[x.id]?.week, month: by[x.id]?.month || 0 }));
   return lineGraph('downloads', { title: t('Downloads'), hint: t('People who downloaded from each source, by day.'), about: t('People who downloaded from each source, by day.'),
     empty: t('Nobody downloaded in this time.'), days, lines, note: t('The number is people in the whole period, each once. Tap a source or a line to pick it out.') }, width);
 }
@@ -903,11 +907,27 @@ function activitySection(a) {
   ].filter(Boolean);
 }
 
-/** Stats: articles and episodes read per period, and by how many people. The server keeps them for 30 days. */
-function readsSection(s) {
+/** Stats: articles and episodes read per period, by how many people, and of which sources by day. The server keeps them for 30 days. */
+function readsSection({ reads: s, readDays, ...rest }, width) {
   if (!s?.month.read) return [];
   const tile = (p, label) => h('div', { class: 'tile' }, h('b', {}, p.read.toLocaleString(OPI18N.locale)), h('span', {}, label), h('span', { class: 'tile-note' }, t.n(p.people, '{n} person', '{n} people')));
-  return [adminTitle(t('Read')), h('div', { class: 'tiles reads' }, tile(s.today, t('today')), tile(s.week, t('7 days')), tile(s.month, t('30 days')))];
+  const head = h('div', { class: 'tiles reads' }, tile(s.today, t('today')), tile(s.week, t('7 days')), tile(s.month, t('30 days')));
+  const sum = (v) => v.reduce((n, x) => n + x, 0), { days, sites } = readDays, known = new Map(app.catalog.map((x) => [x.id, x])), others = days.map(() => 0);
+  const lines = [];
+  for (const [id, values] of Object.entries(sites)) {
+    const x = known.get(id);
+    if (x) lines.push({ id, name: x.short || x.name, lang: x.lang, values });
+    else values.forEach((v, i) => { others[i] += v; });
+  }
+  lines.sort((x, y) => sum(y.values) - sum(x.values) || x.name.localeCompare(y.name));
+  // The most read have a colour: the one they have among the downloads, or one that is free.
+  const top = lines.slice(0, LINES), theirs = byDownloads(rest).slice(0, LINES).map((x) => x.id), n = new Map(top.map((x) => [x, theirs.indexOf(x.id) + 1]));
+  const free = Array.from({ length: LINES }, (_, i) => i + 1).filter((i) => ![...n.values()].includes(i));
+  for (const x of lines) x.cls = n.has(x) ? `line-${n.get(x) || free.shift()}` : 'line-rest';
+  if (sum(others)) lines.push({ id: 'others', name: t('Sources of other people'), cls: 'line-rest', values: others });
+  for (const x of lines) { x.week = sum(x.values.slice(-7)); x.month = sum(x.values); }
+  const about = t('Articles and episodes read of each source, by day.');
+  return lineGraph('reads', { title: t('Read'), head, hint: about, about, empty: t('Nothing was read in this time.'), none: t('Nothing'), days, lines, note: t('The number is for the whole period. Tap a source or a line to pick it out.') }, width);
 }
 
 /** Stats: "Should more people read this?" reactions per period, 👍 and 👎. */

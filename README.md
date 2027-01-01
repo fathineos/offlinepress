@@ -264,7 +264,8 @@ For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/ad
 else gets 403 from `/api/admin/*`. Three tabs:
 
 - *Overview*: usage (devices syncing now and waiting, a graph of the people who synced by day, signed in or not (`people_days`),
-  a graph of the people per source by day (`download_days`: only the number, 90 days), 👍👎 reactions). *Server is
+  a graph of the people per source by day (`download_days`: only the number, 90 days), what is read and by how many people, with a
+  graph of it per source by day (`reads`), 👍👎 reactions). *Server is
   working on* lists each download or conversion now (title, source, why: scheduled run, first
   import or asked for by a device, and its step: MB so far of the size yt-dlp expects, or
   smaller version 1 of 2), what waits in line, and whether a news or media run is going

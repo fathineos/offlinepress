@@ -116,6 +116,47 @@ feature('stats: people by whole days', async ({ page, go, shot }) => {
   await page.locator('input[type=email]').waitFor();
 });
 
+// What is read, a line per source by day, as the downloads.
+feature('stats: articles read per source', { sources: ['morning', 'evening', 'talks', 'clips'] }, async (app) => {
+  const { page, go, shot, articles } = app, all = await articles();
+  await signIn(app);
+  // A few people over two weeks.
+  await page.evaluate(async (all) => {
+    for (let who = 0; who < 5; who++) {
+      const reads = all.filter((_, i) => (i + who) % 3).map((a, i) => ({ id: a.id, read: true, ago: ((i * 5 + who * 3) % 13) * 86400e3 }));
+      const r = await fetch('api/reads', { method: 'POST', credentials: 'omit', headers: { 'x-op-device': `graph-000${who}` }, body: JSON.stringify({ user: null, since: 0, reads }) });
+      if (r.status !== 204) throw new Error(r.status);
+    }
+  }, all);
+  await go('#/admin');
+  const graph = page.locator('[data-graph=reads]'), line = (id) => graph.locator(`.graph-list button[data-line=${id}]`), number = async (id) => Number(await line(id).locator('b').innerText());
+  await graph.locator('.graph g[data-line]').first().waitFor({ state: 'attached' });
+  const { reads, readDays: { days, sites } } = await page.evaluate(async () => (await fetch('api/stats')).json());
+  const sum = (v) => v.reduce((n, x) => n + x, 0);
+  assert.ok(days.length >= 13);
+  assert.equal(await graph.locator('.graph g[data-line]').count(), Object.keys(sites).length);
+  for (const id of ['morning', 'evening', 'talks', 'clips']) assert.equal(await number(id), sum(sites[id]), id);
+  assert.equal(sum(Object.values(sites).flat()), reads.month.read, 'they add up to the number above');
+  assert.equal(await graph.locator('.tiles.reads .tile').count(), 3, 'under the same title');
+  // A source in both graphs has one colour.
+  const colours = (which) => page.evaluate((w) => Object.fromEntries([...document.querySelectorAll(`[data-graph=${w}] .graph-list button`)].map((b) => [b.dataset.line, b.className])), which);
+  const down = await colours('downloads'), read = await colours('reads');
+  for (const id of Object.keys(read)) if (down[id] && down[id] !== 'line-rest') assert.equal(read[id], down[id], id);
+  assert.equal(new Set(Object.values(read)).size, Object.keys(read).length, 'each its own');
+  await graph.evaluate((e) => { e.scrollIntoView({ block: 'start' }); scrollBy(0, -80); });
+  await shot('reads-graph');
+  await graph.getByRole('button', { name: '7 days' }).click();
+  assert.equal(await number('morning'), sum(sites.morning.slice(-7)));
+  await line('morning').click();
+  assert.equal(await graph.locator('.graph .picked').getAttribute('data-line'), 'morning');
+  const area = await graph.locator('.graph svg').boundingBox();
+  await page.mouse.move(area.x + area.width * 0.4, area.y + area.height / 2);
+  assert.match(await graph.locator('.graph-tip').innerText(), /Morning Paper/);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('reads-graph-dark');
+  await signOut(app);
+});
+
 // The Android app shows this same page under its own header.
 feature('admin area: inside the Android app', { sources: ['morning'] }, async (app) => {
   const { page, go, shot } = app;

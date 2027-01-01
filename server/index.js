@@ -583,6 +583,7 @@ function apiStats(req, res) {
     votes: ((r) => Object.fromEntries(['today', 'week', 'month', 'total'].map((p) => [p, { up: r[`${p}_up`], down: r[`${p}_down`] }])))(q.voteStats.get(today, week, month)),
     // Read articles and episodes, and by how many people: { today: { read, people }, week, month }.
     reads: ((r) => Object.fromEntries(['today', 'week', 'month'].map((p) => [p, { read: r[p], people: r[`${p}_people`] }])))(q.readStats.get(today, week, month)),
+    readDays: readsByDay(now),
     traffic: trafficStats(days),
     serverTime: now,
   }, { 'cache-control': 'no-store' });
@@ -604,6 +605,14 @@ function downloadsByDay(now) {
   const rows = q.downloadDays.all(ymd(dayStart(now, 29))), days = daysFrom(rows[0]?.day, now);
   const sites = {};
   for (const r of rows) (sites[r.site_id] ||= days.map(() => 0))[days.indexOf(r.day)] = r.people;
+  return { days, sites };
+}
+
+/** Read articles and episodes per source on each of those days: { days, sites: { id: [12, …] } }; '' is what has no source any more. */
+function readsByDay(now) {
+  const rows = q.readHours.all(dayStart(now, 29)).map((r) => ({ id: r.site_id || '', day: ymd(r.hour * 3600e3), n: r.n }));
+  const days = daysFrom(rows.reduce((first, r) => (!first || r.day < first ? r.day : first), null), now), at = new Map(days.map((d, i) => [d, i])), sites = {};
+  for (const r of rows) if (at.has(r.day)) (sites[r.id] ||= days.map(() => 0))[at.get(r.day)] += r.n;
   return { days, sites };
 }
 
