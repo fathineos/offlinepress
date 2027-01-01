@@ -100,7 +100,7 @@ import kotlinx.coroutines.launch
     val colors = if (c.dark) listOf(Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888)) else listOf(Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894))
     Column(Modifier.padding(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (all == 0L && app.items.isNotEmpty()) "…" else mb(all), Modifier.alignByBaseline(), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp); Hint(t("on this device"), Modifier.alignByBaseline())
+            Text(if (all == 0L && app.items.isNotEmpty()) "…" else mb(if (all == 0L) 0 else maxOf(all, 104_858)), Modifier.alignByBaseline(), fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp); Hint(t("on this device"), Modifier.alignByBaseline())
         }
         Row(Modifier.padding(top = 10.dp, bottom = 10.dp).fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).then(if (all == 0L) Modifier.background(c.faint) else Modifier), Arrangement.spacedBy(2.dp)) {
             size.forEachIndexed { i, n -> if (n > 0) Box(Modifier.weight((n.toFloat() / all).coerceAtLeast(.015f)).fillMaxHeight().background(colors[i])) }

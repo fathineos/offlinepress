@@ -289,6 +289,12 @@ class FlowsTest {
     }
 
     /** Settings say what is here, and when a sync last went well: one where every source answered. */
+    /** A few articles take little, not nothing. */
+    @Test fun aLittleSpace() = test("morning") {
+        press("Settings"); until("measured") { app.takes["morning"] != null && !seen("…") }; assertTrue(app.takes["morning"]!! in 1 until 104_858, "${app.takes}")
+        assertTrue("0.1 MB" in words(), "${words()}"); shot("78-sources-little")
+    }
+
     @Test fun howTheSourcesGo() {
         var fails = false
         test("morning", "talks", "clips", answers = { path, _ -> if (fails && path == "/api/articles/batch") """{"sites":{"morning":{"error":"not now"},"talks":{"articles":[]},"clips":{"articles":[]}}}""" else null }) {
