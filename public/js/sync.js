@@ -276,8 +276,64 @@
   }
   const { set: setRead, send: sendReads } = shared('reads', 'read', { anon: true });
   const { set: setStarred, send: sendStars } = shared('stars', 'starred', { anon: false });
-  /** Votes, what was read and stars; the account's both ways. */
-  const sendMine = () => { sendVotes(); sendReads(); sendStars(); };
+  /**
+   * The sources that are on here, sent when they change so the account can restore them on another device: signed in
+   * only, and not when there are none (what it had stays). Said again once a day, so the server knows it's still in use.
+   */
+  let sendingSites = Promise.resolve();
+  function sendSites() {
+    return sendingSites = sendingSites.then(async () => {
+      try {
+        const user = (await OPDB.getMeta('account', null))?.user?.id, { sites } = await OPDB.getSettings();
+        if (!user || !sites.length || !navigator.onLine) return;
+        const now = JSON.stringify([user, [...sites].sort()]), last = await OPDB.getMeta('sitesSent', null);
+        if (last?.what === now && Date.now() - last.at < 86400e3) return;
+        const r = await fetch('api/my-sources', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-op-device': await device() }, body: JSON.stringify({ user, sites, kind: 'web' }) });
+        if (r.ok) await OPDB.setMeta('sitesSent', { what: now, at: Date.now() });
+      } catch { /* offline: next time */ }
+    });
+  }
+  let sitesTimer = null; // several ticked one after another: sent once
+  if (self.addEventListener && self.window) self.addEventListener('op-sites', () => { clearTimeout(sitesTimer); sitesTimer = setTimeout(sendSites, 1000); });
+
+  /** What the account can bring back here: { lists, stars } (stars: only those not on the device). Null: not signed in. */
+  async function restorable() {
+    const r = await get('api/restore', { cache: 'no-store' });
+    if (r.status === 401) return null;
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const { lists, stars } = await r.json(), here = new Set((await OPDB.listArticles()).map((a) => a.id));
+    return { lists, stars: stars.filter((id) => !here.has(id)) };
+  }
+  /**
+   * Starred articles brought back, with their pictures, as read. Episodes come without their file: it's downloaded when
+   * asked for. `onProgress(done)`. Returns { added, gone }; what was saved before a lost connection stays.
+   */
+  async function restoreStars(ids, onProgress = () => {}) {
+    const { signal } = new AbortController(), all = new Set(ids), images = await open(IMAGE_CACHE), settings = await OPDB.getSettings();
+    let added = 0, gone = 0;
+    for (let i = 0; i < ids.length; i += 25) {
+      const got = await steady(async () => {
+        const r = await get('api/stars/articles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ids.slice(i, i + 25) }) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }, signal);
+      const list = await OPDB.addArticles(got.articles.map((a) => (a.media ? { ...a, fileDeleted: true } : a)), all, all);
+      added += list.length; gone += got.gone.length;
+      await OPDB.setMeta('imagesPending', [...new Set([...await OPDB.getMeta('imagesPending', []), ...list.map((a) => a.id)])]); // those that don't come now: the next sync
+      if (images && settings.downloadImages !== false) {
+        await mapLimit([...new Set(list.flatMap((a) => imagesToSync(a, settings)))], 8, async (url) => {
+          if (await images.match(url)) return;
+          const r = await get(imageUrl(url, settings));
+          if (r.ok) await images.put(url, r);
+        });
+      }
+      onProgress(Math.min(ids.length, i + 25));
+    }
+    return { added, gone };
+  }
+
+  /** Votes, what was read, stars and the sources that are on; all but the last both ways. */
+  const sendMine = () => { sendVotes(); sendReads(); sendStars(); sendSites(); };
   if (self.addEventListener && self.window) self.addEventListener('online', sendMine);
 
   /**
@@ -882,7 +938,7 @@
             continue;
           }
           report(await OPDB.addArticles([st.article]));
-          await OPDB.updateArticle(id, { picked: true, ...KEEP_AGAIN }); // kept until removed by hand
+          await OPDB.updateArticle(id, { picked: true, media: st.article.media, later: false, ...KEEP_AGAIN }); // kept until removed by hand
           const a = await OPDB.getArticle(id);
           pickState.set(id, { state: 'downloading', bytes: 0, size: mediaSize(a, await OPDB.getSettings()) });
           changed();
@@ -938,7 +994,7 @@
 
   self.OPSync = {
     run, due, inBackground, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
-    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, setRead, sendReads, setStarred, sendStars, sendMine, recommended, refreshRecommended,
+    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, setRead, sendReads, setStarred, sendStars, sendSites, restorable, restoreStars, sendMine, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, resumePicks, set patience(ms) { patience = ms; }, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };

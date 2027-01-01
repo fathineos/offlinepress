@@ -304,3 +304,33 @@ test('stars: the account\'s, the latest wins, and kept past the archive\'s end',
   q.pruneArchive.run(2000);
   assert.ok(q.hasArticle.get(kept)); assert.ok(!q.hasArticle.get(gone));
 });
+
+test('restore: the other devices\' sources and the stars, whole', async () => {
+  const me = await signIn('restore@example.org'), someone = await signIn('restore2@example.org');
+  const user = (await json(get('/api/me', me))).user.id, A = { ...me, 'x-op-device': 'rest-aaaa' }, B = { ...me, 'x-op-device': 'rest-bbbb' };
+  const put = (who, sites, kind) => post('/api/my-sources', { user, sites, kind }, who);
+  assert.equal((await put({ 'x-op-device': 'rest-aaaa' }, ['n1'])).status, 401);
+  assert.equal((await put({ ...someone, 'x-op-device': 'rest-aaaa' }, ['n1'])).status, 401);
+  assert.equal((await put(me, ['n1'])).status, 400);
+  assert.equal((await put(A, ['n2', 'n1', 'n1', 'nothing', 5], 'android')).status, 204);
+  const lists = async (who) => (await json(get('/api/restore', who))).lists.map(({ at, ...l }) => l);
+  assert.deepEqual(await lists(A), [], 'not its own');
+  assert.deepEqual(await lists(B), [{ kind: 'android', sites: ['n1', 'n2'], gone: 0 }]);
+  await put(A, []); assert.equal((await lists(B)).length, 1, 'none on: what it had stays');
+  assert.deepEqual(await lists({ ...someone, 'x-op-device': 'rest-cccc' }), []);
+  assert.equal((await get('/api/restore')).status, 401);
+  db.prepare('UPDATE device_sources SET sites = ? WHERE device = ?').run('["n1","left"]', 'rest-aaaa');
+  assert.deepEqual(await lists(B), [{ kind: 'android', sites: ['n1'], gone: 1 }]);
+  // Starred ones, archived and only listed too; not what the account didn't star.
+  db.prepare("INSERT OR IGNORE INTO episodes (id, site_id, title, published_at, item, seen_at) VALUES ('listed-two', 'show', 'Old two', 1, ?, ?)").run('{"enclosure":{"url":"https://show.example.org/2.mp3","type":"audio/mpeg"}}', NOW);
+  await json(post('/api/stars', { since: 0, stars: [lakes, 'listed-two'].map((id) => ({ id, starred: true })) }, me));
+  assert.deepEqual((await json(get('/api/restore', B))).stars.sort(), [lakes, 'listed-two'].sort());
+  const r = await json(post('/api/stars/articles', { ids: [lakes, other, 'listed-two'] }, me));
+  assert.deepEqual(r.articles.map((a) => [a.id, !!a.later]), [[lakes, false], ['listed-two', true]]);
+  assert.match(r.articles[0].content, /Water/);
+  db.prepare("DELETE FROM episodes WHERE id = 'listed-two'").run();
+  assert.deepEqual((await json(post('/api/stars/articles', { ids: ['listed-two'] }, me))).gone, ['listed-two']);
+  assert.equal((await post('/api/stars/articles', { ids: [lakes] })).status, 401);
+  const { q } = await import('../../server/db.js');
+  q.pruneSources.run(Date.now() + 1); assert.deepEqual(await lists(B), []);
+});

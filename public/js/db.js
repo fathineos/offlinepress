@@ -94,6 +94,7 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     async saveSettings(patch) {
       const next = { ...(await this.getSettings()), ...patch };
       await this.setMeta('settings', next);
+      if (patch.sites) self.dispatchEvent(new Event('op-sites'));
       return next;
     },
     getArticle(id) {

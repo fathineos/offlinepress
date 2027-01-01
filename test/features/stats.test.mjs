@@ -62,6 +62,7 @@ feature('stats: people by whole days', async ({ page, go, shot }) => {
   const flat = Object.entries(d.sites).flatMap(([id, v]) => v.map((n, i) => [n, ys[id][i]]));
   const y0 = flat.find(([n]) => n === 0)[1], y1 = flat.find(([n]) => n === top)[1];
   for (const [n, y] of flat) assert.ok(Math.abs(y - (y0 + (n / top) * (y1 - y0))) < 0.5);
+  await page.evaluate(() => document.querySelectorAll('.note-bar').forEach((e) => e.remove())); // over the graph: Signed in, and the offer to restore
   await group.evaluate((e) => { e.scrollIntoView({ block: 'start' }); scrollBy(0, -150); });
   await shot('stats');
   await named('Test Talks').click();

@@ -583,6 +583,50 @@ async function apiStars(req, res) {
   send(req, res, 200, { user, at: now, stars: out }, { 'cache-control': 'no-store' });
 }
 
+/** POST /api/my-sources {user, sites: [ids], kind}: the sources this device has on, kept for the account to restore. None: what it had stays. */
+async function apiMySources(req, res) {
+  const user = userOf(req), d = req.headers['x-op-device'], b = await readJson(req);
+  if (!user || b?.user !== user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+  if (typeof d !== 'string' || !DEVICE.test(d)) return send(req, res, 400, { error: 'device id missing' });
+  if (!Array.isArray(b.sites)) return send(req, res, 400, { error: 'sites missing' });
+  const there = new Set(loadSites().map((s) => s.id)), sites = [...new Set(b.sites)].filter((id) => there.has(id)).sort();
+  if (sites.length) q.setSources.run(user, d, b.kind === 'android' ? 'android' : 'web', JSON.stringify(sites), Date.now());
+  send(req, res, 204, '');
+}
+
+/**
+ * GET /api/restore: what the account can bring back here: { lists: [{ kind, at, sites, gone }] }, the sources its other
+ * devices have on, the last changed first (gone: how many aren't offered any more), and { stars: [ids] }, all it starred.
+ */
+function apiRestore(req, res) {
+  const user = userOf(req);
+  if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+  const offered = new Set(visibleSites(req).map((s) => s.id)), moved = sourceMoves();
+  const lists = q.sourcesOf.all(user, String(req.headers['x-op-device'] || '')).map((r) => {
+    const all = [...new Set(JSON.parse(r.sites).map((id) => moved[id] || id))], sites = all.filter((id) => offered.has(id));
+    return { kind: r.kind, at: r.at, sites, gone: all.length - sites.length };
+  }).filter((l) => l.sites.length);
+  send(req, res, 200, { lists, stars: q.starsSince.all(user, 0).map((r) => r.id) }, { 'cache-control': 'no-store' });
+}
+
+/** POST /api/stars/articles {ids}: articles the account starred, whole, 25 at most; `later`: an episode the server only lists. { articles, gone: [ids] } */
+async function apiStarred(req, res) {
+  const user = userOf(req), ids = (await readJson(req))?.ids;
+  if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+  if (!Array.isArray(ids)) return send(req, res, 400, { error: 'ids missing' });
+  const sites = new Map(loadSites().map((s) => [s.id, s])), articles = [], gone = [];
+  for (const id of ids.slice(0, 25)) {
+    if (typeof id !== 'string' || !q.starOf.get(user, id)?.starred) continue;
+    const r = q.articleById.get(id), e = !r && q.getEpisode.get(id), site = e && sites.get(e.site_id);
+    if (r) articles.push(toArticle(r));
+    else if (site) {
+      const { preview, ...a } = episodePreview(site, e);
+      articles.push({ ...a, later: true, media: { ...a.media, url: `media/${id}.${a.media.type.startsWith('video') ? 'mp4' : 'mp3'}` } }); // where it will be, or near it: known once it's here
+    } else gone.push(id);
+  }
+  send(req, res, 200, { articles, gone }, { 'cache-control': 'no-store' });
+}
+
 /** Devices syncing now, and people, downloads per source and reactions by period. */
 function apiStats(req, res) {
   if (!mayReadStats(req)) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
@@ -834,6 +878,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
+    if (url.pathname === '/api/my-sources' && req.method === 'POST') return await apiMySources(req, res);
+    if (url.pathname === '/api/restore') return apiRestore(req, res);
+    if (url.pathname === '/api/stars/articles' && req.method === 'POST') return await apiStarred(req, res);
     if (url.pathname === '/api/stars' && req.method === 'POST') return await apiStars(req, res);
     if (url.pathname === '/api/reads' && req.method === 'POST') return await apiReads(req, res);
     if (url.pathname === '/api/logout' && req.method === 'POST') return send(req, res, 200, { ok: true }, { 'set-cookie': logout(req, prefix), 'cache-control': 'no-store' });

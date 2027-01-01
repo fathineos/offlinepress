@@ -1072,6 +1072,7 @@ async function renderArticle(id, opened = false) {
   const a = await OPDB.getArticle(id);
   if (leftPage('article', id)) return;
   if (!a) { $view.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, t('Article not found')), h('a', { class: 'btn', href: '#/' }, t('Back')))); return; }
+  if (a.later) { location.replace(`#/e/${id}`); return; } // a starred episode brought back, that the server has to get first
   if (opened && !a.read) { a.read = true; await OPSync.setRead([id], true); }
   const pictures = await articlePictures();
   if (leftPage('article', id)) return;
@@ -1325,7 +1326,7 @@ function offlineStatus(a) {
       return;
     }
     box.className = 'offline-status';
-    const gone = (await OPDB.getArticle(a.id))?.fileDeleted;
+    const now = await OPDB.getArticle(a.id), gone = now?.fileDeleted && now.finished; // not one brought back by Restore
     const btn = h('button', { class: 'btn', type: 'button' }, t('Download for offline ({size})', { size }));
     btn.addEventListener('click', async () => {
       if (!navigator.onLine) { toast(t('Connect to the internet to download')); return; }
@@ -1550,7 +1551,7 @@ async function renderEpisode(id) {
   if (episodeListener) { removeEventListener('op-picks', episodeListener); episodeListener = null; }
   const toReader = async () => {
     const mine = await OPDB.getArticle(id);
-    if (mine && !OPSync.pickState.has(id)) { location.replace(`#/${articlePath(mine)}`); return true; }
+    if (mine && !mine.later && !OPSync.pickState.has(id)) { location.replace(`#/${articlePath(mine)}`); return true; }
     return false;
   };
   if (await toReader()) return;
@@ -2539,7 +2540,7 @@ function accountSection() {
 function drawAccount() {
   const u = account?.user;
   const head = h('h2', { class: 'section-title' }, t('Account'));
-  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you read, for up to 30 days, to show them as read on your other devices and to count them, and what you starred. Without an account, what you read is kept under a random number for this device, and what you star stays on this device.'));
+  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you read, for up to 30 days, to show them as read on your other devices and to count them, what you starred, and which sources each device has on, to restore them. Without an account, what you read is kept under a random number for this device, and what you star stays on this device.'));
   if (u) {
     const signOut = h('button', { class: 'icon-btn sign-out', type: 'button', 'aria-label': t('Sign out'), title: t('Sign out'), onclick: async () => {
       signOut.disabled = true;
@@ -2557,7 +2558,8 @@ function drawAccount() {
         h('span', { class: 'avatar big', 'aria-hidden': 'true' }, initial(u) || svg(PERSON)),
         h('div', { class: 'who' }, h('strong', {}, u.email || t('Signed in')),
           u.admin ? h('a', { class: 'linkbtn', href: '#/admin' }, t('Admin area')) : null),
-        signOut));
+        signOut),
+      restorePanel());
     return;
   }
 
@@ -2596,7 +2598,7 @@ function drawAccount() {
       if (r.ok) { // beta: signed in without a code
         account = { ...account, user: { id: r.id, email: address, since: null } };
         await OPDB.setMeta('account', account);
-        await refreshAccount(); drawAccount(); OPSync.sendMine(); toast(t('Signed in')); return;
+        await refreshAccount(); drawAccount(); OPSync.sendMine(); toast(t('Signed in')); offerRestore(); return;
       }
       if (r.id) { setPendingLogin({ id: r.id, email: address, at: Date.now() }); drawAccount(); return; }
       say(r);
@@ -2630,7 +2632,7 @@ function drawAccount() {
       setPendingLogin(null);
       account = { ...account, user: { id: r.id, email: p.email, since: null } }; // the address stays on this device
       await OPDB.setMeta('account', account);
-      await refreshAccount(); drawAccount(); OPSync.sendMine(); toast(t('Signed in')); return;
+      await refreshAccount(); drawAccount(); OPSync.sendMine(); toast(t('Signed in')); offerRestore(); return;
     }
     say(r);
     code.select();
@@ -2639,6 +2641,111 @@ function drawAccount() {
     h('label', { class: 'field' }, h('span', {}, t('Code from the email')), h('span', { class: 'inline-send' }, code, go)), msg,
     h('p', { class: 'hint small' }, t.parts('No email? Look in spam, wait a minute and {resend}, or {other}.', { resend: again, other })));
   accountBox.replaceChildren(head, form, privacy);
+}
+
+/* ----- Restore: the sources another device has on, and the starred articles missing here ----- */
+
+const RESTORE = 'M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4.5h4.5';
+let checkRestore = null; // the one on screen: is there something now?
+let restoreNow = false; // opened from the offer: Settings shows it open
+/** What there is to restore here: lists that differ from this device's (each once), and stars missing here. Null: nothing. */
+async function toRestore() {
+  const got = navigator.onLine ? await OPSync.restorable().catch(() => null) : null, lists = [];
+  const same = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
+  for (const l of got?.lists || []) if (!same(l.sites, settings.sites) && !lists.some((x) => same(x.sites, l.sites))) lists.push(l);
+  return lists.length || got?.stars.length ? { lists, stars: got.stars } : null;
+}
+/** Shown only once the server says there is something. */
+function restorePanel() {
+  const box = h('div', { class: 'restore-box', hidden: true });
+  const toggle = async () => {
+    if (box.hidden) {
+      const got = await toRestore(); // as it is now
+      if (!got) { if (navigator.onLine) panel.hidden = true; else toast(t('Restoring needs a connection.')); return; }
+      await refreshCatalog(); // their names
+      drawRestore(box, got.lists, got.stars, got.lists[0]);
+    }
+    box.hidden = !box.hidden;
+    go.setAttribute('aria-expanded', String(!box.hidden));
+  };
+  const go = h('button', { class: 'row act', type: 'button', 'aria-expanded': 'false', onclick: async () => { go.disabled = true; try { await toggle(); } finally { go.disabled = false; } } },
+    svg(RESTORE), h('span', { class: 'label' }, t('Restore sources'), h('small', {}, t('From another device, with your stars'))));
+  const panel = h('div', { class: 'panel restore', hidden: true }, go, box);
+  checkRestore = async () => {
+    const got = await toRestore();
+    if (!box.hidden) return; // being looked at
+    panel.hidden = !got;
+    if (got && restoreNow) go.click();
+    restoreNow = false;
+  };
+  checkRestore();
+  return panel;
+}
+
+/**
+ * The choices. Lists can be long: each shows its first icons, and the chosen one all its sources, grouped by what
+ * would happen to them, in a box that scrolls and folds (`names`).
+ */
+function drawRestore(box, lists, stars, list, names = true) {
+  const on = settings.sites, more = list ? list.sites.filter((id) => !on.includes(id)) : [], off = list ? on.filter((id) => !list.sites.includes(id)) : [];
+  const act = (icon, label, text, run) => h('button', { class: 'row act', type: 'button', onclick: run }, icon, h('span', { class: 'label' }, label, text ? h('small', {}, text) : null), h('span', { 'aria-hidden': 'true' }, '›'));
+  const group = (title, ids, cls = '') => (!ids.length ? null : h('div', { class: 'restore-group ' + cls }, h('h3', {}, `${title} (${ids.length})`),
+    h('ul', {}, ids.map((id) => h('li', {}, sourceFace(id), h('span', { lang: siteLang(id) }, siteName(id)))))));
+  const row = (l) => h('label', { class: 'row restore-list' },
+    h('span', { class: 'label' }, t.n(l.sites.length, '{n} source', '{n} sources'),
+      h('small', {}, `${l.kind === 'android' ? t('Android app') : t('Browser')} · ${ago(l.at)}`),
+      l.gone ? h('small', {}, t.n(l.gone, '{n} is no longer offered', '{n} are no longer offered')) : null,
+      h('span', { class: 'restore-faces', 'aria-hidden': 'true' }, l.sites.slice(0, 6).map(sourceFace), l.sites.length > 6 ? h('b', {}, `+${l.sites.length - 6}`) : null)),
+    lists.length > 1 ? h('input', { type: 'radio', name: 'restore-list', checked: l === list, onchange: () => drawRestore(box, lists, stars, l, names) }) : null);
+  const all = list && h('div', { class: 'restore-names', role: 'group', tabindex: '0', 'aria-label': t('Sources'), hidden: !names },
+    group(t('Will be turned on'), more, 'on'), group(t('Already on'), list.sites.filter((id) => on.includes(id))), group(t('Turned off by Overwrite'), off, 'off'));
+  const fold = list && h('button', { class: 'linkbtn restore-fold', type: 'button', 'aria-expanded': String(names), onclick: () => {
+    names = !names; all.hidden = !names; fold.textContent = names ? t('Hide sources') : t('Show sources'); fold.setAttribute('aria-expanded', String(names));
+  } }, names ? t('Hide sources') : t('Show sources'));
+  box.replaceChildren(
+    ...lists.flatMap((l) => (l === list ? [h('div', { class: 'restore-chosen' }, row(l), fold, all)] : [row(l)])),
+    stars.length ? act(svg(STAR), t.n(stars.length, 'Sync {n} missing star', 'Sync {n} missing stars'), list ? null : t('Episodes come without their file, until you download it'), () => restore(null, [], [], stars)) : '',
+    more.length ? act(null, t('Merge'), t.n(more.length, 'Turns on {n} more source and keeps yours', 'Turns on {n} more sources and keeps yours'), () => restore(list, more, [], stars)) : '',
+    off.length ? act(null, t('Overwrite'), t.n(off.length, 'Leaves only these. Turns off {n} source', 'Leaves only these. Turns off {n} sources'), () => restore(list, more, off, stars)) : '');
+  box.querySelector('input:checked')?.focus({ preventScroll: true });
+}
+
+async function restore(list, more, off, stars) {
+  if (!navigator.onLine) { toast(t('Restoring needs a connection.')); return; }
+  const names = off.length > 3 ? t('{n} sources', { n: off.length }) : off.map(siteName).join(', ');
+  if (off.length && !confirm(t('Turn off {names}? Their articles and episodes are deleted from this device. Starred ones stay.', { names }))) return;
+  const note = progressNote('restoring');
+  let got = { added: 0, gone: 0 }, lost = false;
+  settings = await OPDB.saveSettings({ sites: [...settings.sites.filter((id) => !off.includes(id)), ...more] });
+  navigator.storage?.persist?.();
+  for (const id of off) { await unqueue(id); await OPSync.removeSite(id); }
+  if (route().name === 'sites') render();
+  if (stars.length) {
+    const say = (n) => note.set(t('Bringing back starred articles… {n} of {total}', { n, total: stars.length }));
+    say(0);
+    try { got = await OPSync.restoreStars(stars, say); } catch { lost = true; }
+  }
+  note.done();
+  if (route().name === 'sites') drawAccount(); // is there more?
+  const said = [more.length ? t.n(more.length, 'Turned on {n} source', 'Turned on {n} sources') : null, off.length ? t.n(off.length, 'Turned off {n} source', 'Turned off {n} sources') : null,
+    got.added ? t.n(got.added, '{n} starred article is back', '{n} starred articles are back') : null, got.gone ? t.n(got.gone, '{n} starred article is no longer on the server', '{n} starred articles are no longer on the server') : null,
+    lost ? t('The starred articles didn’t all come.') : null].filter(Boolean);
+  const here = lost ? new Set((await OPDB.listArticles()).map((a) => a.id)) : null;
+  showNote('restored', said.join(' · '), lost ? { label: t('Try again'), onclick: () => restore(null, [], [], stars.filter((id) => !here.has(id))) } : null);
+  if (route().name === 'home') renderHome(scrollY);
+  if (more.length) syncSources(more); // as when they are added by hand
+}
+
+/** Signed in on a device with no sources: another's can come here. Offered until they close it or go on. */
+async function offerRestore() {
+  const user = account?.user?.id;
+  if (!user || settings.sites.length || !navigator.onLine || await OPDB.getMeta('restoreOffered', null) === user) return;
+  const got = await OPSync.restorable().catch(() => null);
+  if (!got?.lists.length || settings.sites.length || document.querySelector('.restore-box:not([hidden])')) return;
+  showNote('restore', t('You have sources on another device.'), { label: t('Restore'), onclick: () => {
+    restoreNow = true;
+    if (route().name === 'sites') drawAccount(); else location.hash = '#/sites';
+  } }, () => OPDB.setMeta('restoreOffered', user));
 }
 
 async function renderWhatsNew() {
@@ -2762,11 +2869,12 @@ addEventListener('op-reads', () => { if (route().name === 'home') renderHome(scr
 if (IN_APP) await refreshAccount(); // the app signed it in: nothing is known here yet
 await render();
 if (!IN_APP) {
-  refreshAccount().then(() => OPSync.sendMine()); // who is signed in, and what its other devices read, starred and voted
+  refreshAccount().then(() => { OPSync.sendMine(); offerRestore(); }); // who is signed in, and what its other devices read, starred and voted
   let last = Date.now(); // back in the app after a while: those again
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendMine(); if (account?.user?.admin) refreshAccount(); } });
 }
 addEventListener('online', refreshAccount);
+addEventListener('online', () => { if (route().name === 'sites') checkRestore?.(); });
 renderStatus();
 
 // Just updated: offer what changed since the version this device last ran

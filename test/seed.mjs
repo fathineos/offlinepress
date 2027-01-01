@@ -56,7 +56,7 @@ store('talks', 'm4a', 'audio/mp4', 'Episode one', ['-f', 'lavfi', '-i', 'sine=fr
 store('clips', 'mp4', 'video/mp4', 'A test video', ['-f', 'lavfi', '-i', 'testsrc2=size=426x240:rate=10:duration=120', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=120', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '32k', '-movflags', '+faststart']);
 for (let i = 0; i < 12; i++) for (const site of ['talks', 'soon']) {
   db.prepare('INSERT INTO episodes (id, site_id, title, published_at, duration, bytes, item, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id(0xa00 + i * 2 + (site === 'soon')), site, `Older episode ${i + 1}`, now - (i + 5) * 24 * HOUR, 1800, 14e6, '{}', now);
+    .run(id(0xa00 + i * 2 + (site === 'soon')), site, `Older episode ${i + 1}`, now - (i + 5) * 24 * HOUR, 1800, 14e6, JSON.stringify({ enclosure: { url: `https://${site}.example/${i}.mp3`, type: 'audio/mpeg' } }), now);
 }
 db.exec('COMMIT');
 

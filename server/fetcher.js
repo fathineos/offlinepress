@@ -305,6 +305,7 @@ async function pruneShared(sites) {
   const cutoff = Date.now() - longest * day;
   q.pruneFailures.run(cutoff);
   q.pruneReads.run(Date.now() - Math.max(longest, KEEP_MAX_DAYS) * day);
+  q.pruneSources.run(Date.now() - 365 * day);
   // Pictures in use were just touched: anything older than a day is used only
   // by archived articles (kept in low quality) or by none (deleted).
   const img = pruneImageCache(Date.now() - day);

@@ -125,6 +125,17 @@ db.exec(`
     site_id    TEXT NOT NULL,
     PRIMARY KEY (user_id, article_id)
   ) WITHOUT ROWID;
+  -- The sources each signed-in device has on, to restore on another. sites: JSON; at: when they last changed;
+  -- seen: when the device last said so (gone a year after). kind: 'web' or 'android'.
+  CREATE TABLE IF NOT EXISTS device_sources (
+    user_id TEXT NOT NULL,
+    device  TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    sites   TEXT NOT NULL,
+    at      INTEGER NOT NULL,
+    seen    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, device)
+  ) WITHOUT ROWID;
   -- Every episode a podcast feed lists, stored or not, so the app can offer
   -- older ones; item is the feed entry (JSON) needed to download it later.
   CREATE TABLE IF NOT EXISTS episodes (
@@ -474,6 +485,11 @@ export const q = {
     SELECT ?1, id, ?3, ?4, ?5, site_id FROM (SELECT id, site_id FROM articles WHERE id = ?2 UNION SELECT id, site_id FROM episodes WHERE id = ?2) WHERE true LIMIT 1
     ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN starred <> excluded.starred THEN excluded.changed ELSE changed END,
       starred = excluded.starred, at = excluded.at WHERE excluded.at >= stars.at`),
+  setSources: db.prepare(`INSERT INTO device_sources (user_id, device, kind, sites, at, seen) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+    ON CONFLICT(user_id, device) DO UPDATE SET at = CASE WHEN sites <> excluded.sites THEN excluded.at ELSE at END,
+      kind = excluded.kind, sites = excluded.sites, seen = excluded.seen`),
+  sourcesOf: db.prepare('SELECT kind, sites, at FROM device_sources WHERE user_id = ? AND device <> ? ORDER BY at DESC LIMIT 20'),
+  pruneSources: db.prepare('DELETE FROM device_sources WHERE seen < ?'),
   starOf: db.prepare('SELECT starred FROM stars WHERE user_id = ? AND article_id = ?'),
   starsSince: db.prepare('SELECT article_id AS id, starred FROM stars WHERE user_id = ?1 AND changed >= ?2 AND (?2 > 0 OR starred = 1)'),
   pruneReads: db.prepare('DELETE FROM reads WHERE at < ?'),
