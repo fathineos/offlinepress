@@ -122,7 +122,7 @@ class ScreensTest {
         app.note = null; assertNull(app.login("owner@example.com")); until("signed in") { app.user != null && app.requests.isNotEmpty() && app.site("c000000a0") != null }
         assertTrue("soon" in app.settings.sites, "what the admin added is turned on"); assertTrue(app.note!!.text.startsWith("You asked for paper.example/listed. Added: Coming Soon."), app.note!!.text)
         app.go(Screen.Sources); until("sizes") { app.takes.isNotEmpty() && app.needs.isNotEmpty() }; app.picking = Picking(kind = Picking.OWN); shot("26-own-sources"); app.picking = Picking(); app.note!!.closed()
-        app.about(app.site("morning")!!, emptyList()).let { assertTrue("Uses " in it, it) }; app.turn(listOf("soon"), false)
+        app.about(app.site("morning")!!, 0).let { assertTrue(it.last().startsWith("Uses "), "$it") }; app.turn(listOf("soon"), false)
         assertEquals("That does not look like a web address.", app.addSource("nonsense").text)
         app.removeSource(app.ownSources.single()); assertTrue(app.ownSources.isEmpty()); app.home(); app.note = null
     }
@@ -234,15 +234,17 @@ class ScreensTest {
         assertEquals(120, stored.count { it.read }); assertEquals(24, stored.count { it.starred }); assertEquals(stored, app.items)
     }
 
-    /** Settings: how many are synced, only for sources that are on, out of those in the time kept. */
-    @Test fun syncedCounts() = test {
+    /** Edit sources: what is here of each source that is on, and the space it takes; of one that's off, what it needs. */
+    @Test fun whatIsHere() = test {
         until("ready") { app.ready }; assertNull(app.connect(System.getenv("OP_TEST_SERVER"))); app.turn(listOf("morning", "clips"), true); until("synced") { app.items.any { it.article.siteId == "clips" } && app.progress == null }
-        fun about(id: String) = app.about(app.site(id)!!, app.items.filter { it.article.siteId == id })
-        app.askNeeds(); app.measure(); val all = app.site("morning")!!.articles
-        assertTrue(about("morning").startsWith("Synced ${all - 1} of ${all - 1} articles · Uses"), about("morning"))
-        assertTrue(about("clips").startsWith("Synced 1 of 1 episode · Uses"), about("clips")); assertTrue(about("evening").startsWith("Needs ~"), about("evening"))
-        app.go(Screen.Sources); shot("31-synced-counts")
-        app.save(app.settings.copy(keepDays = 14)); app.askNeeds(); assertTrue(about("morning").startsWith("Synced ${all - 1} of $all articles"), about("morning"))
+        fun about(id: String) = app.about(app.site(id)!!, app.items.count { it.article.siteId == id && app.here(it.article) })
+        app.askNeeds(); app.measure(); val n = app.items.count { it.article.siteId == "morning" }
+        about("morning").let { assertEquals("$n articles", it[0]); assertTrue(it[1].startsWith("Uses "), "$it") }
+        about("clips").let { assertEquals("1 video", it[0]); assertTrue(it[1].startsWith("Uses "), "$it") }
+        assertTrue(about("evening").single().startsWith("Needs ~"), "${about("evening")}")
+        app.go(Screen.Sources); shot("31-what-is-here")
+        // An episode without its file isn't here.
+        app.store.deleteFile(app.items.first { it.article.siteId == "clips" }.article.media!!.url!!); assertEquals("0 videos", about("clips")[0])
     }
 
     /** Back with the gesture: the finger took the article away, so it doesn't come back to leave once more. With the arrow it slides off. */

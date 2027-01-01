@@ -43,12 +43,14 @@ import kotlinx.coroutines.launch
     if (importing) LaunchedEffect(Unit) { while (true) { delay(15_000); app.refresh() } }
 }
 
-/** A source in a list: its icon, flag, name, what it is, its own sync button and its switch. */
-@Composable private fun SourceRow(app: App, x: Site, mine: Map<String, List<Item>>, on: Boolean) = Option(x.flagged, null, { app.turn(listOf(x.id), !on) }, face = { Face(app, x.id) }, below = {
+/** A source in a list: its icon, flag, name, address, what it is, how much of it is here, its own sync button and its switch. */
+@Composable private fun SourceRow(app: App, x: Site, mine: Map<String, Int>, on: Boolean) = Option(x.flagged, null, { app.turn(listOf(x.id), !on) }, face = { Face(app, x.id) }, beside = x.host.takeIf { it != x.name }, below = {
     x.description?.let { Hint(it, size = 13.sp) }
     if (x.custom || x.limited) Hint(listOfNotNull(if (x.custom) t("Your source") else null, if (x.limited) t("Limited access") else null).joinToString(" · "), color = c.accent, size = 12.sp)
-    if (x.importing) Importing(x) else if (x.lastError != null) Hint(t("Server could not fetch this site recently"), color = c.accent, size = 12.sp)
-    else Hint(listOf(x.host, app.about(x, mine[x.id] ?: emptyList())).filter { it.isNotEmpty() }.joinToString(" · "), size = 12.sp)
+    if (x.importing) Importing(x) else {
+        if (x.lastError != null) Hint(t("Server could not fetch this site recently"), color = c.accent, size = 12.sp)
+        for (line in app.about(x, mine[x.id] ?: 0)) Hint(line, size = 12.sp)
+    }
     if (x.isShow) Link(if (x.kind == "video") t("All videos ›") else t("All episodes ›"), size = 13.sp) { app.go(Screen.Show(x.id)) }
 }) { Column(horizontalAlignment = Alignment.CenterHorizontally) { if (on && !x.importing) SyncOne(app, x); Toggle(on) { app.turn(listOf(x.id), it) } } }
 
@@ -72,7 +74,7 @@ fun pick(list: List<Site>, text: String): List<Site> {
     // Turned off while only those that are on show: it stays until the list is another, to turn on again.
     val kept = remember(text, kind, from) { HashSet<String>() }.apply { addAll(on) }
     val groups = KINDS.filter { kind.isEmpty() || kind == Picking.ON || it.first == kind }.map { (k, label) -> label to found.filter { it.kind == k && (kind != Picking.ON || it.id in kept) } }.filter { it.second.isNotEmpty() }
-    val mine = remember(app.items) { app.items.groupBy { it.article.siteId } }
+    val mine = remember(app.items, app.files) { app.items.filter { app.here(it.article) }.groupingBy { it.article.siteId }.eachCount() }
     val place = rememberLazyListState()
     var shown by rememberSaveable { mutableStateOf("$text $kind $from") } // the same after a page over it
     LaunchedEffect(text, kind, from) { if (shown != "$text $kind $from") { shown = "$text $kind $from"; place.requestScrollToItem(0) } }

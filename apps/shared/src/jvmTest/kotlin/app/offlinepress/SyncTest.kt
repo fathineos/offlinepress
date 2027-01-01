@@ -162,8 +162,7 @@ class SyncTest {
         } finally { FileSystem.SYSTEM.deleteRecursively(dir2) }
     }
     @Test fun sizes() = test(listOf("morning", "talks")) {
-        val answer = api.storage(store.settings(), listOf("morning", "talks", "clips")); val need = answer.sizes
-        assertEquals(setOf("morning"), answer.articles.keys); assertEquals(answer.articles["morning"]!! + 1, api.sites().sites.first { it.id == "morning" }.articles, "one is older than a week")
+        val need = api.storage(store.settings(), listOf("morning", "talks", "clips")).sizes
         assertEquals(setOf("morning", "talks", "clips"), need.keys)
         assertEquals(emptyMap(), store.bytesOfSites())
         sync.run()

@@ -95,7 +95,7 @@ import kotlinx.coroutines.launch
     val kinds = KINDS.map { it.first }
     val size = LongArray(kinds.size).also { for ((id, n) in app.takes) it[kinds.indexOf(app.site(id)?.kind).coerceAtLeast(0)] += n }; val all = size.sum()
     // An episode without its file isn't here.
-    val here = remember(app.items, app.files) { kinds.map { k -> app.items.count { it.article.kind == k && (k == "news" || it.article.media?.url?.let(app.store::has) == true) } } }
+    val here = remember(app.items, app.files) { kinds.map { k -> app.items.count { it.article.kind == k && app.here(it.article) } } }
     val says = listOf(tn(here[0], "{n} article", "{n} articles"), tn(here[1], "{n} podcast", "{n} podcasts"), tn(here[2], "{n} video", "{n} videos"))
     val colors = if (c.dark) listOf(Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888)) else listOf(Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894))
     Column(Modifier.padding(16.dp)) {
@@ -122,10 +122,13 @@ import kotlinx.coroutines.launch
 @Composable fun Ask(text: String, no: () -> Unit, yes: () -> Unit) =
     AlertDialog(no, { TextButton(yes) { Text(t("Continue"), color = c.accent) } }, dismissButton = { TextButton(no) { Text(t("Cancel"), color = c.ink) } }, text = { Text(text) }, containerColor = c.card)
 
-@Composable fun Option(label: String, hint: String?, onClick: (() -> Unit)?, face: (@Composable () -> Unit)? = null, below: @Composable () -> Unit = {}, control: @Composable () -> Unit) =
+@Composable fun Option(label: String, hint: String?, onClick: (() -> Unit)?, face: (@Composable () -> Unit)? = null, beside: String? = null, below: @Composable () -> Unit = {}, control: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (face != null) Box(Modifier.size(40.dp).clip(CircleShape)) { face() }
-        Column(Modifier.weight(1f)) { Text(label, lineHeight = 21.sp); hint?.let { Hint(it, size = 13.sp) }; below() }
+        Column(Modifier.weight(1f)) {
+            // Under a label too long to have it beside it.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) { Text(label, Modifier.alignByBaseline(), lineHeight = 21.sp); if (beside != null) Hint(beside, Modifier.alignByBaseline(), size = 12.sp) }
+            hint?.let { Hint(it, size = 13.sp) }; below() }
         control()
     }
 
