@@ -276,3 +276,31 @@ test('adding and removing sources takes an account; the admin\'s and the helpers
   assert.equal((await post('/api/helper/next', {}, user)).status, 403);
   assert.equal((await post('/api/fetch', {})).status, 403);
 });
+
+test('stars: the account\'s, the latest wins, and kept past the archive\'s end', async () => {
+  const me = await signIn('stars@example.org'), someone = await signIn('stars2@example.org');
+  const send = (since, stars, who = me) => json(post('/api/stars', { since, stars }, who));
+  assert.equal((await post('/api/stars', { since: 0, stars: [] })).status, 401);
+  assert.equal((await post('/api/stars', { since: 0, user: 'x', stars: [] }, me)).status, 401, 'someone else than the app thinks');
+  assert.equal((await post('/api/stars', { since: 0 }, me)).status, 400);
+  db.prepare("INSERT INTO episodes (id, site_id, title, published_at, item, seen_at) VALUES ('listed-only', 'show', 'Old one', 1, '{}', ?)").run(NOW);
+  const first = await send(0, [{ id: lakes, starred: true, ago: 400 * DAY }, { id: sound, starred: true }, { id: 'listed-only', starred: true }, { id: 'nothing', starred: true }, null]);
+  assert.deepEqual(first.stars, { [lakes]: 1, [sound]: 1, 'listed-only': 1 });
+  assert.deepEqual((await send(0, [], someone)).stars, {}, 'nobody else\'s');
+  await new Promise((r) => setTimeout(r, 5));
+  const at = Date.now();
+  await send(at, [{ id: sound, starred: false }]);
+  assert.deepEqual((await send(at, [])).stars, { [sound]: 0 }, 'the others hear');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual((await send(Date.now(), [{ id: sound, starred: true, ago: 60e3 }])).stars, { [sound]: 0 }, 'an older one, sent late');
+  const batch = (who) => json(post('/api/articles/batch', { sites: { small: 0 } }, who));
+  assert.deepEqual((await batch(me)).starred, [lakes]);
+  assert.equal((await batch(someone)).starred, undefined);
+  // The archive's end: starred ones stay.
+  const { q } = await import('../../server/db.js');
+  const put = (name) => { const id = article('n4', name, 1000); db.prepare('UPDATE articles SET archived = 1 WHERE id = ?').run(id); return id; };
+  const kept = put('old-starred'), gone = put('old-plain');
+  await send(0, [{ id: kept, starred: true }]);
+  q.pruneArchive.run(2000);
+  assert.ok(q.hasArticle.get(kept)); assert.ok(!q.hasArticle.get(gone));
+});

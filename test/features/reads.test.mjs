@@ -1,26 +1,10 @@
 // What is read on one device of an account is read on its others.
-import { feature, assert, until } from '../lib.mjs';
+import { feature, assert, until, signIn, device } from '../lib.mjs';
 
-const signIn = async (page, email) => {
-  await page.evaluate(() => { location.hash = '#/sites'; });
-  await page.fill('input[type=email]', email);
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('.account-card');
-};
 const home = async (page) => { await page.evaluate(() => { location.hash = '#/'; }); await page.waitForTimeout(400); };
 const reads = (page) => page.evaluate(async () => { await OPSync.sendReads(); return (await OPDB.listArticles()).filter((a) => a.read).map((a) => a.id).sort(); });
 const nothingWaits = (page) => until(page, async () => !Object.keys(await OPDB.getMeta('readsToSend', {})).length);
 const sync = (page) => page.evaluate(() => OPSync.run());
-
-/** Another device: a browser of its own, with these sources chosen. */
-async function device({ context, page }, sources) {
-  const c = await context.browser().newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB' }), other = await c.newPage();
-  other.setDefaultTimeout(8000);
-  await other.goto(page.url().split('#')[0]);
-  await until(other, () => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
-  await other.evaluate(async (s) => { await OPDB.setMeta('swipeHintArrow', 1); await OPDB.saveSettings({ sites: s, keepEpisodes: 1, keepVideos: 1 }); }, sources);
-  return { page: other, close: async () => { await other.evaluate(async () => fetch('api/sync', { method: 'POST', headers: { 'x-op-device': await OPDB.getMeta('deviceId'), 'content-type': 'application/json' }, body: '{"op":"leave"}' })); await c.close(); } };
-}
 
 feature('reads: shared by the devices of an account', { sources: ['morning'] }, async (app) => {
   const { page, shot, articles } = app;

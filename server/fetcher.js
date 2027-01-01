@@ -434,6 +434,7 @@ export function purgeSite(site) {
   try {
     q.dropSiteFullTries.run(site.id);
     q.dropSiteReads.run(site.id); // before its articles, which say whose they are
+    q.dropSiteStars.run(site.id);
     q.dropSiteLog.run(site.id);
     q.dropSiteArticles.run(site.id);
     q.dropSiteEpisodes.run(site.id);

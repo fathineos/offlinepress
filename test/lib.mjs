@@ -89,3 +89,21 @@ export async function ownPage({ page, go }) {
   await page.locator('.source-filters .chip', { hasText: 'Yours' }).click();
   await page.waitForSelector('input[name=source]');
 }
+
+/** Sign in with this address, in Settings: the test server asks for no code. */
+export const signIn = async (page, email) => {
+  await page.evaluate(() => { location.hash = '#/sites'; });
+  await page.fill('input[type=email]', email);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.account-card');
+};
+
+/** Another device: a browser of its own, with these sources chosen. */
+export async function device({ context, page }, sources) {
+  const c = await context.browser().newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB' }), other = await c.newPage();
+  other.setDefaultTimeout(8000);
+  await other.goto(page.url().split('#')[0]);
+  await until(other, () => navigator.serviceWorker.ready.then(() => !document.querySelector('.splash')));
+  await other.evaluate(async (s) => { await OPDB.setMeta('swipeHintArrow', 1); await OPDB.saveSettings({ sites: s, keepEpisodes: 1, keepVideos: 1 }); }, sources);
+  return { page: other, close: async () => { await other.evaluate(async () => fetch('api/sync', { method: 'POST', headers: { 'x-op-device': await OPDB.getMeta('deviceId'), 'content-type': 'application/json' }, body: '{"op":"leave"}' })); await c.close(); } };
+}

@@ -115,6 +115,16 @@ db.exec(`
     site_id    TEXT, -- kept here: old episodes are deleted before their reads are
     PRIMARY KEY (user_id, article_id)
   ) WITHOUT ROWID;
+  -- What an account starred, for its other devices and to restore; the columns as in reads. Kept until unstarred.
+  CREATE TABLE IF NOT EXISTS stars (
+    user_id    TEXT NOT NULL,
+    article_id TEXT NOT NULL,
+    starred    INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    changed    INTEGER NOT NULL,
+    site_id    TEXT NOT NULL,
+    PRIMARY KEY (user_id, article_id)
+  ) WITHOUT ROWID;
   -- Every episode a podcast feed lists, stored or not, so the app can offer
   -- older ones; item is the feed entry (JSON) needed to download it later.
   CREATE TABLE IF NOT EXISTS episodes (
@@ -337,7 +347,7 @@ export const q = {
   toArchive: db.prepare(`SELECT id, image, content, fetched_at FROM articles
     WHERE site_id = ? AND archived = 0 AND media_url IS NULL AND fetched_at < ?`),
   archiveOne: db.prepare("UPDATE articles SET archived = 1, content_z = ?, content = '' WHERE id = ?"),
-  pruneArchive: db.prepare('DELETE FROM articles WHERE archived = 1 AND fetched_at < ?'),
+  pruneArchive: db.prepare('DELETE FROM articles WHERE archived = 1 AND fetched_at < ? AND id NOT IN (SELECT article_id FROM stars WHERE starred = 1)'),
   // fetched_at moves to now so phones get the article again (and update their copy).
   setPictures: db.prepare('UPDATE articles SET image = ?, content = ?, fetched_at = ? WHERE id = ?'),
   getFailure: db.prepare('SELECT attempts, last_at FROM failures WHERE url = ?'),
@@ -366,6 +376,7 @@ export const q = {
   dropSiteLog: db.prepare('DELETE FROM source_log WHERE site_id = ?'),
   dropSiteFullTries: db.prepare('DELETE FROM full_tries WHERE id IN (SELECT id FROM articles WHERE site_id = ?)'),
   dropSiteReads: db.prepare('DELETE FROM reads WHERE site_id = ?'),
+  dropSiteStars: db.prepare('DELETE FROM stars WHERE site_id = ?'),
   dropSiteArticles: db.prepare('DELETE FROM articles WHERE site_id = ?'),
   dropSiteEpisodes: db.prepare('DELETE FROM episodes WHERE site_id = ?'),
   dropSiteStatus: db.prepare('DELETE FROM site_status WHERE site_id = ?'),
@@ -458,6 +469,13 @@ export const q = {
   readHours: db.prepare('SELECT site_id, at / 3600000 AS hour, COUNT(*) AS n FROM reads WHERE read = 1 AND at >= ? GROUP BY site_id, hour'),
   readOf: db.prepare('SELECT read FROM reads WHERE user_id = ? AND article_id = ?'),
   readsSince: db.prepare('SELECT article_id AS id, read FROM reads WHERE user_id = ?1 AND changed >= ?2 AND (?2 > 0 OR read = 1)'),
+  // As setRead; an episode the server only lists can be starred too.
+  setStar: db.prepare(`INSERT INTO stars (user_id, article_id, starred, at, changed, site_id)
+    SELECT ?1, id, ?3, ?4, ?5, site_id FROM (SELECT id, site_id FROM articles WHERE id = ?2 UNION SELECT id, site_id FROM episodes WHERE id = ?2) WHERE true LIMIT 1
+    ON CONFLICT(user_id, article_id) DO UPDATE SET changed = CASE WHEN starred <> excluded.starred THEN excluded.changed ELSE changed END,
+      starred = excluded.starred, at = excluded.at WHERE excluded.at >= stars.at`),
+  starOf: db.prepare('SELECT starred FROM stars WHERE user_id = ? AND article_id = ?'),
+  starsSince: db.prepare('SELECT article_id AS id, starred FROM stars WHERE user_id = ?1 AND changed >= ?2 AND (?2 > 0 OR starred = 1)'),
   pruneReads: db.prepare('DELETE FROM reads WHERE at < ?'),
   clearVote: db.prepare('DELETE FROM votes WHERE device = ? AND article_id = ?'),
   // Signed in: what the device voted before is the account's now (?1 device, ?2 account's voter).

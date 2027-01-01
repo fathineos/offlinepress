@@ -203,74 +203,81 @@
   }
 
   /**
-   * What was read: kept in meta 'readsToSend' as { [articleId]: { read, at } } until the server has it. Sent when
-   * votes are. Signed in, it's the account's, and the server says what changed on its other devices since
-   * 'readsSince'; pages hear 'op-reads' when that changes any article here. Without an account it's only counted.
+   * What was read, and what was starred: kept in meta 'readsToSend' ('starsToSend') as { [articleId]: { read, at } }
+   * until the server has it. Sent when votes are. Signed in, it's the account's, and the server says what changed on its
+   * other devices since 'readsSince'; pages hear 'op-reads' when that changes any article here. Without an account,
+   * reads are only counted, and stars wait here until there is one.
    */
-  let readsTurn = Promise.resolve();
-  const inTurn = (job) => (readsTurn = readsTurn.then(job, job)); // one change of these at a time
   const DEVICE = 'device';
-  /** Whose the reads are now: the account's id, or DEVICE (meta 'readsUser'). In turn. */
-  async function reader() {
-    const now = (await OPDB.getMeta('account', null))?.user?.id || DEVICE, was = await OPDB.getMeta('readsUser', null);
-    if (was === now) return now;
-    // The first time, all that was read here before goes too: when isn't known, so as of when it came.
-    if (!was) await OPDB.setMeta('readsToSend', Object.fromEntries((await OPDB.listArticles()).filter((a) => a.read).map((a) => [a.id, { read: true, at: a.fetchedAt || Date.now() }])));
-    // The device's become the account's. What an account read is its own.
-    else if (was !== DEVICE) await OPDB.setMeta('readsToSend', {});
-    await OPDB.setMeta('readsSince', 0);
-    await OPDB.setMeta('readsUser', now);
-    return now;
-  }
-  async function setRead(ids, read) {
-    await inTurn(async () => {
-      await reader();
-      await OPDB.setRead(ids, read);
-      const wait = await OPDB.getMeta('readsToSend', {}), at = Date.now();
-      for (const id of ids) wait[id] = { read, at };
-      await OPDB.setMeta('readsToSend', wait);
-    });
-    sendReads();
-  }
-  let sendingReads = null, readsAgain = false;
-  function sendReads() {
-    if (sendingReads) { readsAgain = true; return sendingReads; }
-    return sendingReads = (async () => {
-      let changed = false;
-      try {
-        const user = await inTurn(reader), mine = user !== DEVICE;
-        if (!navigator.onLine) return;
-        for (let left = true; left;) {
-          const list = Object.entries(await OPDB.getMeta('readsToSend', {})).slice(0, 500), t = Date.now();
-          if (!mine && !list.length) return;
-          const r = await fetch('api/reads', {
-            method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-op-device': await device() },
-            body: JSON.stringify({ user: mine ? user : null, since: await OPDB.getMeta('readsSince', 0), reads: list.map(([id, x]) => ({ id, read: x.read, ago: Math.max(0, t - x.at) })) }),
-          });
-          if (!r.ok) return;
-          const got = mine ? await r.json() : { reads: {}, at: 0 };
-          await inTurn(async () => {
-            const wait = await OPDB.getMeta('readsToSend', {});
-            for (const [id, x] of list) if (wait[id]?.at === x.at && wait[id].read === x.read) delete wait[id]; // not changed since
-            const here = (await OPDB.listArticles()).filter((a) => a.id in got.reads && !(a.id in wait) && !!a.read !== !!got.reads[a.id]);
-            for (const read of [true, false]) {
-              const ids = here.filter((a) => !!got.reads[a.id] === read).map((a) => a.id);
-              if (ids.length) { await OPDB.setRead(ids, read); changed = true; }
-            }
-            await OPDB.setMeta('readsToSend', wait);
-            await OPDB.setMeta('readsSince', got.at);
-            left = list.length > 0 && Object.keys(wait).length > 0;
-          });
+  function shared(name, field, { anon }) {
+    const TO_SEND = name + 'ToSend', SINCE = name + 'Since', USER = name + 'User';
+    let turn = Promise.resolve();
+    const inTurn = (job) => (turn = turn.then(job, job)); // one change of these at a time
+    /** Whose they are now: the account's id, or DEVICE (meta USER). In turn. */
+    async function owner() {
+      const now = (await OPDB.getMeta('account', null))?.user?.id || DEVICE, was = await OPDB.getMeta(USER, null);
+      if (was === now) return now;
+      // The first time, all that was marked here before goes too: when isn't known, so as of when it came.
+      if (!was) await OPDB.setMeta(TO_SEND, Object.fromEntries((await OPDB.listArticles()).filter((a) => a[field]).map((a) => [a.id, { [field]: true, at: a.fetchedAt || Date.now() }])));
+      // The device's become the account's. What an account marked is its own.
+      else if (was !== DEVICE) await OPDB.setMeta(TO_SEND, {});
+      await OPDB.setMeta(SINCE, 0);
+      await OPDB.setMeta(USER, now);
+      return now;
+    }
+    async function set(ids, on) {
+      await inTurn(async () => {
+        await owner();
+        await OPDB.mark(ids, field, on);
+        const wait = await OPDB.getMeta(TO_SEND, {}), at = Date.now();
+        for (const id of ids) wait[id] = { [field]: on, at };
+        await OPDB.setMeta(TO_SEND, wait);
+      });
+      send();
+    }
+    let sending = null, again = false;
+    function send() {
+      if (sending) { again = true; return sending; }
+      return sending = (async () => {
+        let changed = false;
+        try {
+          const user = await inTurn(owner), mine = user !== DEVICE;
+          if (!navigator.onLine || (!mine && !anon)) return;
+          for (let left = true; left;) {
+            const list = Object.entries(await OPDB.getMeta(TO_SEND, {})).slice(0, 500), t = Date.now();
+            if (!mine && !list.length) return;
+            const r = await fetch('api/' + name, {
+              method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-op-device': await device() },
+              body: JSON.stringify({ user: mine ? user : null, since: await OPDB.getMeta(SINCE, 0), [name]: list.map(([id, x]) => ({ id, [field]: x[field], ago: Math.max(0, t - x.at) })) }),
+            });
+            if (!r.ok) return;
+            const answer = mine ? await r.json() : { at: 0 }, got = answer[name] || {};
+            await inTurn(async () => {
+              const wait = await OPDB.getMeta(TO_SEND, {});
+              for (const [id, x] of list) if (wait[id]?.at === x.at && wait[id][field] === x[field]) delete wait[id]; // not changed since
+              const here = (await OPDB.listArticles()).filter((a) => a.id in got && !(a.id in wait) && !!a[field] !== !!got[a.id]);
+              for (const on of [true, false]) {
+                const ids = here.filter((a) => !!got[a.id] === on).map((a) => a.id);
+                if (ids.length) { await OPDB.mark(ids, field, on); changed = true; }
+              }
+              await OPDB.setMeta(TO_SEND, wait);
+              await OPDB.setMeta(SINCE, answer.at);
+              left = list.length > 0 && Object.keys(wait).length > 0;
+            });
+          }
+        } catch { /* offline: next time */ } finally {
+          if (changed && self.window) self.dispatchEvent(new Event('op-reads'));
+          sending = null;
+          if (again) { again = false; send(); }
         }
-      } catch { /* offline: next time */ } finally {
-        if (changed && self.window) self.dispatchEvent(new Event('op-reads'));
-        sendingReads = null;
-        if (readsAgain) { readsAgain = false; sendReads(); }
-      }
-    })();
+      })();
+    }
+    return { set, send };
   }
-  /** Votes and what was read; the account's both ways. */
-  const sendMine = () => { sendVotes(); sendReads(); };
+  const { set: setRead, send: sendReads } = shared('reads', 'read', { anon: true });
+  const { set: setStarred, send: sendStars } = shared('stars', 'starred', { anon: false });
+  /** Votes, what was read and stars; the account's both ways. */
+  const sendMine = () => { sendVotes(); sendReads(); sendStars(); };
   if (self.addEventListener && self.window) self.addEventListener('online', sendMine);
 
   /**
@@ -563,13 +570,13 @@
           stopped();
           throw e; // not "up to date"
         }
-        const again = {}, read = new Set(answer.read); // on another device of the account
+        const again = {}, read = new Set(answer.read), starred = new Set(answer.starred); // on another device of the account
         for (const [siteId, page] of Object.entries(answer.sites)) {
           if (page.error) { result.errors.push(`${siteId}: ${page.error}`); finished++; continue; }
           const list = isShow(siteId)
             ? page.articles.sort((x, y) => y.publishedAt - x.publishedAt).slice(0, keepFor(settings, kinds[siteId]))
             : page.articles;
-          const added = await OPDB.addArticles(list, read);
+          const added = await OPDB.addArticles(list, read, starred);
           newArticles.push(...added);
           report(added);
           if (isShow(siteId)) {
@@ -931,7 +938,7 @@
 
   self.OPSync = {
     run, due, inBackground, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
-    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, setRead, sendReads, sendMine, recommended, refreshRecommended,
+    isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, setRead, sendReads, setStarred, sendStars, sendMine, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, resumePicks, set patience(ms) { patience = ms; }, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,
   };

@@ -405,10 +405,13 @@ async function apiArticlesBatch(req, res) {
     out[site] = articlesPage(site, from, Math.min(PAGE, budget));
     budget -= out[site].articles.length;
   }
-  // Those the account has read on another device arrive as read.
-  const user = userOf(req), read = [];
-  if (user) for (const page of Object.values(out)) for (const a of page.articles || []) if (q.readOf.get(user, a.id)?.read) read.push(a.id);
-  send(req, res, 200, { sites: out, ...(read.length ? { read } : {}) }, { ...CORS, 'cache-control': 'no-store' });
+  // Those the account has read or starred on another device arrive so.
+  const user = userOf(req), read = [], starred = [];
+  if (user) for (const page of Object.values(out)) for (const a of page.articles || []) {
+    if (q.readOf.get(user, a.id)?.read) read.push(a.id);
+    if (q.starOf.get(user, a.id)?.starred) starred.push(a.id);
+  }
+  send(req, res, 200, { sites: out, ...(read.length ? { read } : {}), ...(starred.length ? { starred } : {}) }, { ...CORS, 'cache-control': 'no-store' });
 }
 
 function apiArticles(req, res, url) {
@@ -555,6 +558,29 @@ async function apiReads(req, res) {
   if (!user) return send(req, res, 204, '');
   for (const r of q.readsSince.all(user, Math.max(0, Number(b.since) || 0))) out[r.id] = r.read;
   send(req, res, 200, { user, at: now, reads: out }, { 'cache-control': 'no-store' });
+}
+
+/**
+ * POST /api/stars {user, since, stars: [{id, starred: true | false, ago}]}: what was starred or unstarred on this
+ * device, as /api/reads, but signed in only. Answers { user, at, stars: { id: 1 | 0 } }.
+ */
+async function apiStars(req, res) {
+  const user = userOf(req), b = await readJson(req);
+  if (!user || (b?.user !== undefined && b.user !== user)) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });
+  if (!Array.isArray(b?.stars)) return send(req, res, 400, { error: 'stars missing' });
+  const now = Date.now(), out = {};
+  db.exec('BEGIN');
+  try {
+    for (const r of b.stars.slice(0, 500)) {
+      if (typeof r?.id !== 'string' || typeof r.starred !== 'boolean') continue;
+      if (q.setStar.run(user, r.id, r.starred ? 1 : 0, now - (r.ago > 0 ? r.ago : 0), now).changes) continue;
+      const is = q.starOf.get(user, r.id); // another device's was later: this one hears
+      if (is) out[r.id] = is.starred;
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  for (const r of q.starsSince.all(user, Math.max(0, Number(b.since) || 0))) out[r.id] = r.starred;
+  send(req, res, 200, { user, at: now, stars: out }, { 'cache-control': 'no-store' });
 }
 
 /** Devices syncing now, and people, downloads per source and reactions by period. */
@@ -808,6 +834,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
+    if (url.pathname === '/api/stars' && req.method === 'POST') return await apiStars(req, res);
     if (url.pathname === '/api/reads' && req.method === 'POST') return await apiReads(req, res);
     if (url.pathname === '/api/logout' && req.method === 'POST') return send(req, res, 200, { ok: true }, { 'set-cookie': logout(req, prefix), 'cache-control': 'no-store' });
     if (url.pathname === '/api/login' && req.method === 'POST') {

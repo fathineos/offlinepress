@@ -977,7 +977,7 @@ async function renderHome(y = 0) {
   };
   const setStar = async (a, starred) => {
     a.starred = starred;
-    await OPDB.updateArticle(a.id, { starred });
+    await OPSync.setStarred([a.id], starred);
     apply([a]); // the star says it: no pop-up
   };
   const toggleRead = (a) => setRead([a], !a.read, a.read ? t('Marked as unread') : t('Marked as read'));
@@ -1082,7 +1082,7 @@ async function renderArticle(id, opened = false) {
   const starBtns = [];
   const toggleStar = async () => {
     a.starred = !a.starred;
-    await OPDB.updateArticle(id, { starred: a.starred });
+    await OPSync.setStarred([id], a.starred);
     for (const x of starBtns) { x.classList.toggle('on', a.starred); x.setAttribute('aria-pressed', String(a.starred)); }
   };
   const starButton = () => {
@@ -2539,7 +2539,7 @@ function accountSection() {
 function drawAccount() {
   const u = account?.user;
   const head = h('h2', { class: 'section-title' }, t('Account'));
-  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you read, for up to 30 days, to show them as read on your other devices and to count them. Without an account, they are kept under a random number for this device. What you star stays on this device.'));
+  const privacy = h('p', { class: 'hint small' }, t('The server does not keep your email address, only a scrambled form of it to find your account. It keeps which articles you read, for up to 30 days, to show them as read on your other devices and to count them, and what you starred. Without an account, what you read is kept under a random number for this device, and what you star stays on this device.'));
   if (u) {
     const signOut = h('button', { class: 'icon-btn sign-out', type: 'button', 'aria-label': t('Sign out'), title: t('Sign out'), onclick: async () => {
       signOut.disabled = true;
@@ -2758,11 +2758,11 @@ if (!catalog.length && !['sites', 'sources'].includes(route().name)) {
   });
 }
 addEventListener('op-picks', () => { if (!progress) renderStatus(); });
-addEventListener('op-reads', () => { if (route().name === 'home') renderHome(scrollY); }); // read on another device
+addEventListener('op-reads', () => { if (route().name === 'home') renderHome(scrollY); }); // read or starred on another device
 if (IN_APP) await refreshAccount(); // the app signed it in: nothing is known here yet
 await render();
 if (!IN_APP) {
-  refreshAccount().then(() => OPSync.sendMine()); // who is signed in, and what its other devices read and voted
+  refreshAccount().then(() => OPSync.sendMine()); // who is signed in, and what its other devices read, starred and voted
   let last = Date.now(); // back in the app after a while: those again
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) { last = Date.now(); OPSync.sendMine(); if (account?.user?.admin) refreshAccount(); } });
 }

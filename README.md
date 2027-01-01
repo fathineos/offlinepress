@@ -141,7 +141,9 @@ There is also an **Android app**: its APK is on the [releases page](https://gith
 - **Read on one device, read on all**: signed in, what you read or mark unread is sent to the server and fetched by your
   other devices at the same moments (the latest wins), and an article read elsewhere arrives as read. What was read on a device before signing in goes too.
   Not signed in, it's sent as well, under the device's random id, only to be counted; signing in makes it the account's. The records (`reads`) are kept 30 days,
-  the longest *Keep articles for*. The admin area counts them (today, 7 days, 30 days), the people, an account once, and how many of each source by day. Stars stay on the device.
+  the longest *Keep articles for*. The admin area counts them (today, 7 days, 30 days), the people, an account once, and how many of each source by day.
+- **Stars** go the same way when signed in (`POST /api/stars`, table `stars`), and are kept until unstarred; the archive keeps
+  starred articles past `ARCHIVE_DAYS`. Without an account they stay on the device, and go to the account on signing in.
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
   are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
@@ -253,7 +255,7 @@ signed in, it shows the address and its first letter (also offline).
   The device that signed in shows the address. Sessions are one per browser (`sessions`:
   only a hash of the cookie's token); the cookie is `HttpOnly`, `SameSite=Lax`, `Secure` over
   https, limited to the app's path, and lasts a year from its last use. Codes are hashed and
-  kept a day. Stars stay on the device; votes and what was read are shared
+  kept a day. Votes, stars and what was read are shared
   between the account's devices.
 - To turn it on, set `SMTP_URL` and `MAIL_FROM` in `.env` (and `PUBLIC_URL` if the link's
   address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the

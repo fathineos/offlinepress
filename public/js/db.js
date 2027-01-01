@@ -115,13 +115,13 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
     allArticles() {
       return tx('articles', 'readonly', (s) => done(s.getAll()));
     },
-    /** Insert articles that aren't stored yet, those in `read` (a Set of ids) as read; returns the ones added. */
-    addArticles(list, read = null) {
+    /** Insert articles that aren't stored yet, those in `read` and `starred` (Sets of ids) as such; returns the ones added. */
+    addArticles(list, read = null, starred = null) {
       return write(async (s) => {
         const added = [];
         for (const a of list) {
           const exists = await done(s.getKey(a.id));
-          if (!exists) { s.put({ ...a, read: !!read?.has(a.id), starred: false }); added.push(a); }
+          if (!exists) { s.put({ ...a, read: !!read?.has(a.id), starred: !!starred?.has(a.id) }); added.push(a); }
         }
         return added;
       });
@@ -151,13 +151,15 @@ if (typeof window !== 'undefined') addEventListener('beforeinstallprompt', (e) =
       }, [[id, rest]]);
     },
     /** Mark many articles read or unread in one transaction. */
-    setRead(ids, read) {
+    setRead(ids, read) { return this.mark(ids, 'read', read); },
+    /** Set one of `read` and `starred` on many. */
+    mark(ids, field, on) {
       return write(async (s) => {
         for (const id of new Set(ids)) { // only these: going through all of them is slow
           const a = await done(s.get(id));
-          if (a && !!a.read !== read) s.put({ ...a, read });
+          if (a && !!a[field] !== on) s.put({ ...a, [field]: on });
         }
-      }, ids.map((id) => [id, { read }]));
+      }, ids.map((id) => [id, { [field]: on }]));
     },
     /** Delete articles matching `pred`; returns the deleted records. */
     deleteWhere(pred) {
