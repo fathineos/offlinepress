@@ -3,9 +3,10 @@
 Pick news sites, sync their articles to your phone, and read them later with no network.
 
 <p>
-  <img src="docs/home.webp" width="32%" alt="Home: unread articles and podcasts, with an icon for each source">
-  <img src="docs/search.webp" width="32%" alt="Search: the word harbour finds a source and three articles">
-  <img src="docs/settings.webp" width="32%" alt="Settings: signing in, and a switch for each source">
+  <img src="docs/home.webp" width="24%" alt="Home: unread articles and podcasts, with an icon for each source">
+  <img src="docs/search.webp" width="24%" alt="Search: the word harbour finds a source and three articles">
+  <img src="docs/sources.webp" width="24%" alt="Edit sources: a search box, chips by type and country, and a switch for each source">
+  <img src="docs/settings.webp" width="24%" alt="Settings: signing in, how many sources sync and what is on the device">
 </p>
 
 *The sources and articles in the pictures are made up.*
@@ -13,6 +14,9 @@ Pick news sites, sync their articles to your phone, and read them later with no 
 You install it as a **PWA** (an installable website). On Android, open it in Chrome and use
 *Add to Home screen*. It needs a small **server** because the browser can't fetch
 news sites directly (CORS blocks it).
+
+There is also an **Android app**: its APK is on the [releases page](https://github.com/fathineos/offlinepress/releases)
+(see [*Native app*](#native-app-android-in-progress)). It works with a server of your own too.
 
 ```
  news sites ──RSS + HTML──▶  server  ──clean JSON + images──▶  PWA on your phone
@@ -94,9 +98,7 @@ news sites directly (CORS blocks it).
   and country; a switch turns one on, and *Enabled* lists only those that are on. Signed in, *Yours* has the link box for adding one of your own, those you added, and the links waiting for approval. It opens by itself the first time there is nothing to read, and from *Edit sources* in *Settings*.
   *Settings* lists no sources: its *Sources* part says how many sync, when a sync last succeeded (every source answered), how many articles,
   podcast episodes and videos are on the device (episodes with their file), and the space they take. On the sources page, each shows how many articles, episodes or videos it has on the device and the space they take, or, off, about how much storage it needs with the current settings
-  (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes), and once
-  it's synced, what it really takes on the device, and how many of the articles within your "Keep articles for" time are
-  there. Turning one on downloads it at once. The ⟳ above its switch syncs only that source. Each sync pulls only what's new for each site
+  (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes). Turning one on downloads it at once. The ⟳ above its switch syncs only that source. Each sync pulls only what's new for each site
   (using a per-site cursor) into IndexedDB, then downloads every image those articles use into
   Cache Storage.
 - The service worker serves the app shell and images from the cache, so it all works in
@@ -139,7 +141,7 @@ news sites directly (CORS blocks it).
 - **Read on one device, read on all**: signed in, what you read or mark unread is sent to the server and fetched by your
   other devices at the same moments (the latest wins), and an article read elsewhere arrives as read. What was read on a device before signing in goes too.
   Not signed in, it's sent as well, under the device's random id, only to be counted; signing in makes it the account's. The records (`reads`) are kept 30 days,
-  the longest *Keep articles for*. The admin area counts them (today, 7 days, 30 days) and the people, an account once. Stars stay on the device.
+  the longest *Keep articles for*. The admin area counts them (today, 7 days, 30 days), the people, an account once, and how many of each source by day. Stars stay on the device.
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
   are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
@@ -749,12 +751,12 @@ app, and asks for the server's address when first opened.
 - iPhone: the shared code compiles for it; the player, the background work and the Xcode project aren't written yet.
 
 It does what the web app does: sources (also your own) with the storage each needs, sync, reading, stars, 👍/👎 and
-Recommended, search, podcasts and videos, picking episodes from a show's whole list, limited-access articles
+Recommended, what you read on your other devices, search, podcasts and videos, picking episodes from a show's whole list, limited-access articles
 tried whole when opened, and signing in. The admin area is the web one,
 shown inside the app to the admin (*Settings → Admin area*), signed in only while it's open.
 
 Once a day, when opened, it asks this repository's GitHub releases for a newer version (`android-v…`, with `offlinepress-<version>-<code>.apk`
-and its checksum) and offers it in the pop-up bar; *Settings → Check for updates* asks at once. It downloads and installs only when *Update* is pressed.
+and its checksum) and offers it in the pop-up bar; *Settings → About → Check for updates* asks at once. It downloads and installs only when *Update* is pressed.
 Where it can't be installed from the app (not allowed, or Android refuses it), the bar says where to download it instead.
 Not in debug builds, nor when a store installed it. A fork must change the address in `Platform.kt`.
 
@@ -779,7 +781,8 @@ Phones update on their own time, so the API must keep serving older apps: add to
   listed podcast episodes the server hasn't downloaded (`episodes`, at most 30)
 - `POST /api/votes` `{votes: [{id, vote}]}` (vote 1, -1, or 0 to take it back; `x-op-device` header) and
   `GET /api/recommended`: articles with a 👍 in the last 7 days and their first 👍 at most 14 days ago, most 👍 first.
-- `POST /api/reads` `{since, reads: [{id, read: true|false, ago}]}` (signed in): what was read or marked unread, at most 500, `ago` ms;
+- `POST /api/reads` `{user, since, reads: [{id, read: true|false, ago}]}`: what was read or marked unread, at most 500, `ago` ms. Not signed in,
+  `user` is null and the `x-op-device` header says whose it is, only to be counted (204). Signed in (`user`: the account's id; 401 if it isn't the one signed in), it takes over what the device of that header sent before and
   answers `{user, at, reads: {id: 1|0}}`, what changed on the account's devices since `since` (the last answer's `at`; 0: all read)
 - `GET /api/episode?id=`: a podcast episode or video: the stored one, or a preview of a listed
   episode the server hasn't downloaded (its notes, and `media.streamUrl` to play it from the

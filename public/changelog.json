@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.74.0",
+    "date": "2027-01-01",
+    "changes": [
+      "Sources have a page of their own, Edit sources: with search, country, and for each one how much you have on the device and the space it takes.",
+      "Settings shows how many sources sync, when the last successful sync was, and what is stored on the device.",
+      "Signed in, what you read on one device shows as read on your others. For this, and to count how much is read, the server keeps which articles you've read, for up to 30 days. Without an account, it keeps them under a random number for the device.",
+      "In long articles, a thin line under the top bar fills as you read, so you can see how much is left.",
+      "Pages slide in and out.",
+      "Stress-free hides only the totals; each source still shows its own unread count.",
+      "A link you asked for that couldn't be added can be dismissed with ×."
+    ],
+    "el": [
+      "Οι πηγές έχουν δική τους σελίδα, την «Επεξεργασία πηγών»: με αναζήτηση, χώρα, και για καθεμία πόσα έχετε στη συσκευή και πόσο χώρο πιάνουν.",
+      "Οι Ρυθμίσεις δείχνουν πόσες πηγές συγχρονίζονται, πότε έγινε ο τελευταίος επιτυχημένος συγχρονισμός και τι είναι αποθηκευμένο στη συσκευή.",
+      "Αν έχετε συνδεθεί, όσα διαβάζετε σε μία συσκευή φαίνονται διαβασμένα και στις άλλες. Για αυτό, και για να μετρά πόσα διαβάζονται, ο διακομιστής κρατά ποια άρθρα διαβάσατε, έως 30 ημέρες. Χωρίς λογαριασμό, τα κρατά με έναν τυχαίο αριθμό για τη συσκευή.",
+      "Στα μεγάλα άρθρα, μια λεπτή γραμμή κάτω από την επάνω μπάρα γεμίζει όσο διαβάζετε, για να βλέπετε πόσο μένει.",
+      "Οι σελίδες μπαίνουν και βγαίνουν με κίνηση.",
+      "Το Stress-free κρύβει μόνο τα σύνολα· κάθε πηγή δείχνει ακόμη τα δικά της αδιάβαστα.",
+      "Ένας σύνδεσμος που ζητήσατε και δεν μπόρεσε να προστεθεί φεύγει με το ×."
+    ]
+  },
+  {
     "version": "0.73.1",
     "date": "2026-12-31",
     "changes": [
