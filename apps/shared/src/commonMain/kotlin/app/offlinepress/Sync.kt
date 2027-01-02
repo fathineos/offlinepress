@@ -94,7 +94,7 @@ class Sync(private val api: Api, private val store: Store, private val platform:
                 val site = offered[id] ?: continue
                 if (page.error != null) { errors += "${site.name}: ${page.error}"; missed = true; done++; continue }
                 val list = if (site.isShow) page.articles.sortedByDescending { it.publishedAt }.take(settings.keepOf(site.kind)) else page.articles
-                val new = store.add(list, answered.read)
+                val new = store.add(list, answered.read, answered.starred)
                 added += new.size
                 if (new.isNotEmpty()) runCatching { api.saved(new.map { it.id }) }.onFailure { if (it is CancellationException) throw it }
                 if (site.isShow) { if (page.more && page.articles.isEmpty()) again[id] = 0 else done++ }
@@ -104,7 +104,12 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         }
 
         // Off: they stay marked as without pictures, for a sync after it's on again.
-        if (settings.downloadImages) pictures(settings, sites.mapTo(HashSet()) { it.id })
+        if (settings.downloadImages) {
+            val from = sites.mapTo(HashSet()) { it.id }
+            // A full one: also those of starred articles brought back, whose source may be off.
+            val stars = if (only == null) store.items().filter { it.starred }.mapTo(HashSet()) { it.id } else emptySet()
+            pictures(settings) { it.siteId in from || it.id in stars }
+        }
         logos(answer.sites)
 
         var media = 0; var skipped = 0
@@ -155,9 +160,9 @@ class Sync(private val api: Api, private val store: Store, private val platform:
 
     /** Pictures of recent articles, and the main one of older ones; also those a stopped sync left behind. */
     @OptIn(ExperimentalAtomicApi::class)
-    private suspend fun pictures(settings: Settings, sites: Set<String>) = coroutineScope {
+    private suspend fun pictures(settings: Settings, quiet: Boolean = false, of: (Article) -> Boolean) = coroutineScope {
         val recent = now() - settings.inlineImageDays * DAY
-        val articles = store.withoutPictures().filter { it.siteId in sites }
+        val articles = store.withoutPictures().filter(of)
         val wanted = articles.flatMap { if (settings.inlineImageDays == 0 || it.publishedAt >= recent) picturesOf(it) else listOfNotNull(it.image) }
             .distinct().filter { !store.has(it) }
         val done = AtomicInt(0)
@@ -171,7 +176,7 @@ class Sync(private val api: Api, private val store: Store, private val platform:
                     catch (_: HttpError) { /* the server hasn't got it: that doesn't stop the rest */ }
                     catch (e: IOException) { lost.value = e; return@launch }
                     here.update { it + path }
-                    progress.value = Progress("images", done.incrementAndFetch(), wanted.size)
+                    if (!quiet) progress.value = Progress("images", done.incrementAndFetch(), wanted.size)
                 }
             }
         }.joinAll()
@@ -180,6 +185,23 @@ class Sync(private val api: Api, private val store: Store, private val platform:
         store.picturesDone(articles.filter { a -> missing.isEmpty() || picturesOf(a).none { it in missing } }.map { it.id })
         if (wanted.isNotEmpty()) store.changes.value++
         lost.value?.let { throw it }
+    }
+
+    /**
+     * Starred articles brought back, as read, with their pictures. Episodes come without their file: it's downloaded when
+     * asked for. What was saved before a lost connection stays. How many came, and how many the server hasn't got any more.
+     */
+    suspend fun restoreStars(ids: List<String>, onProgress: (Int) -> Unit = {}): Pair<Int, Int> {
+        val all = ids.toSet(); val settings = store.settings(); var added = 0; var gone = 0; var done = 0
+        for (some in ids.chunked(25)) {
+            val got = steady { api.starred(some) }
+            val new = store.add(got.articles, all, all, noFiles = true).mapTo(HashSet()) { it.id }
+            added += new.size; gone += got.gone.size
+            // Those that don't come now: the next sync.
+            if (settings.downloadImages && new.isNotEmpty()) try { pictures(settings, quiet = true) { it.id in new } } catch (_: IOException) { }
+            done += some.size; onProgress(done)
+        }
+        return added to gone
     }
 
     /** A picture inside an older article, when it's opened with a connection. */

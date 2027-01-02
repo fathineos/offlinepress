@@ -39,9 +39,12 @@ class App(val platform: Platform) {
     val api = Api(platform.engine, store)
     val sync = Sync(api, store, platform)
     val votes = Votes(api, store)
-    private val reads = Reads(api, store)
-    /** The account's, both ways: votes, and what was read. */
-    private suspend fun sendMine() { sent = now(); reads.send(user?.id); votes.send(user != null) }
+    private val reads = Marks.reads(api, store)
+    private val stars = Marks.stars(api, store)
+    /** The account's sources and stars, back here. */
+    val restore = Restore(this)
+    /** The account's, both ways: votes, what was read and starred; and the sources on here. */
+    private suspend fun sendMine() { sent = now(); reads.send(user?.id); stars.send(user?.id); votes.send(user != null); restore.tell() }
     private var sent = 0L
     val picks = Picks(scope, api, store, sync, platform)
     val player get() = platform.player
@@ -100,7 +103,7 @@ class App(val platform: Platform) {
             planSync()
             scope.launch { updates.load() }
             if (server != null) { refresh(); picks.resume() }
-            platform.whenOnline { scope.launch { if (server != null) { fetchLogos(); sendMine(); picks.resume() } } }
+            platform.whenOnline { scope.launch { if (server != null) { fetchLogos(); sendMine(); picks.resume(); restore.check() } } }
             store.changes.collectLatest {
                 if (it == seen) return@collectLatest // read above
                 delay(50); listed++; reading = true
@@ -196,7 +199,7 @@ class App(val platform: Platform) {
         fetchLogos()
         refreshed = now()
         quietly { val me = api.me(); know(me); store.setMeta("account", json.encodeToString(me.copy(backup = null))); takeAnswered(); warnOfBackup(me.backup) }
-        sendMine()
+        sendMine(); restore.offer()
     }
     /** The sources' icons: at once, not only with a sync, as Settings shows them before the first one. */
     private fun fetchLogos() = scope.launch { quietly { sync.logos(catalog) } }
@@ -363,10 +366,21 @@ class App(val platform: Platform) {
     /** Has something to read, or is on. */
     fun offered(x: Site) = x.articles > 0 || x.listed > 0 || x.importing || x.id in settings.sites
 
-    fun turn(ids: List<String>, on: Boolean, quiet: Boolean = false) {
+    private var telling: Job? = null
+    /** Several ticked one after the other: told once. */
+    private fun tellSoon() { telling?.cancel(); telling = scope.launch { delay(1000); restore.tell() } }
+
+    /** What another device has, here: [off] go as when turned off by hand; [more] are on, and brought by [bring]. */
+    suspend fun swap(more: List<String>, off: List<String>) {
+        if (off.isNotEmpty()) turn(off, false, quiet = true).join()
+        if (more.isNotEmpty()) { settings = settings.copy(sites = (settings.sites + more).distinct()); store.saveSettings(settings); tellSoon() }
+    }
+    fun bring(ids: List<String>) = bringSoon(ids.filter { it in settings.sites })
+
+    fun turn(ids: List<String>, on: Boolean, quiet: Boolean = false): Job {
         val s = if (on) (settings.sites + ids).distinct() else settings.sites - ids.toSet()
-        settings = settings.copy(sites = s)
-        scope.launch {
+        settings = settings.copy(sites = s); tellSoon()
+        return scope.launch {
             store.saveSettings(settings)
             if (on) bringSoon(ids) else {
                 waiting -= ids.toSet(); importing -= ids.toSet()
@@ -477,7 +491,7 @@ class App(val platform: Platform) {
     }
     /** Another server: everything of the old one goes. */
     fun leaveServer() = scope.launch {
-        waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget(); reads.forget()
+        waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget(); reads.forget(); stars.forget(); restore.forget()
         for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
         user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null; goodSync = null
@@ -498,7 +512,7 @@ class App(val platform: Platform) {
         edit({ if (it.id in set) it.copy(read = read) else it }) { reads.set(ids, read, user?.id); scope.launch { reads.send(user?.id) } }
     }
     fun setStarred(id: String, on: Boolean) {
-        edit({ if (it.id == id) it.copy(starred = on) else it }) { store.setStarred(id, on) }
+        edit({ if (it.id == id) it.copy(starred = on) else it }) { stars.set(listOf(id), on, user?.id); scope.launch { stars.send(user?.id) } }
     }
     /** What the chip and source chosen show. */
     fun shown(list: List<Item> = items, read: Boolean = withRead): List<Item> {
@@ -563,7 +577,7 @@ class App(val platform: Platform) {
         val here = m.url?.let { store.has(it) } == true
         val source = if (here) store.file(m.url!!).toString() else {
             if (platform.connection() == Connection.OFFLINE) { say(t("Connect to the internet to download")); return }
-            m.url?.let(api::url) ?: m.streamUrl ?: return
+            m.url?.takeIf { !item.article.later }?.let(api::url) ?: m.streamUrl ?: return
         }
         val art = item.article.image?.let { if (store.has(it)) store.file(it).toString() else null }
         player.play(item, source, art, siteName(item.article.siteId), positionOf(item).takeIf { it > 5 && it < (m.duration ?: 1e9) - 10 } ?: 0.0)

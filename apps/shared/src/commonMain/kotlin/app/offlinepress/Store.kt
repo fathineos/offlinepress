@@ -88,12 +88,12 @@ class Store(private val dir: Path) {
         query("SELECT $columns, content FROM articles WHERE id = ?", id) { s -> item(s).let { it.copy(article = it.article.copy(content = s.getText(9))) } }.firstOrNull()
     }
     /** Those of [list] that weren't here. A text or picture the server corrected replaces ours; what was read or starred stays. */
-    suspend fun add(list: List<Article>, /** New ones among these come as read. */ read: Set<String> = emptySet()): List<Article> = change {
+    suspend fun add(list: List<Article>, /** New ones among these come as read, or starred. */ read: Set<String> = emptySet(), starred: Set<String> = emptySet(), /** New episodes wait to be asked for. */ noFiles: Boolean = false): List<Article> = change {
         list.filter { a ->
             weights -= a.id
             val old = query("SELECT row, content FROM articles WHERE id = ?", a.id) { it.getText(0) to it.getText(1) }.firstOrNull()
             val row = json.encodeToString(a.copy(content = null)); val content = a.content ?: ""
-            if (old == null) run("INSERT INTO articles (id, site, published, fetched, row, content, read) VALUES (?, ?, ?, ?, ?, ?, ?)", a.id, a.siteId, a.publishedAt, a.fetchedAt, row, content, a.id in read)
+            if (old == null) run("INSERT INTO articles (id, site, published, fetched, row, content, read, starred, file_deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", a.id, a.siteId, a.publishedAt, a.fetchedAt, row, content, a.id in read, a.id in starred, noFiles && a.media != null)
             else if (old.second != content || old.first != row) run("UPDATE articles SET row = ?, content = ?, pictures = 0 WHERE id = ?", row, content, a.id)
             old == null
         }
@@ -104,8 +104,10 @@ class Store(private val dir: Path) {
     suspend fun setWhole(a: Article) { add(listOf(a)); change { run("UPDATE articles SET whole = 1, whole_tried = ? WHERE id = ?", now(), a.id) } }
     /** Tried, and only its start can be had. */
     suspend fun setWholeTried(id: String, at: Long = now()) = change { run("UPDATE articles SET whole_tried = ? WHERE id = ?", at, id) }
-    suspend fun setRead(ids: Collection<String>, read: Boolean) = quiet { ids.forEach { run("UPDATE articles SET read = ? WHERE id = ?", read, it) } }
-    suspend fun setStarred(id: String, starred: Boolean) = quiet { run("UPDATE articles SET starred = ? WHERE id = ?", starred, id) }
+    /** [field]: "read" or "starred". */
+    suspend fun mark(field: String, ids: Collection<String>, on: Boolean) = quiet { ids.forEach { run("UPDATE articles SET $field = ? WHERE id = ?", on, it) } }
+    suspend fun setRead(ids: Collection<String>, read: Boolean) = mark("read", ids, read)
+    suspend fun setStarred(id: String, starred: Boolean) = mark("starred", listOf(id), starred)
     /** Where it stopped playing. Quiet: the lists don't show it. */
     suspend fun setPosition(id: String, position: Double, finished: Boolean) = use {
         run("UPDATE articles SET position = ?, finished = max(finished, ?) WHERE id = ?", position, finished, id)

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.offlinepress.*
@@ -149,10 +150,10 @@ private fun dayLabel(app: App, day: Long): String {
         Text(label, Modifier.padding(top = 2.dp), color = if (on) c.ink else c.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (on) FontWeight.Bold else null)
     }
 
-@Composable fun Face(app: App, id: String) {
+@Composable fun Face(app: App, id: String, size: TextUnit = 17.sp) {
     val site = app.site(id); val logo = remember(site?.logo, app.logos, app.files) { site?.logo?.takeIf { app.store.has(it) } }
     if (logo != null) coil3.compose.AsyncImage(app.store.file(logo), null, Modifier.fillMaxSize().clip(CircleShape))
-    else Box(Modifier.fillMaxSize().background(faceColor(id)), Alignment.Center) { Text(initials(site?.label ?: id), color = Color.White, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+    else Box(Modifier.fillMaxSize().background(faceColor(id)), Alignment.Center) { Text(initials(site?.label ?: id), color = Color.White, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = size) }
 }
 
 @Composable private fun Row(app: App, i: Item) {

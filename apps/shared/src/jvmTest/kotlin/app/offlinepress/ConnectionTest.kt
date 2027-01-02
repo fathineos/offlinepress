@@ -48,6 +48,19 @@ class ConnectionTest {
         assertEquals(emptyList(), parts(), "nothing half done is left")
     }
 
+    /** Stars brought back, the line lost after the first 25: those stay, and the rest come when asked again. On another network midway: all. */
+    @Test fun lostWhileStarsComeBack() = test(listOf("morning")) {
+        api.login("lost-stars@example.com", "en"); val me = api.me().user!!.id
+        val some = api.batch(mapOf("morning" to 0L, "evening" to 0L)).sites.values.flatMap { it.articles }.map { it.id }; assertTrue(some.size >= 10)
+        api.marks("stars", "starred", me, 0, some.associateWith { Mark(true, now()) }); val all = some.take(5) + List(20) { "unknown$it" } + some.drop(5)
+        whenAsked("stars/articles", 2) { lose() }
+        assertFails { sync.restoreStars(all) }; assertEquals(some.take(5).toSet(), store.items().map { it.id }.toSet()); assertTrue(store.items().all { it.starred && it.read }); assertNull(sync.progress.value)
+        back(); val left = api.restorable().stars.filter { id -> store.items().none { it.id == id } }; assertEquals(some.size - 5, left.size)
+        whenAsked("stars/articles") { change(CELLULAR) }; assertEquals(left.size to 0, sync.restoreStars(left)); assertEquals(some.size, store.items().size)
+        // Its pictures lost: the articles are here all the same, and the next sync brings those, also of a source that is off.
+        store.delete(some); store.collectGarbage(); desk.net = WIFI; whenAsked("/img/") { lose() }; assertEquals(some.size, sync.restoreStars(some).first)
+        back(); trySync(); assertEquals(emptyList(), store.items().flatMap { picturesOf(store.item(it.id)!!.article) }.distinct().filter { !store.has(it) }, "pictures missing")
+    }
     @Test fun lostWhileAskingForArticles() = test(listOf("morning", "evening")) {
         whenAsked("articles/batch") { lose() }
         assertTrue(trySync().errors.isNotEmpty()); assertTrue(store.items().isEmpty()); assertNull(store.meta("lastSync"), "not said to be synced")

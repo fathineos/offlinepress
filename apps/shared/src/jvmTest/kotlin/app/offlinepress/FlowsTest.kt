@@ -66,8 +66,65 @@ class FlowsTest {
             } finally { app.scope.cancel(); scene.close(); stand?.stop(0); language = "en"; FileSystem.SYSTEM.deleteRecursively(dir) }
         }
     }
+    private val LISTED = "000000000000000000000a00" // an episode of Test Talks that the server only lists
     private fun of(site: String) = app.items.filter { it.article.siteId == site }
     private fun item(id: String) = app.items.first { it.id == id }
+
+    /** The account's other device, with [sites] on: one of [star]'s starred there, and an episode the server only lists. The one starred. */
+    private suspend fun otherDevice(email: String, sites: List<String>, star: String): String = withContext(Dispatchers.Default) {
+        val there = Files.createTempDirectory("op").toFile().toOkioPath(); val store = Store(there); val api = Api(io.ktor.client.engine.okhttp.OkHttp, store).apply { base = System.getenv("OP_TEST_SERVER") }
+        try {
+            api.login(email, "en"); val me = api.me().user!!.id
+            val id = api.batch(mapOf(star to 0L)).sites[star]!!.articles.first { it.image != null }.id
+            api.marks("stars", "starred", me, 0, mapOf(id to Mark(true, now()), LISTED to Mark(true, now()))); api.mySources(me, sites); id
+        } finally { FileSystem.SYSTEM.deleteRecursively(there) }
+    }
+    private suspend fun signIn(email: String) { assertNull(app.login(email)); until("signed in") { app.user != null }; delay(600); app.note = null }
+    private suspend fun look() { app.home(); draw(); app.go(Screen.Options); until("something to restore") { seen("Restore sources") }; press("Restore sources"); until("the choices") { app.restore.open && !app.restore.busy }; draw() }
+
+    @Test fun restoreMerges() = test("talks", change = { copy(syncEvery = 0) }) {
+        app.go(Screen.Options); delay(500); assertFalse(seen("Restore sources"), "not signed in"); app.home()
+        val star = otherDevice("app-merge@example.com", listOf("evening", "morning"), "evening")
+        signIn("app-merge@example.com"); assertNull(app.note, "it has sources: not offered")
+        look(); for (w in listOf("2 sources", "Will be turned on (2)", "Morning Paper", "Turned off by Overwrite (1)", "Turns off 1 source")) assertTrue(seen(w), "$w in ${words()}")
+        shot("60-restore"); press("Hide sources"); assertFalse(seen("Will be turned on")); press("Show sources"); assertTrue(seen("Will be turned on"))
+        language = "el"; app.save(app.settings.copy(language = "el")); shot("61-restore-greek"); app.save(app.settings.copy(language = "en", theme = "dark")); shot("62-restore-dark"); app.save(app.settings.copy(theme = "light")); draw()
+        // The stars alone: no source changes.
+        press("Sync 2 missing stars"); until("the stars") { app.note?.text == "2 starred articles are back" }; assertEquals(listOf("talks"), app.settings.sites)
+        until("listed") { app.items.any { it.id == star } && app.items.any { it.id == LISTED } }
+        item(star).let { assertTrue(it.starred && it.read); assertTrue(app.store.has(it.article.image!!), "with its picture") }
+        item(LISTED).let { assertTrue(it.starred && it.article.later && it.fileDeleted) }
+        look(); assertFalse(seen("missing star"))
+        press("Merge"); until("said") { app.note?.text == "Turned on 2 sources" }; assertEquals(setOf("talks", "evening", "morning"), app.store.settings().sites.toSet())
+        until("brought") { app.progress == null && app.items.map { it.article.siteId }.toSet().containsAll(listOf("morning", "evening")) }; assertTrue(item(star).starred)
+        // Its list still has less than this one: it can be looked at, with nothing to turn on.
+        look(); assertFalse(seen("Merge")); assertTrue(seen("Turns off 1 source"))
+        // The episode the server has to get first: asked for from its page, not by a sync.
+        assertFalse(app.store.has(item(LISTED).article.media!!.url!!)); app.home(); app.go(Screen.Read(LISTED)); draw(); assertTrue(seen("Download to play offline")); assertNull(app.picks.states[LISTED])
+        shot("63-restored-episode"); press("Download to play offline"); until("asked for") { app.picks.states[LISTED] != null }
+    }
+    @Test fun restoreOverwrites() = test("talks", "morning") {
+        val keep = of("morning").first().id; app.setStarred(keep, true); delay(200)
+        val star = otherDevice("app-over@example.com", listOf("evening", "talks"), "evening"); signIn("app-over@example.com"); look()
+        press("Overwrite"); until("asked") { seen("Turn off Morning Paper?") }; shot("64-overwrite"); press("Cancel"); assertEquals(setOf("talks", "morning"), app.settings.sites.toSet(), "said no: nothing changed")
+        press("Overwrite"); until("asked") { seen("Turn off Morning Paper?") }; press("Continue"); until("said") { app.note?.text?.startsWith("Turned on 1 source · Turned off 1 source · 2 starred") == true }; shot("65-overwritten")
+        assertEquals(setOf("evening", "talks"), app.store.settings().sites.toSet())
+        until("brought") { app.progress == null && of("evening").size > 1 }; assertEquals(listOf(keep), of("morning").map { it.id }, "only the starred one stays"); assertTrue(item(star).starred)
+        // The same as there, and no star missing: its part is gone. A star missing again: back.
+        app.home(); app.go(Screen.Options); delay(500); draw(); assertFalse(seen("Restore sources"))
+        app.store.delete(listOf(star)); app.home(); draw(); app.go(Screen.Options); until("back") { seen("Restore sources") }
+    }
+    @Test fun restoreOfferedOnANewDevice() = test {
+        otherDevice("app-new@example.com", listOf("morning"), "morning"); otherDevice("app-new@example.com", listOf("talks", "evening"), "evening")
+        assertNull(app.login("app-new@example.com")); until("offered") { app.note?.text == "You have sources on another device." }; shot("66-restore-offer")
+        press("RESTORE"); until("open") { app.restore.open }; draw(); assertEquals(2, app.restore.found!!.lists.size); assertFalse(seen("Overwrite"), "nothing here to turn off"); shot("67-restore-two")
+        press("1 source"); assertEquals(listOf("morning"), app.restore.list?.sites); assertTrue(seen("Turns on 1 more source"))
+        // No connection: says so, and changes nothing. Not there then.
+        desk.net = Connection.OFFLINE; press("Merge"); assertEquals("Restoring needs a connection.", app.note?.text); assertEquals(emptyList(), app.settings.sites)
+        app.home(); draw(); app.go(Screen.Options); delay(300); draw(); assertFalse(seen("Restore sources")); desk.net = Connection.WIFI
+        look(); press("1 source"); press("Merge"); until("on") { app.settings.sites == listOf("morning") && app.progress == null && of("morning").size > 1 }
+        app.note = null; app.refresh().join(); delay(300); assertNull(app.note, "not offered again")
+    }
 
     @Test fun theList() = test("morning", "evening", "talks") {
         val first = app.shown().first()

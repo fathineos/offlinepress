@@ -88,6 +88,7 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
 
     private suspend fun bring(a: Article) {
         val settings = store.settings()
+        val was = store.item(a.id)?.fileDeleted == true // listed without its file, as a star brought back
         val new = store.addPicked(a)
         if (new) scope.launch { runCatching { api.saved(listOf(a.id)) } }
         states[a.id] = Pick(Pick.State.DOWNLOADING, size = a.media?.size(settings.quality) ?: 0)
@@ -103,7 +104,7 @@ class Picks(private val scope: CoroutineScope, private val api: Api, private val
         } catch (e: CancellationException) {
             file.cancel()
             // Not wanted after all: it isn't left behind without its file.
-            withContext(NonCancellable) { runCatching { file.join() }; if (new) { store.delete(listOf(a.id)); store.collectGarbage() } }
+            withContext(NonCancellable) { runCatching { file.join() }; if (new) { store.delete(listOf(a.id)); store.collectGarbage() } else if (was) store.setFileDeleted(a.id, true) }
             states.remove(a.id)
             currentCoroutineContext().ensureActive() // only this one was dropped: on to the next
         } catch (e: Exception) {

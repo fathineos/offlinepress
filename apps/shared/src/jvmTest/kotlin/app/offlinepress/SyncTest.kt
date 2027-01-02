@@ -143,25 +143,44 @@ class SyncTest {
     }
     /** Read on one device of the account, read on the other: what's there already, and what comes with a sync. */
     @Test fun readsFollowTheAccount() = test(listOf("morning")) {
-        val reads = Reads(api, store); sync.run(); val (a, b, c) = store.items().map { it.id }
+        val reads = Marks.reads(api, store); sync.run(); val (a, b, c) = store.items().map { it.id }
         suspend fun read(s: Store) = s.items().filter { it.read }.map { it.id }.toSet()
         store.setRead(listOf(a), true); reads.send(null); assertNull(store.meta("readsToSend"), "not signed in: sent, to be counted")
         // With no connection it waits; then signed in, all of it is the account's.
         val on = api.base; api.base = "http://127.0.0.1:9/"; reads.set(listOf(b), true, null); reads.send(null); assertNotNull(store.meta("readsToSend")); api.base = on
-        reads.set(listOf(b), false, null); reads.send(null); assertNull(store.meta("readsToSend")); assertNull(api.reads(null, 0, emptyMap()))
+        reads.set(listOf(b), false, null); reads.send(null); assertNull(store.meta("readsToSend")); assertNull(api.marks("reads", "read", null, 0, emptyMap()))
         api.login("reads@example.com", "en"); val me = api.me().user!!.id; reads.send(me); assertNull(store.meta("readsToSend"))
         val dir2 = Files.createTempDirectory("op").toFile().toOkioPath(); val store2 = Store(dir2); val api2 = Api(OkHttp, store2).apply { base = api.base }
         try {
             api2.login("reads@example.com", "en"); store2.saveSettings(Settings(sites = listOf("morning"))); Sync(api2, store2, desk).run()
             assertEquals(setOf(a), read(store2), "comes as read")
-            val there = Reads(api2, store2); there.send(me)
+            val there = Marks.reads(api2, store2); there.send(me)
             reads.set(listOf(b), true, me); reads.send(me); val before = store2.changes.value; there.send(me); assertEquals(setOf(a, b), read(store2)); assertTrue(store2.changes.value > before, "the lists hear of it")
             there.set(listOf(b), false, me); there.send(me); reads.send(me); assertEquals(setOf(a), read(store))
             // Without a line it waits; the later of the two stays.
             val at = api.base; api.base = "http://127.0.0.1:9/"; reads.set(listOf(c), true, me); reads.send(me); assertNotNull(store.meta("readsToSend")); delay(5)
             there.set(listOf(c), true, me); there.set(listOf(c), false, me); there.send(me); api.base = at; reads.send(me); assertEquals(setOf(a), read(store)); assertNull(store.meta("readsToSend"))
             // Another account here: what this one read isn't sent as its own.
-            api.login("reads2@example.com", "en"); val second = api.me().user!!.id; reads.send(second); assertEquals(emptyMap(), api.reads(second, 0, emptyMap())!!.reads)
+            api.login("reads2@example.com", "en"); val second = api.me().user!!.id; reads.send(second); assertEquals(emptyMap(), api.marks("reads", "read", second, 0, emptyMap())!!.reads)
+        } finally { FileSystem.SYSTEM.deleteRecursively(dir2) }
+    }
+    /** Starred on one device of the account, starred on the other; without an account they wait here. */
+    @Test fun starsFollowTheAccount() = test(listOf("morning")) {
+        val stars = Marks.stars(api, store); sync.run(); val (a, b, c) = store.items().map { it.id }
+        suspend fun starred(s: Store) = s.items().filter { it.starred }.map { it.id }.toSet()
+        store.setStarred(a, true); stars.send(null); stars.set(listOf(b), true, null); stars.send(null); assertNotNull(store.meta("starsToSend"), "not signed in: nothing goes")
+        api.login("stars@example.com", "en"); val me = api.me().user!!.id
+        // No connection: it waits.
+        val on = api.base; api.base = "http://127.0.0.1:9/"; stars.send(me); assertNotNull(store.meta("starsToSend")); api.base = on
+        stars.send(me); assertNull(store.meta("starsToSend"))
+        val dir2 = Files.createTempDirectory("op").toFile().toOkioPath(); val store2 = Store(dir2); val api2 = Api(OkHttp, store2).apply { base = api.base }
+        try {
+            api2.login("stars@example.com", "en"); store2.saveSettings(Settings(sites = listOf("morning"))); Sync(api2, store2, desk).run()
+            assertEquals(setOf(a, b), starred(store2), "come with their star")
+            val there = Marks.stars(api2, store2); there.send(me); there.set(listOf(a), false, me); there.set(listOf(c), true, me); there.send(me)
+            stars.send(me); assertEquals(setOf(b, c), starred(store))
+            // Another account here: this one's stars aren't sent as its own.
+            api.login("stars2@example.com", "en"); val second = api.me().user!!.id; stars.send(second); assertEquals(emptyMap(), api.marks("stars", "starred", second, 0, emptyMap())!!.stars)
         } finally { FileSystem.SYSTEM.deleteRecursively(dir2) }
     }
     @Test fun sizes() = test(listOf("morning", "talks")) {

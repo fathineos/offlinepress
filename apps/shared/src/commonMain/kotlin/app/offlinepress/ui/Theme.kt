@@ -52,6 +52,7 @@ object Icons {
     val share = line("M12 14.5V3.5M7.5 8L12 3.5 16.5 8M6 11.5H5v8h14v-8h-1")
     val search = line("M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0 -13M15.5 15.5L20.5 20.5")
     val sync = line("M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3v4.5H14M5.5 21v-4.5H10")
+    val restore = line("M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4.5h4.5")
     val stop = line("M7 7h10v10H7z")
     val settings = line("M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0")
     val up = line("M7.5 10.5l3.6-6.8a1.9 1.9 0 0 1 3.3 1.6l-1 4.2h5.2a2 2 0 0 1 2 2.4l-1.3 6.2a2 2 0 0 1-2 1.6H7.5zM3.5 10.5h4v9.2h-4z")

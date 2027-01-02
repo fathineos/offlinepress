@@ -142,15 +142,17 @@ private fun heightOf(b: Block, scale: Float, load: Boolean) = when (b) {
 }
 
 /** The player: from the device when its file is here, else from the server. */
-@Composable private fun Media(app: App, item: Item, stored: Boolean, load: Boolean) {
+@Composable private fun Media(app: App, item: Item, kept: Boolean, load: Boolean) {
     val m = item.article.media ?: return
+    val stored = kept && !item.article.later // later: the server gets it first, as one never here
+    val there = m.streamUrl != null || (m.url != null && !item.article.later)
     val now by app.player.state.collectAsState()
     val mine = now.id == item.id && !now.ended
     val here = m.url?.let { app.store.has(it) } == true
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         if (m.isVideo && mine) VideoSurface(app.player, Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(12.dp)), false) { app.fullscreen = it }
         else item.article.image?.let { Picture(app, it, Modifier.fillMaxWidth().then(if (m.isVideo) Modifier.aspectRatio(16 / 9f) else Modifier.heightIn(max = 260.dp)).clip(RoundedCornerShape(12.dp)), load = load) }
-        if (m.url != null || m.streamUrl != null) Controls(app, item, m, mine, now)
+        if (there) Controls(app, item, m, mine, now)
         when {
             mine && now.error -> Hint(t("It could not be played."), color = c.accent)
             here -> Hint(t("✓ Saved on this device"))
@@ -158,7 +160,7 @@ private fun heightOf(b: Block, scale: Float, load: Boolean) = when (b) {
             stored && m.url != null -> { val label = t("Download to play offline") + " · " + mb(m.size(app.settings.quality)); if (item.id in app.fetching) Hint(label) else Link(label) { app.fetch(item) } }
             // Not on the device: chosen from here, as from its show's list. How far it is: in the pop-up bar.
             !stored -> {
-                if (m.url == null && m.streamUrl == null) Hint(t("This one plays once it is downloaded."))
+                if (!there) Hint(t("This one plays once it is downloaded."))
                 val pick = app.picks.states[item.id]
                 if (pick != null && pick.state != Pick.State.FAILED) Link(t("Cancel")) { app.picks.drop(listOf(item.id)) }
                 else {

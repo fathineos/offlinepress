@@ -43,6 +43,7 @@ data class Article(
     val id: String, val siteId: String, val title: String = "", val slug: String? = null, val url: String? = null,
     val byline: String? = null, val excerpt: String? = null, val content: String? = null, val image: String? = null,
     val lang: String? = null, val wordCount: Int? = null, val publishedAt: Long = 0, val fetchedAt: Long = 0, val media: Media? = null,
+    /** A starred episode brought back, that the server only lists: it gets it first, when asked for. */ val later: Boolean = false,
 ) {
     val kind get() = when { media == null -> "news"; media.isVideo -> "video"; else -> "podcast" }
     val minutes get() = maxOf(1, ((wordCount ?: 0) + 100) / 200)
@@ -72,7 +73,7 @@ data class Settings(
 
 @Serializable data class SitesAnswer(val sites: List<Site> = emptyList(), val moved: Map<String, String> = emptyMap())
 @Serializable data class BatchPage(val articles: List<Article> = emptyList(), val more: Boolean = false, val cursor: Long = 0, val error: String? = null)
-@Serializable data class BatchAnswer(val sites: Map<String, BatchPage> = emptyMap(), /** Those read on another device of the account. */ val read: Set<String> = emptySet())
+@Serializable data class BatchAnswer(val sites: Map<String, BatchPage> = emptyMap(), /** Those read, or starred, on another device of the account. */ val read: Set<String> = emptySet(), val starred: Set<String> = emptySet())
 @Serializable data class TurnAnswer(val state: String = "", val position: Int = 0, val waitSeconds: Int? = null)
 @Serializable data class SearchAnswer(val sites: List<String> = emptyList(), val articles: List<Article> = emptyList(), val episodes: List<Article> = emptyList())
 @Serializable data class ArticleAnswer(val article: Article)
@@ -87,8 +88,13 @@ data class Settings(
 
 /** 1 for 👍, -1 for 👎, 0 taken back (until the server knows). */
 @Serializable data class Vote(val vote: Int, val at: Long = 0, val sent: Boolean = false)
-@Serializable data class ReadMark(val read: Boolean, val at: Long)
-@Serializable data class ReadsAnswer(val user: String, val at: Long, val reads: Map<String, Int> = emptyMap())
+/** Read or not, starred or not, since [at]. */
+@Serializable data class Mark(@SerialName("read") val on: Boolean, val at: Long)
+@Serializable data class MarksAnswer(val user: String, val at: Long, val reads: Map<String, Int> = emptyMap(), val stars: Map<String, Int> = emptyMap()) { fun of(name: String) = if (name == "stars") stars else reads }
+/** What the account can bring back here: the sources its other devices have on ([Restorable.gone]: how many aren't offered any more), and all it starred. */
+@Serializable data class RestoreAnswer(val lists: List<Restorable> = emptyList(), val stars: List<String> = emptyList())
+@Serializable data class Restorable(val kind: String = "web", val at: Long = 0, val sites: List<String> = emptyList(), val gone: Int = 0)
+@Serializable data class StarredAnswer(val articles: List<Article> = emptyList(), val gone: List<String> = emptyList())
 @Serializable data class VotesAnswer(val user: String, val votes: Map<String, Int> = emptyMap())
 @Serializable data class Recommended(val id: String, val up: Int = 0, val down: Int = 0)
 @Serializable data class RecommendedAnswer(val items: List<Recommended> = emptyList())

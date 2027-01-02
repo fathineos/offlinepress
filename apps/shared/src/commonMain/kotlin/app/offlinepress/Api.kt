@@ -83,12 +83,20 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
     suspend fun vote(votes: Map<String, Vote>): VotesAnswer? = post("api/votes", buildJsonObject {
         putJsonArray("votes") { votes.forEach { (id, v) -> addJsonObject { put("id", id); put("vote", v.vote); put("ago", if (v.at > 0) maxOf(0, now() - v.at) else 0) } } }
     }).takeIf { it.isNotBlank() }?.let { json.decodeFromString(it) }
-    /** What was read here, or marked unread; the answer: what changed on the account's devices since [since]. */
-    /** [user]: whose they are; null: not signed in, only to be counted. Answers what the account read, else null. */
-    suspend fun reads(user: String?, since: Long, marks: Map<String, ReadMark>): ReadsAnswer? = post("api/reads", buildJsonObject {
+    /**
+     * [name], "reads" or "stars": what was marked here; the answer: what changed on the account's devices since [since].
+     * [user]: whose they are; null: not signed in, reads only to be counted, and no answer.
+     */
+    suspend fun marks(name: String, field: String, user: String?, since: Long, marks: Map<String, Mark>): MarksAnswer? = post("api/$name", buildJsonObject {
         put("user", user); put("since", since)
-        putJsonArray("reads") { marks.forEach { (id, m) -> addJsonObject { put("id", id); put("read", m.read); put("ago", maxOf(0, now() - m.at)) } } }
+        putJsonArray(name) { marks.forEach { (id, m) -> addJsonObject { put("id", id); put(field, m.on); put("ago", maxOf(0, now() - m.at)) } } }
     }).ifEmpty { null }?.let { json.decodeFromString(it) }
+
+    /** The sources that are on here, for the account's other devices. */
+    suspend fun mySources(user: String, sites: List<String>) { post("api/my-sources", buildJsonObject { put("user", user); put("kind", "android"); putJsonArray("sites") { sites.forEach { add(it) } } }) }
+    suspend fun restorable(): RestoreAnswer = json.decodeFromString(get("api/restore"))
+    /** Articles the account starred, whole; 25 at a time. */
+    suspend fun starred(ids: List<String>): StarredAnswer = json.decodeFromString(post("api/stars/articles", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } }))
     suspend fun recommended(): List<Recommended> = json.decodeFromString<RecommendedAnswer>(get("api/recommended", device = false)).items
 
     /** Every episode a show has; `listing` while the server is still reading them. */

@@ -144,10 +144,14 @@ There is also an **Android app**: its APK is on the [releases page](https://gith
   the longest *Keep articles for*. The admin area counts them (today, 7 days, 30 days), the people, an account once, and how many of each source by day.
 - **Stars** go the same way when signed in (`POST /api/stars`, table `stars`), and are kept until unstarred; the archive keeps
   starred articles past `ARCHIVE_DAYS`. Without an account they stay on the device, and go to the account on signing in.
-- **Restore sources** (Settings, under the account, only when there is something to restore): each signed-in device tells the server which sources it has on
-  (`device_sources`, one list per device, gone a year after the device was last used; an empty list replaces nothing). Another
-  device picks one of them: *Merge* adds its sources, *Overwrite* leaves only those, after asking. The starred articles missing
-  there come back too, as read, episodes without their file; stars are never removed. A device signed in with no sources is offered it.
+- **Restore sources** (*Settings*, under the account): each signed-in device tells the server which sources it has on (`device_sources`, one
+  list per device, deleted a year after the device was last used; an empty list replaces nothing). On another device of the account:
+  - It shows only when there is something to restore: a list that differs from this device's, or starred articles missing here. Not offline.
+  - Each list shows when it last changed and all its sources, grouped: *Will be turned on*, *Already on*, *Turned off by Overwrite*. With several devices, one is chosen.
+  - *Merge* turns on its sources and keeps the ones here. *Overwrite* leaves only its sources, after asking: what the others downloaded here is deleted, except starred articles.
+  - Both bring back the missing starred articles too; *Sync missing stars* brings only those. They come as read, with their pictures; episodes without their file, until you download it. No star is ever removed.
+  - If the connection drops, what came stays, and *Try again* brings the rest.
+  - A device signed in with no sources is offered it in the pop-up bar, until closed.
 - **Sources with nothing on the server** (no articles, and for a podcast no listed episodes)
   are left out of the source list and search, unless turned on here.
 - **Language:** the app's own text is in Greek on a device set to Greek, English otherwise;
@@ -260,7 +264,7 @@ signed in, it shows the address and its first letter (also offline).
   only a hash of the cookie's token); the cookie is `HttpOnly`, `SameSite=Lax`, `Secure` over
   https, limited to the app's path, and lasts a year from its last use. Codes are hashed and
   kept a day. Votes, stars and what was read are shared
-  between the account's devices.
+  between the account's devices, and each can restore another's sources.
 - To turn it on, set `SMTP_URL` and `MAIL_FROM` in `.env` (and `PUBLIC_URL` if the link's
   address comes out wrong). Unset: no signing in. `SMTP_URL=log` writes the emails to the
   server log instead, for trying it locally. `NO_EXTERNAL` stops `fetch()`, not mail; staging
@@ -757,7 +761,7 @@ app, and asks for the server's address when first opened.
 - iPhone: the shared code compiles for it; the player, the background work and the Xcode project aren't written yet.
 
 It does what the web app does: sources (also your own) with the storage each needs, sync, reading, stars, 👍/👎 and
-Recommended, what you read on your other devices, search, podcasts and videos, picking episodes from a show's whole list, limited-access articles
+Recommended, what you read and starred on your other devices, *Restore sources*, search, podcasts and videos, picking episodes from a show's whole list, limited-access articles
 tried whole when opened, and signing in. The admin area is the web one,
 shown inside the app to the admin (*Settings → Admin area*), signed in only while it's open.
 
