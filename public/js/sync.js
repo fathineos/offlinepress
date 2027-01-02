@@ -325,7 +325,7 @@
           if (await images.match(url)) return;
           const r = await get(imageUrl(url, settings));
           if (r.ok) await images.put(url, r);
-        });
+        }).catch(() => {}); // the article is here all the same
       }
       onProgress(Math.min(ids.length, i + 25));
     }
