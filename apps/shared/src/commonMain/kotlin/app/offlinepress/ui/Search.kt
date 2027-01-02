@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,7 +37,7 @@ import kotlinx.coroutines.delay
         try { found = app.api.search(q.trim()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
     }
     val f = fold(q.trim()); val l = latin(q.trim())
-    val topics = if (topic != null) emptyList() else if (q.isBlank()) topicsOf(offered) else topicsLike(q, offered)
+    val topics = if (topic != null) emptyList() else if (q.isBlank() || q.trim() == "#") topicsOf(offered) else topicsLike(q, offered)
     val about = aboutIt(q, offered)
     val sources = remember(f, app.catalog, found) { if (f.isEmpty()) emptyList() else if (tag) offered.filter { it.id in about } else app.catalog.filter { s -> s.id in about || fold(s.name).contains(f) || latin(s.name).contains(l) || s.id in (found?.sites ?: emptyList()) } }
     val mine = remember(f, app.items) { if (topic != null) app.items.filter { it.article.siteId in about }.sortedByDescending { it.article.publishedAt ?: 0 }.take(50) else if (tag || f.length < 3) emptyList() else app.items.filter { fold(it.article.title).contains(f) }.take(50) }
@@ -51,7 +52,13 @@ import kotlinx.coroutines.delay
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp + sides(), end = 16.dp + sides(), bottom = 80.dp)) {
             if (topics.isNotEmpty()) {
                 item { Title(t("Topics")) }
-                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((x, n) in topics) Chip("${x.tag(language)} $n", false) { q = x.tag(language) } } }
+                item {
+                    val chips = @Composable { for ((x) in topics) Chip(x.tag(language), false) { q = x.tag(language) } }
+                    // One line to the edges; after a # alone, all of them at once.
+                    if (q.trim() == "#") FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+                    else Row(Modifier.layout { it, c -> val edge = 16.dp.roundToPx(); val w = c.maxWidth + 2 * edge; val p = it.measure(c.copy(minWidth = w, maxWidth = w)); layout(c.maxWidth, p.height) { p.place(-edge, 0) } }
+                        .horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { chips() }
+                }
             }
             if (sources.isNotEmpty()) {
                 item { Title(t("Sources")) }

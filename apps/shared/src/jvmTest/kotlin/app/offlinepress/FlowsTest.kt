@@ -351,6 +351,15 @@ class FlowsTest {
         }
     }
 
+    @Test fun manyTopicsAreOneLine() {
+        val ids = listOf("news", "politics", "economy", "culture", "science", "technology", "history", "music", "books", "satire")
+        val topics = ids.joinToString(",") { "{\"id\":\"$it\",\"en\":\"$it\",\"el\":\"$it\"}" }
+        test(answers = { path, _ -> if (path == "/api/sites") "{\"sites\":[{\"id\":\"morning\",\"name\":\"Morning Paper\",\"articles\":3,\"topics\":[$topics]}]}" else null }) {
+            val tops = { ids.mapNotNull { id -> nodes().firstOrNull { "#$id" in wordsOf(it) }?.positionInRoot?.y }.toSet().size }
+            press("Search"); until("them") { seen("#satire") }; draw(); assertEquals(1, tops()); shot("80-topics-line")
+            type("#"); until("all") { tops() > 1 }; shot("81-topics-all")
+        }
+    }
     /** By what they're about: a menu on the sources page, hashtags in search. */
     @Test fun topics() = test("morning") {
         val names = { app.catalog.map { it.name }.filter { n -> words().any { it.endsWith(n) } }.toSet() }
@@ -358,8 +367,9 @@ class FlowsTest {
         press("Topic ▾"); assertTrue(seen("#news (2)") && seen("#long_reads (1)") && seen("All topics")); shot("77-topics-menu"); press("#news (2)")
         until("both") { names() == setOf("Morning Paper", "Εσπερινά Νέα") }; press("Country"); press("Greece"); until("one") { names() == setOf("Εσπερινά Νέα") }
         press("#news ▾"); press("All topics"); press("Greece"); press("All countries"); type("μεγαλα"); until("by its Greek name") { names() == setOf("Morning Paper") }
-        app.home(); draw(); press("Search"); until("all of them") { seen("#news 2") && seen("#long_reads 1") }; shot("78-topics-search")
-        type("ειδ"); until("it") { seen("#news 2") && !seen("#long_reads") && seen("Εσπερινά Νέα") }; press("#news 2")
+        app.home(); draw(); press("Search"); until("all of them") { seen("#news") && seen("#long_reads") }; shot("78-topics-search")
+        type("#"); until("only them") { seen("#news") && seen("#long_reads") && !seen("Morning Paper") }; shot("78b-topics-all")
+        type("ειδ"); until("it") { seen("#news") && !seen("#long_reads") && seen("Εσπερινά Νέα") }; press("#news")
         until("its latest") { seen("On this device") && seen("On the server") && seen("Harbour bridge reopens") }; assertTrue(seen("Morning Paper") && seen("Εσπερινά Νέα")); shot("79-topics-one")
         type("#zzz"); until("nothing") { seen("Nothing found.") }
         // No connection: this device's articles, and it says so.

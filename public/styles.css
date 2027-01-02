@@ -736,8 +736,13 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .add-btn { flex: none; color: var(--ink); margin-right: -10px; }
 .add-btn:disabled { color: var(--ok); cursor: default; background: none; }
 
-/* Topics: all of them in search, and the admin's list to tick them in */
-.chips.topics { flex-wrap: wrap; overflow: visible; padding: 8px 0 4px; }
+/* Topics: a line of them in search, and the admin's list to tick them in */
+.chips.topics { margin: 0 -16px; padding: 8px 16px 4px; } /* one line, to the edges */
+.chips.topics.all { flex-wrap: wrap; }
+@media (hover: hover) and (pointer: fine) { /* a mouse can't swipe: a thin bar to pull */
+  .chips.topics:not(.all) { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; padding-bottom: 8px; }
+  .chips.topics:not(.all)::-webkit-scrollbar { display: block; }
+}
 .topic-pick { display: grid; gap: 4px; margin: 10px 0; }
 .topic-pick[inert] { opacity: .45; }
 .source-edit .topic-pick, .request .topic-pick { margin: 0; }

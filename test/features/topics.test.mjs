@@ -29,10 +29,10 @@ feature('topics: a menu on the sources page, with the country and the kind', asy
 feature('topics: all of them in search, then one’s sources and latest articles', { sources: ['morning'] }, async ({ page, go, shot, context }) => {
   await go('#/search');
   const chips = page.locator('.topics .chip'), input = page.locator('.search-input'), items = page.locator('.search-results .item');
-  assert.deepEqual(await chips.allInnerTexts(), ['#news2', '#long_reads1'].map((x) => x.replace(/(\d)$/, '$1')));
+  assert.deepEqual(await chips.allInnerTexts(), ['#news', '#long_reads']);
   await shot('topics-search');
   await input.fill('ειδ'); // its Greek name finds it too
-  assert.deepEqual((await chips.allInnerTexts()).map((x) => x.replace(/\W*\d$/, '')), ['#news']);
+  assert.deepEqual(await chips.allInnerTexts(), ['#news']);
   assert.deepEqual(await found(page), ['Morning Paper', 'Εσπερινά Νέα']);
   await chips.first().click();
   assert.equal(await input.inputValue(), '#news');
@@ -51,6 +51,28 @@ feature('topics: all of them in search, then one’s sources and latest articles
   await input.fill('#news'); await page.getByText('Offline: searching only').waitFor();
   assert.deepEqual([...new Set(await items.locator('.meta b').allInnerTexts())], ['Morning Paper']);
   await context.setOffline(false);
+});
+
+feature('topics: many are one line that scrolls; a # alone shows them all', async ({ page, go, shot }) => {
+  const more = ['politics', 'economy', 'culture', 'science', 'technology', 'history', 'music', 'books', 'satire', 'sports'];
+  await page.route('**/api/sites', async (r) => {
+    const res = await r.fetch(), j = await res.json();
+    j.sites.forEach((s, i) => s.topics.push(...more.slice(i * 2, i * 2 + 2).map((id) => ({ id, en: id, el: id }))));
+    return r.fulfill({ response: res, json: j });
+  });
+  await go('#/search'); // it asks for the list again, and shows what's new in it
+  const line = page.locator('.topics'), input = page.locator('.search-input');
+  const size = () => line.evaluate((e) => ({ rows: new Set([...e.children].map((c) => c.offsetTop)).size, runs: e.scrollWidth > e.clientWidth, left: e.getBoundingClientRect().left, right: innerWidth - e.getBoundingClientRect().right }));
+  await line.locator('.chip').nth(11).waitFor({ state: 'attached' });
+  assert.deepEqual(await size(), { rows: 1, runs: true, left: 0, right: 0 }, 'to the edges');
+  const last = line.locator('.chip').last();
+  await last.scrollIntoViewIfNeeded(); assert.ok((await last.boundingBox()).x < page.viewportSize().width, 'the last can be reached'); await line.evaluate((e) => { e.scrollLeft = 0; });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page itself doesn’t move sideways');
+  await shot('topics-line');
+  await input.fill('#');
+  assert.ok((await size()).rows > 1); assert.equal(await line.locator('.chip').count(), 12);
+  assert.deepEqual(await found(page), []); await page.waitForTimeout(700); assert.equal(await page.locator('.search-results > *').count(), 0);
+  await shot('topics-all');
 });
 
 feature('topics: in Greek', { locale: 'el-GR' }, async ({ page, go, shot }) => {

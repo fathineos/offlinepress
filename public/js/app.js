@@ -1497,6 +1497,7 @@ async function renderSearch() {
     const text = input.value.trim();
     sessionStorage.setItem('search', input.value);
     const mine = ++seq;
+    if (text === '#') { results.replaceChildren(); return; }
     if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < SEARCH_MIN) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least three letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.'))); return; }
     const topic = topicTyped(text);
     if (text.startsWith('#') && !topic) { results.replaceChildren(); return; } // one of those above, once it's pressed or typed whole
@@ -1525,9 +1526,10 @@ async function renderSearch() {
 
   /** The sources that match, or all of them: yours open on the home page, the others can be added. */
   function showSources() {
-    const text = input.value.trim(), found = matchSources(text);
-    const topics = topicTyped(text) ? [] : !text ? topicsOf(catalog.filter(available)) : topicsLike(text);
-    const chip = (x) => h('button', { class: 'chip', type: 'button', onclick: () => { input.value = hashtag(x); clearTimeout(timer); showSources(); run(); scrollTo(0, 0); } }, hashtag(x), h('small', {}, x.n));
+    const text = input.value.trim(), all = text === '#'; // all the topics at once, and nothing else
+    const found = all ? [] : matchSources(text);
+    const topics = topicTyped(text) ? [] : !text || all ? topicsOf(catalog.filter(available)) : topicsLike(text);
+    const chip = (x) => h('button', { class: 'chip', type: 'button', onclick: () => { input.value = hashtag(x); clearTimeout(timer); showSources(); run(); scrollTo(0, 0); } }, hashtag(x));
     const opener = (s) => h('button', { class: 'source-open', type: 'button', onclick: () => goToSource(s.id) }, ...face(s));
     const face = (s) => [sourceFace(s.id), h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name)), about(s) ? h('small', { lang: s.lang }, about(s)) : null)];
     const row = (s) => {
@@ -1548,7 +1550,7 @@ async function renderSearch() {
     };
     const group = (label, l) => (l.length ? [h('h2', { class: 'section-title' }, label), h('div', { class: 'panel' }, l.map(row))] : []);
     sources.replaceChildren(...(text ? [] : [HINT()]),
-      ...(topics.length ? [h('h2', { class: 'section-title' }, t('Topics')), h('div', { class: 'chips topics' }, topics.map(chip))] : []),
+      ...(topics.length ? [h('h2', { class: 'section-title' }, t('Topics')), h('div', { class: 'chips topics' + (all ? ' all' : '') }, topics.map(chip))] : []),
       ...group(t('Your sources'), found.filter((s) => added(s.id))), ...group(t('More sources'), found.filter((s) => !added(s.id))));
   }
 
@@ -1579,7 +1581,7 @@ async function renderSearch() {
   input.focus();
   if (selectSearch) input.select();
   selectSearch = false;
-  if (!catalog.length && await refreshCatalog() && input.isConnected) showSources();
+  if (await refreshCatalog() && input.isConnected) showSources(); // what's new since the last time
 }
 
 /**
