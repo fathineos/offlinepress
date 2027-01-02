@@ -71,12 +71,12 @@ class FlowsTest {
     private fun item(id: String) = app.items.first { it.id == id }
 
     /** The account's other device, with [sites] on: one of [star]'s starred there, and an episode the server only lists. The one starred. */
-    private suspend fun otherDevice(email: String, sites: List<String>, star: String): String = withContext(Dispatchers.Default) {
+    private suspend fun otherDevice(email: String, sites: List<String>, star: String, kind: String = "android"): String = withContext(Dispatchers.Default) {
         val there = Files.createTempDirectory("op").toFile().toOkioPath(); val store = Store(there); val api = Api(io.ktor.client.engine.okhttp.OkHttp, store).apply { base = System.getenv("OP_TEST_SERVER") }
         try {
             api.login(email, "en"); val me = api.me().user!!.id
             val id = api.batch(mapOf(star to 0L)).sites[star]!!.articles.first { it.image != null }.id
-            api.marks("stars", "starred", me, 0, mapOf(id to Mark(true, now()), LISTED to Mark(true, now()))); api.mySources(me, sites); id
+            api.marks("stars", "starred", me, 0, mapOf(id to Mark(true, now()), LISTED to Mark(true, now()))); api.mySources(me, sites, kind); id
         } finally { FileSystem.SYSTEM.deleteRecursively(there) }
     }
     private suspend fun signIn(email: String) { assertNull(app.login(email)); until("signed in") { app.user != null }; delay(600); app.note = null }
@@ -142,9 +142,11 @@ class FlowsTest {
         app.store.delete(listOf(star)); reopen(); until("back") { seen("Restore sources") }
     }
     @Test fun restoreOfferedOnANewDevice() = test {
-        otherDevice("app-new@example.com", listOf("morning"), "morning"); otherDevice("app-new@example.com", listOf("talks", "evening"), "evening")
+        // The latest from the app and from a browser; not the older one from the app.
+        otherDevice("app-new@example.com", listOf("morning", "talks", "evening"), "evening"); delay(20)
+        otherDevice("app-new@example.com", listOf("morning"), "morning"); otherDevice("app-new@example.com", listOf("talks", "evening"), "evening", "web")
         assertNull(app.login("app-new@example.com")); until("offered") { app.note?.text == "You have sources on another device." }; shot("66-restore-offer")
-        press("RESTORE"); until("open") { app.restore.open }; draw(); assertEquals(2, app.restore.found!!.lists.size); assertFalse(seen("Overwrite"), "nothing here to turn off"); shot("67-restore-two")
+        press("RESTORE"); until("open") { app.restore.open }; draw(); assertEquals(setOf(1, 2), app.restore.found!!.lists.map { it.sites.size }.toSet()); assertEquals(2, app.restore.found!!.lists.size); assertFalse(seen("Overwrite"), "nothing here to turn off"); shot("67-restore-two")
         press("1 source"); assertEquals(listOf("morning"), app.restore.list?.sites); assertTrue(seen("Turns on 1 more source"))
         // No connection: says so, and changes nothing. Not there then.
         desk.net = Connection.OFFLINE; press("Merge"); assertEquals("Restoring needs a connection.", app.note?.text); assertEquals(emptyList(), app.settings.sites)

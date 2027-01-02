@@ -6,7 +6,7 @@ const settled = (page) => until(page, async () => !OPSync.running && !document.q
 const list = (page) => page.evaluate(async () => (await OPDB.getSettings()).sites.slice().sort());
 const mine = (page) => page.evaluate(async () => (await OPDB.listArticles()).map((a) => ({ id: a.id, site: a.siteId, starred: !!a.starred, read: !!a.read, later: !!a.later, media: !!a.media })));
 /** The account's other device: signed in, synced, with an article of `star` starred. Its list is on the server. */
-async function other(app, email, sites, star) {
+async function other(app, email, sites, star, kind = 'web') {
   const d = await device(app, sites), p = d.page;
   await signIn(p, email); await p.evaluate(() => OPSync.run());
   const id = await p.evaluate(async (s) => { const a = (await OPDB.listArticles()).find((x) => x.siteId === s && x.image); await OPSync.setStarred([a.id], true); return a.id; }, star);
@@ -14,6 +14,10 @@ async function other(app, email, sites, star) {
     await OPSync.sendStars(); await OPSync.sendStars(); await OPSync.sendSites();
     await fetch('api/stars', { method: 'POST', body: JSON.stringify({ since: 0, stars: [{ id: e, starred: true }] }) });
   }, LISTED);
+  if (kind !== 'web') await p.evaluate(async (k) => { // as the app would say it
+    const user = (await OPDB.getMeta('account', null)).user.id, { sites: on } = await OPDB.getSettings();
+    await fetch('api/my-sources', { method: 'POST', headers: { 'content-type': 'application/json', 'x-op-device': await OPDB.getMeta('deviceId') }, body: JSON.stringify({ user, sites: on, kind: k }) });
+  }, kind);
   return { ...d, star: id };
 }
 
@@ -87,15 +91,16 @@ feature('restore: overwrite leaves only the other device\'s, after asking', { so
 
 feature('restore: offered on a new device, and a line lost midway', { line: true }, async (app) => {
   const { page, line, go, shot } = app;
+  const old = await other(app, 'restore-new@example.com', ['morning', 'evening', 'talks'], 'evening'); await old.close();
   const phone = await other(app, 'restore-new@example.com', ['morning', 'evening'], 'morning'); await phone.close();
-  // Another, with other sources: which one is asked.
-  const tablet = await other(app, 'restore-new@example.com', ['talks'], 'talks').catch(() => null); await tablet?.close();
+  // An older one from a browser isn't offered; one from the app is, and which of the two is asked.
+  const tablet = await other(app, 'restore-new@example.com', ['talks', 'morning'], 'morning', 'android'); await tablet.close();
   await signIn(page, 'restore-new@example.com');
   const offer = page.locator('.note-bar[data-kind=restore]'); await offer.waitFor(); await page.waitForTimeout(500); await shot('restore-offer');
   await offer.locator('.toast-action').click();
   const box = page.locator('.restore-box'); await box.locator('.row').first().waitFor();
-  if (tablet) assert.equal(await box.locator('input[type=radio]').count(), 2);
-  await box.locator('.restore-list', { hasText: '2 sources' }).click(); await shot('restore-two');
+  assert.equal(await box.locator('input[type=radio]').count(), 2);
+  await box.locator('.restore-list', { hasText: /Browser/ }).click(); await shot('restore-two');
   assert.equal(await box.locator('button', { hasText: 'Overwrite' }).count(), 0, 'nothing here to turn off');
   line.whenAsked = (x) => { if (x.includes('stars/articles')) line.cut(); };
   await box.locator('button', { hasText: 'Merge' }).click();

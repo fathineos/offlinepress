@@ -343,6 +343,13 @@ test('restore: the other devices\' sources and the stars, whole', async () => {
   assert.equal((await get('/api/restore')).status, 401);
   db.prepare('UPDATE device_sources SET sites = ? WHERE device = ?').run('["n1","left"]', 'rest-aaaa');
   assert.deepEqual(await lists(B), [{ kind: 'android', sites: ['n1'], gone: 1 }]);
+  // One from each kind: the last changed. Saying the same again doesn't make a list newer.
+  const C = { ...me, 'x-op-device': 'rest-cccc' }, D = { ...me, 'x-op-device': 'rest-dddd' }, later = () => new Promise((r) => setTimeout(r, 5));
+  await later(); await put(C, ['n2'], 'android'); await later(); await put(D, ['n1', 'n2'], 'web'); await later(); await put(A, ['n1'], 'android');
+  assert.deepEqual(await lists(B), [{ kind: 'android', sites: ['n1'], gone: 0 }, { kind: 'web', sites: ['n1', 'n2'], gone: 0 }]);
+  await later(); await put(C, ['n2'], 'android');
+  assert.deepEqual((await lists(B)).map((l) => l.sites), [['n1'], ['n1', 'n2']]);
+  assert.deepEqual((await lists(A)).map((l) => l.sites), [['n1', 'n2'], ['n2']], 'not its own: the one before it');
   // Starred ones, archived and only listed too; not what the account didn't star.
   db.prepare("INSERT OR IGNORE INTO episodes (id, site_id, title, published_at, item, seen_at) VALUES ('listed-two', 'show', 'Old two', 1, ?, ?)").run('{"enclosure":{"url":"https://show.example.org/2.mp3","type":"audio/mpeg"}}', NOW);
   await json(post('/api/stars', { since: 0, stars: [lakes, 'listed-two'].map((id) => ({ id, starred: true })) }, me));

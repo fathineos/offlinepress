@@ -146,8 +146,9 @@ There is also an **Android app**: its APK is on the [releases page](https://gith
   starred articles past `ARCHIVE_DAYS`. Without an account they stay on the device, and go to the account on signing in.
 - **Restore sources** (*Settings*, under the account): each signed-in device tells the server which sources it has on (`device_sources`, one
   list per device, deleted a year after the device was last used; an empty list replaces nothing). On another device of the account:
+  - At most two lists are offered: the last changed from a browser, and the last from the Android app.
   - It shows only when there is something to restore: a list that differs from this device's, or starred articles missing here. Not offline.
-  - Each list shows when it last changed and all its sources, grouped: *Will be turned on*, *Already on*, *Turned off by Overwrite*. With several devices, one is chosen.
+  - Each list shows when it last changed and all its sources, grouped: *Will be turned on*, *Already on*, *Turned off by Overwrite*. With two, one is chosen.
   - *Merge* turns on its sources and keeps the ones here. *Overwrite* leaves only its sources, after asking: what the others downloaded here is deleted, except starred articles.
   - Both bring back the missing starred articles too; *Sync missing stars* brings only those. They come as read, with their pictures; episodes without their file, until you download it. No star is ever removed.
   - If the connection drops, what came stays, and *Try again* brings the rest.
@@ -807,7 +808,7 @@ Phones update on their own time, so the API must keep serving older apps: add to
 - `POST /api/stars` `{user, since, stars: [{id, starred: true|false, ago}]}`: as `/api/reads`, signed in only. `POST /api/stars/articles` `{ids}` (25 at most):
   the whole articles of the account's stars, `later: true` for an episode the server only lists, and `gone`.
 - `POST /api/my-sources` `{user, sites, kind: 'web'|'android'}`: the sources this device has on. `GET /api/restore`: `{lists: [{kind, at, sites, gone}], stars: [ids]}`,
-  the lists of the account's other devices and all it starred.
+  the last changed list of the account's other devices from each kind, and all it starred.
 - `POST /api/reads` `{user, since, reads: [{id, read: true|false, ago}]}`: what was read or marked unread, at most 500, `ago` ms. Not signed in,
   `user` is null and the `x-op-device` header says whose it is, only to be counted (204). Signed in (`user`: the account's id; 401 if it isn't the one signed in), it takes over what the device of that header sent before and
   answers `{user, at, reads: {id: 1|0}}`, what changed on the account's devices since `since` (the last answer's `at`; 0: all read)

@@ -95,7 +95,7 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
     }).ifEmpty { null }?.let { json.decodeFromString(it) }
 
     /** The sources that are on here, for the account's other devices. */
-    suspend fun mySources(user: String, sites: List<String>) { post("api/my-sources", buildJsonObject { put("user", user); put("kind", "android"); putJsonArray("sites") { sites.forEach { add(it) } } }) }
+    suspend fun mySources(user: String, sites: List<String>, kind: String = "android") { post("api/my-sources", buildJsonObject { put("user", user); put("kind", kind); putJsonArray("sites") { sites.forEach { add(it) } } }) }
     suspend fun restorable(): RestoreAnswer = json.decodeFromString(get("api/restore"))
     /** Articles the account starred, whole; 25 at a time. */
     suspend fun starred(ids: List<String>): StarredAnswer = json.decodeFromString(post("api/stars/articles", buildJsonObject { putJsonArray("ids") { ids.forEach { add(it) } } }))

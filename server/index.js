@@ -616,7 +616,7 @@ async function apiMySources(req, res) {
 
 /**
  * GET /api/restore: what the account can bring back here: { lists: [{ kind, at, sites, gone }] }, the sources its other
- * devices have on, the last changed first (gone: how many aren't offered any more), and { stars: [ids] }, all it starred.
+ * devices have on, only the last changed from a browser and the last from Android, the newest first (gone: how many aren't offered any more), and { stars: [ids] }, all it starred.
  */
 function apiRestore(req, res) {
   const user = userOf(req);
@@ -625,7 +625,7 @@ function apiRestore(req, res) {
   const lists = q.sourcesOf.all(user, String(req.headers['x-op-device'] || '')).map((r) => {
     const all = [...new Set(JSON.parse(r.sites).map((id) => moved[id] || id))], sites = all.filter((id) => offered.has(id));
     return { kind: r.kind, at: r.at, sites, gone: all.length - sites.length };
-  }).filter((l) => l.sites.length);
+  }).filter((l) => l.sites.length).filter((l, i, all) => all.findIndex((x) => x.kind === l.kind) === i);
   send(req, res, 200, { lists, stars: q.starsSince.all(user, 0).map((r) => r.id) }, { 'cache-control': 'no-store' });
 }
 
