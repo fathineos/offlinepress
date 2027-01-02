@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.75.0",
+    "date": "2027-01-02",
+    "changes": [
+      "Sources have topics: pick one in Edit sources, next to the country, or search for it with a hashtag, like #science, to see its sources and their latest articles.",
+      "Signed in, your stars belong to your account: star an article on one device and it shows starred on your others. For this, the server keeps which articles you've starred until you remove the star.",
+      "On another device, Settings can restore the sources you had, by adding them to the ones here or replacing them. Starred articles missing from the device come back too.",
+      "You can suggest a feature, in About.",
+      "Stress-free now hides every unread number on the home page, each source's too."
+    ],
+    "el": [
+      "Οι πηγές έχουν θέματα: διαλέξτε ένα στην «Επεξεργασία πηγών», δίπλα στη χώρα, ή αναζητήστε το με hashtag, όπως #επιστήμη, για να δείτε τις πηγές του και τα τελευταία τους άρθρα.",
+      "Αν έχετε συνδεθεί, τα αστέρια ανήκουν στον λογαριασμό σας: ό,τι σημειώνετε με αστέρι σε μία συσκευή φαίνεται και στις άλλες. Για αυτό, ο διακομιστής κρατά ποια άρθρα έχουν αστέρι, μέχρι να το αφαιρέσετε.",
+      "Σε άλλη συσκευή, οι Ρυθμίσεις μπορούν να επαναφέρουν τις πηγές που είχατε, είτε μαζί με όσες υπάρχουν εκεί είτε στη θέση τους. Επιστρέφουν και τα άρθρα με αστέρι που λείπουν από τη συσκευή.",
+      "Μπορείτε να προτείνετε μια λειτουργία, στο «Σχετικά».",
+      "Το Stress-free κρύβει πλέον όλους τους αριθμούς αδιάβαστων στην αρχική, και της κάθε πηγής."
+    ]
+  },
+  {
     "version": "0.74.0",
     "date": "2027-01-01",
     "changes": [
