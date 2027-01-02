@@ -80,7 +80,9 @@ class FlowsTest {
         } finally { FileSystem.SYSTEM.deleteRecursively(there) }
     }
     private suspend fun signIn(email: String) { assertNull(app.login(email)); until("signed in") { app.user != null }; delay(600); app.note = null }
-    private suspend fun look() { app.home(); draw(); app.go(Screen.Options); until("something to restore") { seen("Restore sources") }; press("Restore sources"); until("the choices") { app.restore.open && !app.restore.busy }; draw() }
+    /** Settings again, once the page is really gone: back during its way out, it is the same one. */
+    private suspend fun reopen() { app.home(); draw(1500); app.go(Screen.Options) }
+    private suspend fun look() { reopen(); until("something to restore") { seen("Restore sources") }; press("Restore sources"); until("the choices") { app.restore.open && !app.restore.busy }; draw() }
 
     /** What the admin sees. */
     private suspend fun suggested(): String = withContext(Dispatchers.Default) {
@@ -137,7 +139,7 @@ class FlowsTest {
         until("brought") { app.progress == null && of("evening").size > 1 }; assertEquals(listOf(keep), of("morning").map { it.id }, "only the starred one stays"); assertTrue(item(star).starred)
         // The same as there, and no star missing: its part is gone. A star missing again: back.
         app.home(); app.go(Screen.Options); delay(500); draw(); assertFalse(seen("Restore sources"))
-        app.store.delete(listOf(star)); app.home(); draw(); app.go(Screen.Options); until("back") { seen("Restore sources") }
+        app.store.delete(listOf(star)); reopen(); until("back") { seen("Restore sources") }
     }
     @Test fun restoreOfferedOnANewDevice() = test {
         otherDevice("app-new@example.com", listOf("morning"), "morning"); otherDevice("app-new@example.com", listOf("talks", "evening"), "evening")

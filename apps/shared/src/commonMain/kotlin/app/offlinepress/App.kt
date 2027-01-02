@@ -275,8 +275,13 @@ class App(val platform: Platform) {
     fun stopSync() { waiting.clear(); job?.cancel() }
     /** The notification's Stop: whatever is downloading. */
     fun stopAll() { stopSync(); fetches.values.forEach { it.cancel() }; scope.launch { picks.stop() } }
-    fun syncNow() { if (job?.isActive != true) startSync(null) }
-    fun toggleSync() { if (job?.isActive == true) stopSync() else startSync(null) }
+    fun syncNow() {
+        val last = job
+        if (last?.isActive != true) startSync(null)
+        // Its button has stopped but it is still writing down how it went: this one comes right after.
+        else if (progress == null) scope.launch { last.join(); if (job === last) startSync(null) }
+    }
+    fun toggleSync() { if (job?.isActive == true && progress != null) stopSync() else syncNow() }
     private fun ended(text: String, action: String? = null, stays: Boolean = false, run: () -> Unit = {}) { say(text, action, stays, run = run); platform.synced(text) }
 
     private var bySelf by mutableStateOf(false)
