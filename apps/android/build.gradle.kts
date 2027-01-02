@@ -10,8 +10,8 @@ android {
         applicationId = "app.offlinepress"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.1.8"
+        versionCode = 12
+        versionName = "0.1.9"
     }
     // Code and resources nothing uses are left out.
     buildTypes.getByName("release") { isMinifyEnabled = true; isShrinkResources = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) }
