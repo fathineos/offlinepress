@@ -90,7 +90,7 @@ fun pick(list: List<Site>, text: String): List<Site> {
                     for ((k, label) in chips) Chip(label, kind == k) { app.picking = app.picking.copy(kind = k, text = if (k == Picking.OWN) "" else text) }
                     if (lands.size > 1 && !own) Box {
                         var open by remember { mutableStateOf(false) }
-                        Chip((if (from.isEmpty()) t("All countries") else flag(from) + " " + countryName(from, language)) + " ▾", false) { open = true }
+                        Chip((if (from.isEmpty()) t("Country") else flag(from) + " " + countryName(from, language)) + " ▾", false) { open = true }
                         DropdownMenu(open, { open = false }, containerColor = c.card) {
                             DropdownMenuItem({ Text(t("All countries"), fontWeight = if (from.isEmpty()) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(land = "") })
                             lands.forEach { (l, n) -> DropdownMenuItem({ Text("${flag(l)} ${countryName(l, language)} ($n)", fontWeight = if (from == l) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(land = l) }) }

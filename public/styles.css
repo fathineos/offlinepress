@@ -131,7 +131,7 @@ button.source-open { cursor: pointer; }
 .site-row .title .own-tag { margin-left: 0; }
 /* The sources page: words, kinds and country, then every source with its switch */
 .source-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 0; }
-.source-filters .country { border: 1px solid var(--faint); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .875rem; max-width: 100%; cursor: pointer; }
+.source-filters .country { border: 1px solid var(--faint); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .875rem; max-width: 100%; cursor: pointer; field-sizing: content; }
 .source-filters .country[hidden], .section-head .linkbtn[hidden] { display: none; }
 .country:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .facts { padding: 16px; border-bottom: 1px solid var(--faint); }

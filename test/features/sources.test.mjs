@@ -40,7 +40,10 @@ feature('sources: found by words, kind and country', async ({ page, go, shot }) 
   await type('');
   await page.locator('.source-filters .chip', { hasText: 'Podcasts' }).click();
   assert.ok((await names(page)).includes('Test Talks') && !(await names(page)).includes('Morning Paper'));
+  const first = page.locator('.country option').first();
+  assert.equal(await first.innerText(), 'Country');
   await page.locator('.country').selectOption('GR');
+  assert.equal(await first.innerText(), 'All countries', 'the way back');
   assert.deepEqual(await names(page), [], 'both at once');
   await page.locator('.source-filters .chip', { hasText: 'All' }).click();
   assert.deepEqual(await names(page), ['Εσπερινά Νέα']);

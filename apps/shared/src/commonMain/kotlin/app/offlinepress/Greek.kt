@@ -66,6 +66,7 @@ internal val GREEK: Map<String, String> = mapOf(
     "Could not reach the server. Please try again." to "Ο διακομιστής δεν απαντά. Δοκιμάστε ξανά.",
     "Could not remove it. Please try again." to "Δεν αφαιρέθηκε. Δοκιμάστε ξανά.",
     "Could not send it. Please try again: what you wrote is kept." to "Δεν στάλθηκε. Δοκιμάστε ξανά: ό,τι γράψατε κρατήθηκε.",
+    "Country" to "Χώρα",
     "Dark" to "Σκούρο",
     "Delete all downloaded articles, images and videos from this device? Your site choices are kept." to "Να διαγραφούν από τη συσκευή όλα τα άρθρα, οι εικόνες και τα βίντεο που έχουν κατέβει; Οι επιλογές ιστότοπων μένουν.",
     "Delete finished episodes" to "Διαγραφή ολοκληρωμένων επεισοδίων",

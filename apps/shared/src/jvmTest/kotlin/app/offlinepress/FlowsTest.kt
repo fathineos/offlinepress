@@ -356,7 +356,7 @@ class FlowsTest {
         press("Edit sources"); assertEquals<Screen>(Screen.Sources, app.stack.last()); until("the page alone") { !seen("Delete offline data") }; assertEquals(all, names()); assertFalse(words().any { it == "Yours" }, "signed in only"); shot("71-sources")
         for (q in listOf("εσπερινα", "esperina", "φανταστικη")) { type(q); until("only it for $q: ${names()}") { names() == setOf("Εσπερινά Νέα") } }; shot("72-sources-search")
         type("zzz"); until("none") { names().isEmpty() && seen("Nothing found.") }; press("Clear")
-        press("Podcasts"); assertTrue("Test Talks" in names() && "Morning Paper" !in names()); press("All countries"); shot("73-countries"); press("Greece"); until("none there") { names().isEmpty() }; press("All"); assertEquals(setOf("Εσπερινά Νέα"), names())
+        press("Podcasts"); assertTrue("Test Talks" in names() && "Morning Paper" !in names()); press("Country"); assertTrue(seen("All countries")); shot("73-countries"); press("Greece"); until("none there") { names().isEmpty() }; press("All"); assertEquals(setOf("Εσπερινά Νέα"), names())
         // Kept while a show's episodes are looked at; gone when it's opened anew.
         press("Greece"); press("United Kingdom"); press("All episodes"); assertTrue(app.stack.last() is Screen.Show); app.back(); draw(); assertEquals("GB", app.picking.land)
         press("Enabled"); until("none is on") { seen("No source is on yet") }; press("All")

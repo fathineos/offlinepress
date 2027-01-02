@@ -2071,7 +2071,7 @@ async function renderSources() {
     for (const s of catalog.filter(available)) if (/^[A-Z]{2}$/.test(countryOf(s))) n[countryOf(s)] = (n[countryOf(s)] || 0) + 1;
     const all = Object.keys(n).sort((x, y) => n[y] - n[x]);
     if (!n[picking.country]) picking.country = '';
-    country.replaceChildren(h('option', { value: '' }, t('All countries')), ...all.map((c) => h('option', { value: c }, `${flag({ country: c }).textContent} ${regionNames?.of(c) || c} (${n[c]})`)));
+    country.replaceChildren(h('option', { value: '' }), ...all.map((c) => h('option', { value: c }, `${flag({ country: c }).textContent} ${regionNames?.of(c) || c} (${n[c]})`)));
     country.value = picking.country;
     few = all.length < 2;
   }
@@ -2079,6 +2079,7 @@ async function renderSources() {
     kinds.forEach((b, i) => b.setAttribute('aria-pressed', String(choices[i][0] === picking.kind)));
     const own = picking.kind === OWN;
     country.hidden = few || own;
+    country.options[0].textContent = picking.country ? t('All countries') : t('Country'); // what it is, or the way back
     list.hidden = own;
     if (ownBox) ownBox.hidden = !own;
     if (own) return;
