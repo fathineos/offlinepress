@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.75.2",
+    "date": "2027-01-02",
+    "changes": [
+      "In Search, topics are one line you swipe. Type # to see them all.",
+      "In Edit sources, the filters are one line too, with Country and Topic first.",
+      "Restore sources offers only the latest list from a browser and the latest from the Android app.",
+      "Fixed: Search didn't show new sources and topics until the next sync."
+    ],
+    "el": [
+      "Στην Αναζήτηση, τα θέματα είναι σε μία γραμμή που σύρετε. Γράψτε # για να τα δείτε όλα.",
+      "Στην «Επεξεργασία πηγών», και τα φίλτρα είναι σε μία γραμμή, με τη Χώρα και το Θέμα πρώτα.",
+      "Η επαναφορά πηγών δείχνει μόνο την πιο πρόσφατη λίστα από browser και την πιο πρόσφατη από την εφαρμογή Android.",
+      "Διορθώθηκε: η Αναζήτηση δεν έδειχνε νέες πηγές και θέματα μέχρι τον επόμενο συγχρονισμό."
+    ]
+  },
+  {
     "version": "0.75.1",
     "date": "2027-01-02",
     "changes": [
