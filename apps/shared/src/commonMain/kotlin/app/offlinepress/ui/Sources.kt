@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -88,9 +89,7 @@ fun pick(list: List<Site>, text: String): List<Site> {
                 OutlinedTextField(text, { app.picking = app.picking.copy(text = it, kind = if (own) "" else kind) /* the search is in all of them */ }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text(t("Search sources"), color = c.muted) }, singleLine = true, shape = RoundedCornerShape(12.dp),
                     leadingIcon = { Icon(Icons.search, null, Modifier.size(20.dp), tint = c.muted) }, trailingIcon = if (text.isEmpty()) null else ({ IconBtn(Icons.close, t("Clear"), c.muted) { app.picking = app.picking.copy(text = "") } }),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
-                FlowRow(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-                    val chips = listOf("" to t("All"), Picking.ON to t("Enabled")) + KINDS.map { (k, label) -> k to t(label) } + (if (app.user != null) listOf(Picking.OWN to t("Yours")) else emptyList())
-                    for ((k, label) in chips) Chip(label, kind == k) { app.picking = app.picking.copy(kind = k, text = if (k == Picking.OWN) "" else text) }
+                OneLine(Modifier.padding(top = 10.dp)) {
                     if (lands.size > 1 && !own) Box {
                         var open by remember { mutableStateOf(false) }
                         Chip((if (from.isEmpty()) t("Country") else flag(from) + " " + countryName(from, language)) + " ▾", false) { open = true }
@@ -107,6 +106,8 @@ fun pick(list: List<Site>, text: String): List<Site> {
                             topics.forEach { (x, n) -> DropdownMenuItem({ Text("${x.tag(language)} ($n)", fontWeight = if (topic == x.id) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(topic = x.id) }) }
                         }
                     }
+                    val chips = listOf("" to t("All"), Picking.ON to t("Enabled")) + KINDS.map { (k, label) -> k to t(label) } + (if (app.user != null) listOf(Picking.OWN to t("Yours")) else emptyList())
+                    for ((k, label) in chips) Chip(label, kind == k) { app.picking = app.picking.copy(kind = k, text = if (k == Picking.OWN) "" else text) }
                 }
             }
             if (own) { item("own") { Column(Modifier.padding(top = 14.dp)) { OwnSources(app) } }; return@LazyColumn }
@@ -128,6 +129,11 @@ fun pick(list: List<Site>, text: String): List<Site> {
         }
     }
 }
+
+/** One line that scrolls, from edge to edge of a page with 16 dp at its sides. */
+@Composable fun OneLine(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(modifier.layout { it, c ->
+    val edge = 16.dp.roundToPx(); val w = c.maxWidth + 2 * edge; val p = it.measure(c.copy(minWidth = w, maxWidth = w)); layout(c.maxWidth, p.height) { p.place(-edge, 0) }
+}.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), content = content)
 
 @Composable fun Chip(label: String, on: Boolean, press: () -> Unit) = Text(label, Modifier.clip(CircleShape).background(if (on) c.ink else c.card).border(1.dp, if (on) c.ink else c.faint, CircleShape)
     .clickable(role = Role.Button, onClick = press).semantics { selected = on }.padding(horizontal = 14.dp, vertical = 7.dp), color = if (on) c.paper else c.ink, fontSize = 14.sp, lineHeight = 20.sp)

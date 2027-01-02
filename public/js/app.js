@@ -1550,7 +1550,7 @@ async function renderSearch() {
     };
     const group = (label, l) => (l.length ? [h('h2', { class: 'section-title' }, label), h('div', { class: 'panel' }, l.map(row))] : []);
     sources.replaceChildren(...(text ? [] : [HINT()]),
-      ...(topics.length ? [h('h2', { class: 'section-title' }, t('Topics')), h('div', { class: 'chips topics' + (all ? ' all' : '') }, topics.map(chip))] : []),
+      ...(topics.length ? [h('h2', { class: 'section-title' }, t('Topics')), h('div', { class: 'chips line topics' + (all ? ' all' : '') }, topics.map(chip))] : []),
       ...group(t('Your sources'), found.filter((s) => added(s.id))), ...group(t('More sources'), found.filter((s) => !added(s.id))));
   }
 
@@ -2135,8 +2135,12 @@ async function renderSources() {
   drawCountries();
   draw();
   loadNeeds();
+  const filters = h('div', { class: 'chips line source-filters' }, country, topic, kinds);
   $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Edit sources'))), input,
-    h('div', { class: 'source-filters' }, kinds, country, topic), ownBox || '', list);
+    filters, ownBox || '', list);
+  // Back from a show's page: what was chosen is in sight.
+  const on = picking.topic ? topic : picking.country ? country : picking.kind ? kinds.find((b) => b.getAttribute('aria-pressed') === 'true') : null;
+  if (on) filters.scrollLeft = on.offsetLeft + on.offsetWidth / 2 - filters.clientWidth / 2;
 }
 
 async function renderSites() {

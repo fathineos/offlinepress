@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,8 +55,7 @@ import kotlinx.coroutines.delay
                     val chips = @Composable { for ((x) in topics) Chip(x.tag(language), false) { q = x.tag(language) } }
                     // One line to the edges; after a # alone, all of them at once.
                     if (q.trim() == "#") FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
-                    else Row(Modifier.layout { it, c -> val edge = 16.dp.roundToPx(); val w = c.maxWidth + 2 * edge; val p = it.measure(c.copy(minWidth = w, maxWidth = w)); layout(c.maxWidth, p.height) { p.place(-edge, 0) } }
-                        .horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) { chips() }
+                    else OneLine { chips() }
                 }
             }
             if (sources.isNotEmpty()) {

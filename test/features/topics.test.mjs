@@ -53,6 +53,24 @@ feature('topics: all of them in search, then one’s sources and latest articles
   await context.setOffline(false);
 });
 
+feature('sources: the filters are one line that scrolls, with what was chosen in sight on the way back', async ({ page, go, shot }) => {
+  await go('#/sources'); await page.waitForSelector('.site-row');
+  const line = page.locator('.source-filters');
+  const size = () => line.evaluate((e) => ({ rows: new Set([...e.children].filter((c) => !c.hidden).map((c) => Math.round(c.offsetTop + c.offsetHeight / 2))).size, runs: e.scrollWidth > e.clientWidth, left: e.getBoundingClientRect().left }));
+  assert.deepEqual(await size(), { rows: 1, runs: true, left: 0 });
+  assert.deepEqual(await line.locator('> *').evaluateAll((l) => l.slice(0, 3).map((e) => e.ariaLabel || e.textContent)), ['Country', 'Topic', 'All'], 'the menus first');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await shot('filters-line');
+  await menu(page).selectOption('news'); await shot('filters-chosen');
+  await go('#/show/talks'); await page.goBack(); await page.waitForSelector('.site-row');
+  assert.equal(await menu(page).inputValue(), 'news');
+  const box = await menu(page).boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width, 'in sight');
+  const video = line.locator('.chip', { hasText: 'Video' });
+  await menu(page).selectOption(''); await video.click();
+  await go('#/show/talks'); await page.goBack(); await page.waitForSelector('.site-row');
+  const last = await video.boundingBox(); assert.ok(last.x >= 0 && last.x + last.width <= page.viewportSize().width, 'the last one too');
+});
+
 feature('topics: many are one line that scrolls; a # alone shows them all', async ({ page, go, shot }) => {
   const more = ['politics', 'economy', 'culture', 'science', 'technology', 'history', 'music', 'books', 'satire', 'sports'];
   await page.route('**/api/sites', async (r) => {

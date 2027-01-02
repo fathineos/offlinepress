@@ -363,7 +363,7 @@ class FlowsTest {
     /** By what they're about: a menu on the sources page, hashtags in search. */
     @Test fun topics() = test("morning") {
         val names = { app.catalog.map { it.name }.filter { n -> words().any { it.endsWith(n) } }.toSet() }
-        app.go(Screen.Sources); until("the menu") { button("Topic ▾") != null }; assertFalse(words().any { it.startsWith("#") }, "not on the cards")
+        app.go(Screen.Sources); until("the menu") { button("Topic ▾") != null }; draw(); shot("76-filters-line"); assertEquals(1, listOf("All", "Video", "Country ▾", "Topic ▾").map { button(it)!!.positionInRoot.y }.toSet().size, "one line"); assertEquals(listOf("Country ▾", "Topic ▾", "All"), listOf("All", "Topic ▾", "Country ▾").sortedBy { button(it)!!.positionInRoot.x }, "the menus first"); assertFalse(words().any { it.startsWith("#") }, "not on the cards")
         press("Topic ▾"); assertTrue(seen("#news (2)") && seen("#long_reads (1)") && seen("All topics")); shot("77-topics-menu"); press("#news (2)")
         until("both") { names() == setOf("Morning Paper", "Εσπερινά Νέα") }; press("Country"); press("Greece"); until("one") { names() == setOf("Εσπερινά Νέα") }
         press("#news ▾"); press("All topics"); press("Greece"); press("All countries"); type("μεγαλα"); until("by its Greek name") { names() == setOf("Morning Paper") }
