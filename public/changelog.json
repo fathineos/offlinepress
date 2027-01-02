@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.75.1",
+    "date": "2027-01-02",
+    "changes": [
+      "The sign-in email now has only the code to type in the app, without a link."
+    ],
+    "el": [
+      "Το email για τη σύνδεση έχει πλέον μόνο τον κωδικό που γράφετε στην εφαρμογή, χωρίς σύνδεσμο."
+    ]
+  },
+  {
     "version": "0.75.0",
     "date": "2027-01-02",
     "changes": [
