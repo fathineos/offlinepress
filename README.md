@@ -273,7 +273,7 @@ signed in, it shows the address and its first letter (also offline).
 ### Admin area
 
 For the addresses in `ADMIN_EMAILS`, signed in: *Settings → Admin area* (`#/admin`). Anyone
-else gets 403 from `/api/admin/*`. Three tabs:
+else gets 403 from `/api/admin/*`. Four tabs:
 
 - *Overview*: usage (devices syncing now and waiting, a graph of the people who synced by day, signed in or not (`people_days`),
   a graph of the people per source by day (`download_days`: only the number, 90 days), what is read and by how many people, with a
@@ -313,6 +313,7 @@ else gets 403 from `/api/admin/*`. Three tabs:
   that brought something, every download with its size and time, and every failure, each with
   why (`GET /api/admin/sources/<id>/log`).
 
+- *Suggestions*: what people would like the app to do (see [*Suggestions*](#suggestions)).
 - *Backup*: when the last backup was and whether it failed, *Back up now*, *Restore* and *Delete old backups* (see [*Backup*](#backup)).
 
 The same for requests from the server's command line, for you or your Claude:
@@ -545,6 +546,14 @@ versions (see the table above). Episode notes become the article text.
   (`https://www.nts.live/api/v2/shows/<show>`). The audio is on SoundCloud or Mixcloud,
   so yt-dlp downloads it; the tracklist is added under the episode notes.
 
+### Suggestions
+
+*Settings → About → Suggest a feature*, on the web and in the Android app: up to 500 characters, for anyone, signed in or not.
+Shown only where `ADMIN_EMAILS` is set. What is written stays on the device until it's sent, and sent again after a lost answer it's
+kept once (`server/ideas.js`). The server keeps the text, when, and the app's version, not who wrote it, so it can't be answered.
+The admin reads them in *Admin area → Suggestions*, marks them done or deletes them, and gets an email. At most 5 a day from one
+person, 20 from one address and 200 in all; who sent how many is held in memory only.
+
 ## Emails to the admin
 
 With `SMTP_URL`, `MAIL_FROM` and `ADMIN_EMAILS` set, the server writes to those addresses, in Greek (`server/notices.js`):
@@ -553,6 +562,7 @@ With `SMTP_URL`, `MAIL_FROM` and `ADMIN_EMAILS` set, the server writes to those 
   error, and whether each works again. No email when none failed.
 - **When someone asks for a source** the server couldn't add by itself: the link and why. At once; more of them within
   10 minutes come together. It doesn't say who asked.
+- **When someone suggests a feature:** what they wrote, in the same way.
 
 Their links to the admin area need `PUBLIC_URL`. Staging (`NO_EXTERNAL`) never sends them.
 
@@ -808,7 +818,9 @@ Phones update on their own time, so the API must keep serving older apps: add to
 - `POST /api/sync` `{op}`: a device's place in line (`join`, `beat`, `done`, `leave`; `x-op-device` header)
 - `POST /api/downloads` `{ids}`: what a device saved (`x-op-device` header)
 - `POST /api/login {email, lang}` → `{id}` (an email with a code and a link is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie; `GET`/`POST /auth/email?t=` (the email's link)
-- `GET /api/me`: `{signIn, user: {id, since, admin?} or null, requests?}`; `POST /api/logout`
+- `POST /api/ideas` `{id, text, app}` (`x-op-device` header; the app makes the id): a suggestion. 400 when empty or over 500 characters, 429 over the day's limit.
+  The admin's: `GET /api/admin/ideas`, `POST /api/admin/ideas/<id>` `{done}`, `DELETE /api/admin/ideas/<id>`
+- `GET /api/me`: `{signIn, ideas, user: {id, since, admin?} or null, requests?}`; `POST /api/logout`
 - `POST /api/sources {url}` (signed in) → `{source, name, builtin?}` or `{error}` (`url`, `private`, `unreachable`, `notfound`, `blocked`, `nofeed`, `empty`, `unreadable`, `spotify`, `ytvideo`, `limit`, `limit-video`, `limit-audio`, `wait`, `off`), with `request: <id>` when it waits for the admin; `DELETE /api/sources/<id>`, `DELETE /api/sources/requests/<id>`. `/api/sites` marks them `custom: true`
 - Admin only: `GET /api/admin/requests[?all]`, `POST /api/admin/requests/<id> {action: 'add', url? or source?, everyone?, note?} | {action: 'decline', note?}`, `GET /api/admin/sources`, `POST /api/admin/sources {url}` (a new default), and for one source under `/api/admin/sources/<id>`: `GET …/log`, `POST …/default` (make it one), `POST …/browser {on}` (permit crawling), `PUT …/logo` (its icon, the picture as the body)
 - Admin, or `ADMIN_TOKEN`: `GET /api/stats`, `GET /api/admin/activity`

@@ -23,7 +23,7 @@ feature('requests: answered with a source already here, and a message', { source
   const card = page.locator('.request', { has: page.locator(':scope > summary', { hasText: 'paper.example/podcasts/test-talks' }) });
   await card.waitFor();
   // Only its address, until it's pressed. An older link to the tab still works.
-  assert.equal(await page.locator('.admin-tabs a').count(), 3);
+  assert.equal(await page.locator('.admin-tabs a').count(), 4);
   assert.equal(await card.innerText(), 'https://www.paper.example/podcasts/test-talks/');
   await shot('requests');
   await card.locator('summary').first().click();

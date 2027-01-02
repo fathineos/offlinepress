@@ -61,6 +61,15 @@ class ConnectionTest {
         store.delete(some); store.collectGarbage(); desk.net = WIFI; whenAsked("/img/") { lose() }; assertEquals(some.size, sync.restoreStars(some).first)
         back(); trySync(); assertEquals(emptyList(), store.items().flatMap { picturesOf(store.item(it.id)!!.article) }.distinct().filter { !store.has(it) }, "pictures missing")
     }
+    /** A suggestion whose answer is lost is sent again: the server has it once. From Wi-Fi to mobile data midway too. */
+    @Test fun lostWhileSuggesting() = test(emptyList()) {
+        val mine = Idea("lost" + "0".repeat(20) + now(), "Lost on the way")
+        whenAsked("api/ideas") { lose() }; assertFails { api.idea(mine, "android 0.0.0") }
+        back(); whenAsked("api/ideas") { change(CELLULAR) }; runCatching { api.idea(mine, "android 0.0.0") }
+        api.idea(mine, "android 0.0.0"); api.idea(mine, null)
+        api.login("test@example.com", "en"); val all = java.net.URI(server.trimEnd('/') + "/api/admin/ideas").toURL().openConnection().apply { setRequestProperty("Cookie", "op_session=" + store.meta("session")) }.getInputStream().readBytes().decodeToString()
+        assertEquals(1, Regex(mine.id).findAll(all).count())
+    }
     @Test fun lostWhileAskingForArticles() = test(listOf("morning", "evening")) {
         whenAsked("articles/batch") { lose() }
         assertTrue(trySync().errors.isNotEmpty()); assertTrue(store.items().isEmpty()); assertNull(store.meta("lastSync"), "not said to be synced")

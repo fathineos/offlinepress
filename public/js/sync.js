@@ -993,7 +993,7 @@
   }
 
   self.OPSync = {
-    run, due, inBackground, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
+    run, device, due, inBackground, prune, measureSoon, deleteFinished, KEEP_AGAIN, removeSite, quality, withQuality, imageUrl, mediaSize, cachedMediaBytes, collectGarbage, clearFiles, connection, imagesOf, imagesHere,
     isMediaCached, pendingMedia, downloadMedia, vote, votes, sendVotes, setRead, sendReads, setStarred, sendStars, sendSites, restorable, restoreStars, sendMine, recommended, refreshRecommended,
     episodes, pick, unpick, runPicks, resumePicks, set patience(ms) { patience = ms; }, removeEpisode, pickState, get picking() { return !!picking; },
     IMAGE_CACHE, MEDIA_CACHE, hasCache, get running() { return !!running; }, stop,

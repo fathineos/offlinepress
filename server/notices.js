@@ -1,13 +1,15 @@
 // Emails to the admin (ADMIN_EMAILS), in Greek: once a day, the sources that failed to refresh
 // (REPORT_HOUR, Greek time; none when all went well), and the links people asked for that the
-// server couldn't add by itself. Who asked isn't said: the server doesn't keep addresses.
+// server couldn't add by itself, and the features they suggest. Who asked isn't said: the server
+// doesn't keep addresses.
 // What was sent is kept in the database, so a restart neither repeats nor forgets one.
 import { config } from './config.js';
 import { db } from './db.js';
 import { mailAdmins, mailsAdmins } from './auth.js';
+import './ideas.js'; // its table
 import { log } from './util.js';
 
-const DAY = 86400e3, GAP = 10 * 60e3; // between two emails about requests: more of them meanwhile come as one
+const DAY = 86400e3, GAP = 10 * 60e3; // between two emails about requests, or about suggestions: more of them meanwhile come as one
 db.exec('CREATE TABLE IF NOT EXISTS notices (kind TEXT PRIMARY KEY, at INTEGER NOT NULL)');
 const q = {
   at: db.prepare('SELECT at FROM notices WHERE kind = ?'),
@@ -18,6 +20,7 @@ const q = {
       LEFT JOIN source_log l ON l.site_id = c.id AND l.event = 'run-failed' AND l.at > ?1
     GROUP BY c.id HAVING times > 0 OR s.last_error IS NOT NULL ORDER BY s.last_error IS NULL, times DESC`),
   requests: db.prepare("SELECT input, error, detail, created_at FROM source_requests WHERE status = 'pending' AND created_at > ? ORDER BY created_at LIMIT 50"),
+  ideas: db.prepare('SELECT text, app, at AS created_at FROM ideas WHERE at > ? ORDER BY at LIMIT 50'),
 };
 const greek = (o) => new Intl.DateTimeFormat('el-GR', { timeZone: 'Europe/Athens', ...o });
 const day = greek({ year: 'numeric', month: '2-digit', day: '2-digit' }), when = greek({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -56,29 +59,37 @@ const WHY = {
   nofeed: 'δεν βρέθηκε feed', notfound: 'η σελίδα δεν υπάρχει', unreachable: 'ο ιστότοπος δεν απάντησε', empty: 'το feed είναι άδειο',
   unreadable: 'τα άρθρα δεν διαβάζονται', spotify: 'το Spotify δεν έχει feed', blocked: 'ο ιστότοπος μπλοκάρει αυτόματους αναγνώστες',
 };
-let sending = null, later = null, lastSent = 0;
-
-/** Email the requests that came since the last such email: now, or once GAP has passed since it. */
-export function mailRequests() {
-  if (!mailsAdmins()) return Promise.resolve();
-  if (sending) return sending;
-  const wait = lastSent + GAP - Date.now();
-  if (wait > 0) { later ||= setTimeout(() => { later = null; mailRequests(); }, wait).unref(); return Promise.resolve(); }
-  return (sending = (async () => {
-    const list = q.requests.all(q.at.get('requests')?.at ?? Date.now());
-    if (!list.length) return;
-    lastSent = Date.now();
-    const text = list.map((r) => `${line(r.input, 500)}\n   ${WHY[r.error] || 'κάτι πήγε στραβά'} (${when.format(r.created_at)})\n   ${line(r.detail)}`).join('\n\n');
-    await mailAdmins({ subject: list.length === 1 ? 'OfflinePress: ζητήθηκε μια πηγή' : `OfflinePress: ζητήθηκαν ${list.length} πηγές`, text: text + admin('sources') });
-    q.set.run('requests', list.at(-1).created_at);
-  })().catch((e) => log('request email failed:', e.message)).finally(() => { sending = null; }));
+/** Emails what came since the last such email: now, or once GAP has passed since it. */
+function mailer(kind, mail) {
+  let sending = null, later = null, lastSent = 0;
+  return function go() {
+    if (!mailsAdmins()) return Promise.resolve();
+    if (sending) return sending;
+    const wait = lastSent + GAP - Date.now();
+    if (wait > 0) { later ||= setTimeout(() => { later = null; go(); }, wait).unref(); return Promise.resolve(); }
+    return (sending = (async () => {
+      const list = q[kind].all(q.at.get(kind)?.at ?? Date.now());
+      if (!list.length) return;
+      lastSent = Date.now();
+      await mailAdmins(mail(list));
+      q.set.run(kind, list.at(-1).created_at);
+    })().catch((e) => log(`${kind} email failed:`, e.message)).finally(() => { sending = null; }));
+  };
 }
+export const mailRequests = mailer('requests', (list) => ({
+  subject: list.length === 1 ? 'OfflinePress: ζητήθηκε μια πηγή' : `OfflinePress: ζητήθηκαν ${list.length} πηγές`,
+  text: list.map((r) => `${line(r.input, 500)}\n   ${WHY[r.error] || 'κάτι πήγε στραβά'} (${when.format(r.created_at)})\n   ${line(r.detail)}`).join('\n\n') + admin('sources'),
+}));
+export const mailIdeas = mailer('ideas', (list) => ({
+  subject: list.length === 1 ? 'OfflinePress: μια πρόταση για την εφαρμογή' : `OfflinePress: ${list.length} προτάσεις για την εφαρμογή`,
+  text: list.map((r) => `${r.text}\n   (${[when.format(r.created_at), r.app].filter(Boolean).join(' · ')})`).join('\n\n') + admin('ideas'),
+}));
 
-/** From the server's start: requests from before this existed aren't sent. */
+/** From the server's start: what came before this existed isn't sent. */
 export function startNotices() {
-  if (!q.at.get('requests')) q.set.run('requests', Date.now());
+  for (const kind of ['requests', 'ideas']) if (!q.at.get(kind)) q.set.run(kind, Date.now());
   if (!mailsAdmins()) return;
-  const check = () => { mailRequests(); reportIfDue().catch((e) => log('report email failed:', e.message)); };
+  const check = () => { mailRequests(); mailIdeas(); reportIfDue().catch((e) => log('report email failed:', e.message)); };
   setTimeout(check, 60e3).unref();
   setInterval(check, GAP).unref();
 }

@@ -1,4 +1,4 @@
-// The admin area's tabs: Overview, Sources, Backup. Loaded by app.js the first
+// The admin area's tabs: Overview, Sources, Suggestions, Backup. Loaded by app.js the first
 // time the admin opens one; what it uses of the app comes with drawTab (`app`).
 const OPI18N = self.OPI18N;
 const PENCIL = 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20zM14.5 6l3.5 3.5';
@@ -14,7 +14,7 @@ const use = (from) => {
   ({ h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf, sourceError, turnOnAdded } = from);
 };
 
-/** Fill `box` with a tab: overview, sources or backup. */
+/** Fill `box` with a tab: overview, sources, ideas or backup. */
 export async function drawTab(tab, box, from) {
   use(from);
   const load = async (path) => {
@@ -24,6 +24,7 @@ export async function drawTab(tab, box, from) {
     return r.json();
   };
   if (tab === 'overview') await statsTab(box);
+  else if (tab === 'ideas') ideasTab(box, (await load('api/admin/ideas')).ideas);
   else if (tab === 'backup') box.replaceChildren(backupTab());
   else await adminSourcesTab(box, () => Promise.all([load('api/admin/sources'), load('api/admin/requests?all')]));
 }
@@ -46,6 +47,26 @@ function syncEnd(s) {
 }
 
 const when = (ts) => new Date(ts).toLocaleString(OPI18N.locale, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** What people suggested for the app: new ones first, then those done with. */
+function ideasTab(box, list) {
+  const act = async (x, options, btn) => {
+    btn.disabled = true;
+    try {
+      const r = await fetch(`api/admin/ideas/${x.id}`, options);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      ideasTab(box, options.method === 'DELETE' ? list.filter((y) => y !== x) : list.map((y) => (y === x ? { ...x, done: x.done ? null : Date.now() } : y)));
+    } catch { btn.disabled = false; toast(t('Could not do it. Please try again.')); }
+  };
+  const row = (x) => h('div', { class: 'row idea-row' }, h('p', {}, x.text), h('small', {}, [when(x.at), x.app].filter(Boolean).join(' · ')),
+    h('div', { class: 'row-actions' },
+      h('button', { class: 'linkbtn', type: 'button', onclick: (e) => act(x, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ done: !x.done }) }, e.target) }, x.done ? t('Mark as new') : t('Mark as done')),
+      h('button', { class: 'linkbtn', type: 'button', onclick: (e) => { if (confirm(t('Delete this suggestion?'))) act(x, { method: 'DELETE' }, e.target); } }, t('Delete'))));
+  const part = (title, some) => (some.length ? [adminTitle(`${title} (${some.length})`), h('div', { class: 'panel' }, some.map(row))] : []);
+  const fresh = list.filter((x) => !x.done);
+  box.replaceChildren(...(fresh.length ? part(t('New suggestions'), fresh) : [adminTitle(t('New suggestions')), h('p', { class: 'hint' }, t('None right now. They come from Settings → About.'))]),
+    ...part(t('Done'), list.filter((x) => x.done)));
+}
 
 /** Who gets the source: 'all', 'one' (`one`: who that is, on its button), or null when it's closed. */
 function askWho(one) {

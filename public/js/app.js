@@ -579,7 +579,7 @@ function route() {
   if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
   if ((m = hash.match(/^\/sites(?:\?login=([\w-]+))?$/))) return { name: 'sites', login: m[1] || null }; // ?login: back from the email's link
   if (hash === '/stats') return { name: 'admin', tab: 'overview' }; // stats are the admin area's first tab now
-  if ((m = hash.match(/^\/admin(?:\/(requests|sources|backup))?$/))) return { name: 'admin', tab: m[1] === 'requests' ? 'sources' : m[1] || 'overview' }; // requests: older links
+  if ((m = hash.match(/^\/admin(?:\/(requests|sources|ideas|backup))?$/))) return { name: 'admin', tab: m[1] === 'requests' ? 'sources' : m[1] || 'overview' }; // requests: older links
   if (hash === '/search') return { name: 'search' };
   if (hash === '/sources') return { name: 'sources' };
   if (hash === '/whatsnew') return { name: 'whatsnew' };
@@ -821,6 +821,42 @@ function installRow() {
   const note = h('small', {}, t('Opens from your home screen, full screen, like any other app'));
   return h('button', { class: 'row install-ui', type: 'button', onclick: () => installApp(note) },
     h('span', { class: 'label' }, t('Install the app'), note), h('span', { 'aria-hidden': 'true' }, '›'));
+}
+
+/** About: what the app could do, in their own words, for the admin. What they write stays until it's sent. */
+const IDEA_MAX = 500;
+function ideaRow() {
+  const text = h('textarea', { rows: 4, maxlength: IDEA_MAX, 'aria-label': t('What would you like the app to do?'), placeholder: t('What would you like the app to do?') });
+  const left = h('span', { class: 'hint small' }), go = h('button', { class: 'btn', type: 'submit' }, t('Send'));
+  let draft = null, busy = false; // draft: { id, text }; the server knows by the id one it has already
+  const paint = () => { left.textContent = `${text.value.length} / ${IDEA_MAX}`; left.classList.toggle('full', text.value.length >= IDEA_MAX); go.disabled = busy || !text.value.trim(); text.readOnly = busy; };
+  const keep = (value) => { draft = value ? { id: draft?.id || crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''), text: value } : null; return OPDB.setMeta('idea', draft); };
+  const ready = OPDB.getMeta('idea', null).then((d) => { draft = d; text.value = d?.text || ''; }); // before the row is pressed
+  text.addEventListener('input', () => { keep(text.value); paint(); });
+  const form = h('form', { class: 'signin idea-form', hidden: true, onsubmit: async (e) => {
+    e.preventDefault();
+    if (busy || !text.value.trim()) return;
+    if (!navigator.onLine) { toast(t('Sending needs a connection. What you wrote is kept.')); return; }
+    busy = true; paint();
+    let status = 0;
+    try {
+      status = (await fetch('api/ideas', { method: 'POST', signal: AbortSignal.timeout(20e3), headers: { 'content-type': 'application/json', 'x-op-device': await OPSync.device() }, body: JSON.stringify({ ...draft, app: `web ${APP_VERSION}` }) })).status;
+    } catch { /* no answer: 0 */ }
+    busy = false;
+    if (status === 200 || status === 201) {
+      text.value = ''; await keep(''); toggle(false); row.focus();
+      toast(t('Thank you! Your suggestion was sent.'));
+    } else toast(status === 429 ? t('That’s enough suggestions for today. Please send it tomorrow: what you wrote is kept.') : t('Could not send it. Please try again: what you wrote is kept.'));
+    paint();
+  } }, text, h('div', { class: 'idea-foot' }, left, go));
+  const toggle = async (open) => {
+    await ready;
+    paint(); form.hidden = !open; row.setAttribute('aria-expanded', String(open));
+    if (open) text.focus();
+  };
+  const row = h('button', { class: 'row', type: 'button', 'aria-expanded': 'false', onclick: () => toggle(form.hidden) },
+    h('span', { class: 'label' }, t('Suggest a feature')), h('span', { class: 'fold', 'aria-hidden': 'true' }, '›'));
+  return h('div', { class: 'idea', hidden: !account?.ideas }, row, form);
 }
 
 /** The list, once it has articles: a suggestion to install, until it's closed (×), Install is clicked, or the app is installed. */
@@ -1842,7 +1878,7 @@ const adminTools = () => ({
   h, t, svg, toast, showNote, waitNote, render, route, ago, mb, refreshCatalog, KINDS, CLOCK, PLUS, WARN, SOURCE_ERROR_LABEL, backupTrouble, faceOf, sourceError, turnOnAdded,
   get catalog() { return catalog; },
 });
-const ADMIN_TAB_LABEL = { overview: 'Overview', sources: 'Sources', backup: 'Backup' };
+const ADMIN_TAB_LABEL = { overview: 'Overview', sources: 'Sources', ideas: 'Suggestions', backup: 'Backup' };
 
 async function renderAdmin(tab) {
   const back = h('a', { class: 'icon-btn', href: '#/sites', 'aria-label': t('Back to settings'), title: t('Back') }, svg('M15 5l-7 7 7 7'));
@@ -2167,6 +2203,7 @@ async function renderSites() {
     h('h2', { class: 'section-title' }, t('About')),
     h('div', { class: 'panel' },
       installRow(),
+      ideaRow(),
       h('a', { class: 'row', href: '#/whatsnew' }, h('span', { class: 'label' }, t("What's new"), h('small', {}, t('Version {version} · what changed in each version', { version: APP_VERSION }))), h('span', { 'aria-hidden': 'true' }, '›'))));
   imageRows();
 }
@@ -2287,10 +2324,11 @@ async function refreshAccount() {
     const email = me.user && account?.user?.id === me.user.id ? account.user.email : me.user ? linkedEmail : null; // kept here only
     linkedEmail = null;
     account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since, admin: !!me.user.admin } : null,
-      requests: me.requests || [], sourceMax: me.sourceMax || null };
+      requests: me.requests || [], sourceMax: me.sourceMax || null, ideas: !!me.ideas };
     if (!IN_APP) { await takeAnsweredRequests(); await warnOfBackup(me.backup); }
     if (JSON.stringify(account) === was) return;
     await OPDB.setMeta('account', account);
+    for (const el of document.querySelectorAll('.idea')) el.hidden = !account.ideas;
     // Redraw, unless they're typing in the form and nothing but that changed.
     if (accountBox?.isConnected && (account.user?.id !== whoWas || !document.activeElement?.closest?.('.account form'))) drawAccount();
     if (ownBox?.isConnected || route().name === 'sources') { if (account.user?.id !== whoWas) render(); else if (!typingLink()) drawOwn(); }

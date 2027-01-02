@@ -9,13 +9,13 @@ const say = console.log;
 console.log = (...a) => { const m = /mail \(SMTP_URL=log\): (\{.*\})$/.exec(a.join(' ')); if (m) mails.push(JSON.parse(m[1])); else say(...a); };
 const { db, q, sourceLog } = await import('../../server/db.js');
 await import('../../server/sources.js'); // the tables
-const { mailRequests, report, reportIfDue, startNotices } = await import('../../server/notices.js');
+const { mailIdeas, mailRequests, report, reportIfDue, startNotices } = await import('../../server/notices.js');
 
 const at = (hour, d = 10) => Date.parse(`2026-06-${d}T${String(hour - 3).padStart(2, '0')}:00:00Z`); // Greek summer time
 const add = (id) => db.prepare('INSERT INTO custom_sources (id, feed, site, created_at, shared) VALUES (?, ?, ?, ?, 1)').run(id, `https://${id}.example/feed`, JSON.stringify({ id, name: `The ${id}` }), 1);
 const fail = (id, t, detail) => db.prepare("INSERT INTO source_log (site_id, at, ok, why, event, detail) VALUES (?, ?, 0, 'run', 'run-failed', ?)").run(id, t, detail);
 const ask = (id, input, t = Date.now()) => db.prepare("INSERT INTO source_requests (id, user_id, input, error, detail, created_at) VALUES (?, 'someone', ?, 'nofeed', 'no feed on the page', ?)").run(id, input, t);
-beforeEach(() => { mails.length = 0; db.exec('DELETE FROM custom_sources; DELETE FROM source_log; DELETE FROM site_status; DELETE FROM source_requests; DELETE FROM notices'); });
+beforeEach(() => { mails.length = 0; db.exec('DELETE FROM custom_sources; DELETE FROM source_log; DELETE FROM site_status; DELETE FROM source_requests; DELETE FROM ideas; DELETE FROM notices'); });
 
 test('the report names what still fails first, and what works again', () => {
   const now = at(8);
@@ -51,5 +51,20 @@ test('a request is emailed at once, more of them soon after come together, and o
     assert.equal(mails.length, 1, 'not one each');
     mock.timers.tick(10 * 60e3); for (let i = 0; i < 20; i++) await new Promise((go) => setImmediate(go));
     assert.equal(mails.length, 2); assert.match(mails[1].subject, /ζητήθηκαν 2 πηγές/); assert.match(mails[1].text, /two\.example[^]*three\.example/);
+  } finally { mock.timers.reset(); }
+});
+
+test('suggestions are emailed as written, more of them soon after together, old ones never', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  const idea = (id, text, t = Date.now()) => db.prepare("INSERT INTO ideas (id, text, app, at) VALUES (?, ?, 'web 0.75.0', ?)").run(id, text, t);
+  try {
+    idea('old', 'From before', Date.now() - 1000); startNotices();
+    mock.timers.tick(1000); idea('a', 'A sleep timer.\nFor podcasts.'); await mailIdeas();
+    assert.equal(mails.length, 1); assert.match(mails[0].subject, /μια πρόταση/);
+    assert.match(mails[0].text, /^A sleep timer\.\nFor podcasts\.\n {3}\(.* · web 0\.75\.0\)\n\nhttps:\/\/example\.org\/news\/#\/admin\/ideas$/);
+    mock.timers.tick(1000); idea('b', 'Second'); await mailIdeas(); mock.timers.tick(1000); idea('c', 'Third'); await mailIdeas();
+    assert.equal(mails.length, 1, 'not one each');
+    mock.timers.tick(10 * 60e3); for (let i = 0; i < 20; i++) await new Promise((go) => setImmediate(go));
+    assert.equal(mails.length, 2); assert.match(mails[1].subject, /2 προτάσεις/); assert.match(mails[1].text, /Second[^]*Third/);
   } finally { mock.timers.reset(); }
 });

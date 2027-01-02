@@ -78,7 +78,9 @@ data class Settings(
 @Serializable data class SearchAnswer(val sites: List<String> = emptyList(), val articles: List<Article> = emptyList(), val episodes: List<Article> = emptyList())
 @Serializable data class ArticleAnswer(val article: Article)
 @Serializable data class User(val id: String, val admin: Boolean = false)
-@Serializable data class MeAnswer(val signIn: Boolean = false, val user: User? = null, val requests: List<Request> = emptyList(), val sourceMax: Int? = null, val backup: BackupTrouble? = null)
+@Serializable data class MeAnswer(val signIn: Boolean = false, val user: User? = null, val requests: List<Request> = emptyList(), val sourceMax: Int? = null, val backup: BackupTrouble? = null, /** It takes suggestions for the app. */ val ideas: Boolean = false)
+/** A suggestion being written. The server knows by the [id] one it has already. */
+@Serializable data class Idea(val id: String, val text: String)
 /** For the admin: when the last backup failed ([at]) and why, or with neither, that none has worked since [good]. */
 @Serializable data class BackupTrouble(val at: Long? = null, val error: String = "", val good: Long? = null)
 /** A link someone asked for, that the server couldn't add by itself: "pending", "added" or "declined". */

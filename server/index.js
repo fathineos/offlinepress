@@ -18,7 +18,8 @@ import { listYouTubeSite, videoPreview, videoProgress } from './youtube.js';
 import { mediaBreaker, mediaHeld } from './throttle.js';
 import { count, trafficStats } from './traffic.js';
 import { mediaDue, parseHours } from './night.js';
-import { startNotices } from './notices.js';
+import { mailIdeas, startNotices } from './notices.js';
+import { addIdea, dropIdea, listIdeas, setIdeaDone, takesIdeas } from './ideas.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { dropLogo, logoOf, readLogo, saveLogo } from './logos.js';
@@ -509,6 +510,15 @@ async function apiVotes(req, res) {
   send(req, res, 204, '');
 }
 
+/** A feature someone would like: for the admin. */
+async function apiIdeas(req, res) {
+  const d = req.headers['x-op-device'];
+  if (typeof d !== 'string' || !DEVICE.test(d)) return send(req, res, 400, { error: 'device id missing' });
+  const [status, body] = addIdea(req, d, await readJson(req, 8192));
+  if (status === 201) mailIdeas();
+  send(req, res, status, body, { 'cache-control': 'no-store' });
+}
+
 async function apiDownloads(req, res) {
   const d = seen(req);
   if (!d) return send(req, res, 400, { error: 'device id missing' });
@@ -878,6 +888,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/fetch' && req.method === 'POST') return await apiFetch(req, res);
     if (url.pathname === '/api/downloads' && req.method === 'POST') return await apiDownloads(req, res);
     if (url.pathname === '/api/votes' && req.method === 'POST') return await apiVotes(req, res);
+    if (url.pathname === '/api/ideas' && req.method === 'POST') return await apiIdeas(req, res);
     if (url.pathname === '/api/my-sources' && req.method === 'POST') return await apiMySources(req, res);
     if (url.pathname === '/api/restore') return apiRestore(req, res);
     if (url.pathname === '/api/stars/articles' && req.method === 'POST') return await apiStarred(req, res);
@@ -939,6 +950,12 @@ const server = http.createServer(async (req, res) => {
       if (!isAdmin(userOf(req))) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
       if (url.pathname === '/api/admin/requests' && req.method === 'GET') {
         return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures(), helper: helperThere() }, { 'cache-control': 'no-store' });
+      }
+      if (url.pathname === '/api/admin/ideas' && req.method === 'GET') return send(req, res, 200, { ideas: listIdeas() }, { 'cache-control': 'no-store' });
+      const id = url.pathname.match(/^\/api\/admin\/ideas\/([A-Za-z0-9-]{16,64})$/);
+      if (id && (req.method === 'POST' || req.method === 'DELETE')) {
+        const [status, body] = req.method === 'DELETE' ? dropIdea(id[1]) : setIdeaDone(id[1], (await readJson(req, 1024))?.done === true);
+        return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
       if (url.pathname === '/api/admin/backup' && req.method === 'GET') return send(req, res, 200, backupState(), { 'cache-control': 'no-store' });
       if (url.pathname === '/api/admin/backup' && req.method === 'POST') { const [status, body] = askBackup(await readJson(req, 4096)); return send(req, res, status, body, { 'cache-control': 'no-store' }); }
@@ -1006,7 +1023,7 @@ const server = http.createServer(async (req, res) => {
       return send(req, res, 404, { error: 'not found' });
     }
     if (url.pathname === '/api/me') {
-      const m = me(req);
+      const m = { ...me(req), ideas: takesIdeas() };
       if (m.user) { m.requests = requestsOf(m.user.id); m.sourceMax = SOURCE_MAX; if (m.user.admin) m.backup = backupWarning(); }
       return send(req, res, 200, m, { 'cache-control': 'no-store' });
     }

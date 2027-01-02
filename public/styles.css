@@ -720,3 +720,17 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .restore-group li .source-face { flex: none; width: 26px; height: 26px; margin: 0; font-size: .65rem; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .restore-group.on h3 { color: #6fc295; } }
 :root[data-theme=dark] .restore-group.on h3 { color: #6fc295; }
+
+/* Suggest a feature, in About; and the admin's list of them */
+.idea[hidden], .idea-form[hidden] { display: none; }
+.idea:not(:last-child) { border-bottom: 1px solid var(--faint); }
+.idea > .row { width: 100%; box-sizing: border-box; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.idea .fold { transition: transform .15s; }
+.idea > .row[aria-expanded=true] .fold { transform: rotate(90deg); }
+.idea-form { padding: 0 16px 14px; }
+.idea-form textarea { box-sizing: border-box; padding-right: 14px; }
+.idea-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.idea-foot .full { color: var(--accent); font-weight: 600; }
+.admin .idea-row { display: block; }
+.admin .idea-row p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin .idea-row small { color: var(--muted); }

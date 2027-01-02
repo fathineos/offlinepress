@@ -32,6 +32,8 @@ data class Fetching(val got: Long, val size: Long, val hidden: Boolean = false) 
 
 /** The app's state and what it can do; the screens only draw it. One for as long as the app runs. */
 internal const val HOUR = 3600_000L
+/** How long a suggestion may be, as on the server (server/ideas.js). */
+const val IDEA_MAX = 500
 
 class App(val platform: Platform) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -68,6 +70,10 @@ class App(val platform: Platform) {
     /** Links they asked for that wait for the admin, or were answered. */
     var requests by mutableStateOf<List<Request>>(emptyList()); private set
     var sourceMax by mutableStateOf(10); private set
+    /** The server takes suggestions for the app; the one being written, and whether it's on its way. */
+    var takesIdeas by mutableStateOf(false); private set
+    var idea by mutableStateOf<Idea?>(null); private set
+    var ideaGoes by mutableStateOf(false); private set
     /** What each source takes on this device, and about how much a sync of it needs, in bytes. */
     var takes by mutableStateOf<Map<String, Long>>(emptyMap()); private set
     var needs by mutableStateOf<Map<String, Long>>(emptyMap()); private set
@@ -97,6 +103,7 @@ class App(val platform: Platform) {
             lastSync = store.meta("lastSync")?.toLong(); goodSync = store.goodSync()
             email = store.meta("email"); votes.load()
             store.meta("account")?.let { runCatching { json.decodeFromString<MeAnswer>(it) }.getOrNull() }?.let(::know)
+            idea = store.meta("idea")?.let { runCatching { json.decodeFromString<Idea>(it) }.getOrNull() }
             pendingLogin = store.meta("login")?.let { runCatching { json.decodeFromString<PendingLogin>(it) }.getOrNull() }?.takeIf { now() - it.at < 2 * 3600_000 }
             server = store.meta("server")?.also { api.base = it }
             ready = true; opened.complete(Unit)
@@ -224,8 +231,8 @@ class App(val platform: Platform) {
             t("Show"), true, closed) { closed(); openAdmin("backup") }
     }
     private suspend fun quietly(block: suspend () -> Unit) { try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
-    private fun know(a: MeAnswer) { user = a.user; requests = if (a.user == null) emptyList() else a.requests; a.sourceMax?.let { sourceMax = it } }
-    private suspend fun keepAccount() = store.setMeta("account", json.encodeToString(MeAnswer(true, user, requests, sourceMax)))
+    private fun know(a: MeAnswer) { user = a.user; requests = if (a.user == null) emptyList() else a.requests; a.sourceMax?.let { sourceMax = it }; takesIdeas = a.ideas }
+    private suspend fun keepAccount() = store.setMeta("account", json.encodeToString(MeAnswer(true, user, requests, sourceMax, ideas = takesIdeas)))
     private var catalogAsk = 0
     private suspend fun readCatalog() {
         val mine = ++catalogAsk; val a = api.sites()
@@ -492,9 +499,9 @@ class App(val platform: Platform) {
     /** Another server: everything of the old one goes. */
     fun leaveServer() = scope.launch {
         waiting.clear(); job?.cancelAndJoin(); importing.clear(); stopFetches(); picks.stop(); player.stop(); store.clear(); positions.clear(); votes.forget(); reads.forget(); stars.forget(); restore.forget()
-        for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog")) store.setMeta(k, null)
+        for (k in listOf("account", "requestsTaken", "requestsToTell", "server", "session", "email", "login", "catalog", "idea")) store.setMeta(k, null)
         save(settings.copy(sites = emptyList()))
-        user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); email = null; pendingLogin = null; catalog = emptyList(); lastSync = null; goodSync = null
+        user = null; requests = emptyList(); needs = emptyMap(); takes = emptyMap(); email = null; pendingLogin = null; takesIdeas = false; idea = null; catalog = emptyList(); lastSync = null; goodSync = null
         stack.clear(); stack.add(Screen.Home); server = null; planSync()
     }
 
@@ -630,6 +637,24 @@ class App(val platform: Platform) {
     }
     private suspend fun asked(block: suspend () -> String?): String? = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
         if (platform.connection() == Connection.OFFLINE) t("You are offline") else t("Could not reach the server. Please try again.")
+    }
+
+    /* ---- a suggestion for the app ---- */
+
+    /** What they write stays, also with the app closed, until it's sent. */
+    fun writeIdea(text: String) { if (!ideaGoes) keepIdea(if (text.isEmpty()) null else Idea(idea?.id ?: newId(), text.take(IDEA_MAX))) }
+    private fun keepIdea(i: Idea?) { idea = i; scope.launch { store.setMeta("idea", idea?.let { json.encodeToString(it) }) } }
+    fun sendIdea(sent: () -> Unit) {
+        val mine = idea?.takeIf { it.text.isNotBlank() } ?: return
+        if (ideaGoes) return
+        if (platform.connection() == Connection.OFFLINE) { say(t("Sending needs a connection. What you wrote is kept.")); return }
+        ideaGoes = true
+        scope.launch {
+            try { api.idea(mine, platform.version?.let { "android ${it.name}" }); keepIdea(null); sent(); say(t("Thank you! Your suggestion was sent.")) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { say(if ((e as? HttpError)?.status == 429) t("That’s enough suggestions for today. Please send it tomorrow: what you wrote is kept.") else t("Could not send it. Please try again: what you wrote is kept.")) }
+            finally { ideaGoes = false }
+        }
     }
     private fun whyNot(r: LoginAnswer) = when (r.error) {
         "wait" -> if ((r.retryAfter ?: 0) > 120) t("Too many emails to this address. Please try again in an hour.") else t("An email was just sent. You can ask again in {n} seconds.", "n" to r.retryAfter)

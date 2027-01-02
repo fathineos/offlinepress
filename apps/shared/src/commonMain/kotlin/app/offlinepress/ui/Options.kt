@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +80,7 @@ import kotlinx.coroutines.launch
             val leave = t("Change server? Everything saved from this one is deleted from the device.")
             Panel {
                 Option(t("Server"), app.server?.substringAfter("://")?.trimEnd('/'), { ask = leave to { app.leaveServer() } }) { Text(t("Change server"), color = c.accent, fontSize = 14.sp) }
+                if (app.takesIdeas) { Line(); Suggest(app) }
                 app.platform.version?.let { mine ->
                     val new = app.updates.found; Line()
                     Option(t("Version {version}", "version" to mine.name), new?.let(app.updates::about), { if (new != null) app.updates.go() else app.updates.check(true) }) { Text(if (new != null) app.updates.button else t("Check for updates"), color = c.accent, fontSize = 14.sp) }
@@ -86,6 +89,21 @@ import kotlinx.coroutines.launch
             ask?.let { (text, yes) ->
                 Ask(text, { ask = null }) { ask = null; yes() }
             }
+        }
+    }
+}
+
+/** What the app could do, in their own words, for whoever runs the server. */
+@Composable private fun Suggest(app: App) {
+    var open by remember { mutableStateOf(false) }
+    val text = app.idea?.text ?: ""
+    Option(t("Suggest a feature"), null, { open = !open }) { Icon(Icons.next, null, Modifier.rotate(if (open) 90f else 0f), tint = c.muted) }
+    if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+        OutlinedTextField(text, app::writeIdea, Modifier.fillMaxWidth(), readOnly = app.ideaGoes, placeholder = { Text(t("What would you like the app to do?"), color = c.muted) }, minLines = 4, shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Hint("${text.length} / $IDEA_MAX", color = if (text.length >= IDEA_MAX) c.accent else c.muted, size = 13.sp)
+            Btn(t("Send"), { app.sendIdea { open = false } }, text.isNotBlank() && !app.ideaGoes)
         }
     }
 }

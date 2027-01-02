@@ -116,6 +116,7 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
     suspend fun cancelRequest(id: String) { http.delete { common("api/sources/requests/$id", true) }.text() }
 
     suspend fun me(): MeAnswer = json.decodeFromString(get("api/me"))
+    suspend fun idea(idea: Idea, app: String?) { post("api/ideas", buildJsonObject { put("id", idea.id); put("text", idea.text); app?.let { put("app", it) } }) }
     suspend fun login(email: String, lang: String) = answer("api/login", buildJsonObject { put("email", email); put("lang", lang) })
     suspend fun verify(id: String, code: String) = answer("api/login/verify", buildJsonObject { put("id", id); put("code", code) })
     suspend fun logout() { post("api/logout", buildJsonObject { }); store.setMeta("session", null) }

@@ -82,6 +82,31 @@ class FlowsTest {
     private suspend fun signIn(email: String) { assertNull(app.login(email)); until("signed in") { app.user != null }; delay(600); app.note = null }
     private suspend fun look() { app.home(); draw(); app.go(Screen.Options); until("something to restore") { seen("Restore sources") }; press("Restore sources"); until("the choices") { app.restore.open && !app.restore.busy }; draw() }
 
+    /** What the admin sees. */
+    private suspend fun suggested(): String = withContext(Dispatchers.Default) {
+        val there = Files.createTempDirectory("op").toFile().toOkioPath(); val store = Store(there)
+        try {
+            Api(io.ktor.client.engine.okhttp.OkHttp, store).apply { base = System.getenv("OP_TEST_SERVER") }.login("test@example.com", "en")
+            val c = java.net.URI(System.getenv("OP_TEST_SERVER").trimEnd('/') + "/api/admin/ideas").toURL().openConnection().apply { setRequestProperty("Cookie", "op_session=" + store.meta("session")) }
+            c.getInputStream().readBytes().decodeToString()
+        } finally { FileSystem.SYSTEM.deleteRecursively(there) }
+    }
+    @Test fun suggestAFeature() = test {
+        app.go(Screen.Options); until("offered") { app.takesIdeas }; press("Suggest a feature")
+        until("the box") { seen("0 / 500") }; assertTrue(button("Send")!!.config.contains(SemanticsProperties.Disabled), "nothing to send")
+        type("x".repeat(600), 1) /* the first is the sign-in's */; until("cut") { seen("500 / 500") }; assertEquals(500, app.idea!!.text.length)
+        type("A sleep timer for podcasts", 1); until("counted") { seen("26 / 500") }
+        nodes().first { SemanticsActions.ScrollBy in it.config }.config[SemanticsActions.ScrollBy].action!!(0f, 20_000f); draw(900); shot("66-suggest")
+        // No connection: it says so, and what was written stays.
+        desk.net = Connection.OFFLINE; press("Send"); until("said") { app.note?.text?.startsWith("Sending needs a connection") == true }; assertEquals("A sleep timer for podcasts", app.idea?.text)
+        app.home(); draw(); desk.net = Connection.WIFI; app.note = null; app.go(Screen.Options); press("Suggest a feature"); until("still there") { seen("26 / 500") }
+        press("Send"); until("sent") { app.note?.text == "Thank you! Your suggestion was sent." }; draw(); assertNull(app.idea); assertFalse(seen("/ 500"), "closed")
+        assertEquals(1, Regex("A sleep timer for podcasts").findAll(suggested()).count())
+    }
+    @Test fun noSuggestionsOnAnOlderServer() = test(answers = { path, _ -> if (path == "/api/me") "{\"signIn\":true,\"user\":null}" else null }) {
+        app.go(Screen.Options); delay(600); draw(); assertTrue(seen("Change server")); assertFalse(seen("Suggest a feature"))
+    }
+
     @Test fun restoreMerges() = test("talks", change = { copy(syncEvery = 0) }) {
         app.go(Screen.Options); delay(500); assertFalse(seen("Restore sources"), "not signed in"); app.home()
         val star = otherDevice("app-merge@example.com", listOf("evening", "morning"), "evening")
