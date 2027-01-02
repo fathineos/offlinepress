@@ -1,4 +1,4 @@
-// Signing in by email: the code, the link, their limits, and the session. The server
+// Signing in by email: the code, its limits, and the session. The server
 // writes the emails to its log (SMTP_URL=log); time passes by changing its database.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,14 +24,14 @@ const call = async (at, body, headers = {}) => {
   return { status: r.status, json, text, headers: r.headers, cookie: r.headers.get('set-cookie') };
 };
 const mails = () => [...server.log().matchAll(/mail \(SMTP_URL=log\): (\{.*\})\n/g)].map((m) => JSON.parse(m[1]));
-/** Ask for a code; gives the login's id, the code and the link's path. */
+/** Ask for a code; gives the login's id, the email and the code. */
 async function ask(email, lang = 'en') {
   const had = mails().length;
   const r = await call('/api/login', { email, lang });
   assert.equal(r.status, 200, r.text);
   while (mails().length === had) await sleep(20);
   const mail = mails().at(-1);
-  return { id: r.json.id, mail, code: /\b(\d{6})\b/.exec(mail.subject)[1], link: /\/news(\/auth\/email\?t=\S+)/.exec(mail.text)[1] };
+  return { id: r.json.id, mail, code: /\b(\d{6})\b/.exec(mail.subject)[1] };
 }
 const wrong = (code) => (code === '111111' ? '222222' : '111111');
 const older = (ms) => db.prepare('UPDATE logins SET created_at = created_at - ?').run(ms);
@@ -80,11 +80,10 @@ test('five wrong codes, and the right one no longer works', async () => {
   assert.equal(r.cookie, null);
 });
 
-test('a code and its link work for two hours', async () => {
+test('a code works for two hours', async () => {
   const l = await ask('late@example.org');
   older(121 * 60e3);
   assert.equal((await call('/api/login/verify', { id: l.id, code: l.code })).json.error, 'expired');
-  assert.equal((await call(l.link)).status, 400);
 });
 
 test('one email a minute to an address', async () => {
@@ -122,19 +121,14 @@ test('something that is no address gets no email', async () => {
   assert.equal(mails().length, had);
 });
 
-test('the link shows a button, and only pressing it signs in', async () => {
-  const l = await ask('link@example.org', 'el');
-  const page = await call(l.link); // a mail scanner opens it too
-  assert.equal(page.status, 200);
-  assert.equal(page.cookie, null);
-  assert.match(page.text, /<html lang="el">.*<form method="post"/s);
-  const press = () => call('/auth/email', l.link.split('?')[1], { 'content-type': 'application/x-www-form-urlencoded' });
-  const r = await press();
-  assert.equal(r.status, 303);
-  assert.equal(r.headers.get('location'), `/news/#/sites?login=${l.id}`);
-  assert.ok((await call('/api/me', undefined, session(r))).json.user);
-  assert.equal((await press()).status, 400, 'once only');
-  assert.equal((await call('/api/login/verify', { id: l.id, code: l.code })).json.error, 'expired', 'its code is used up too');
+test('the email has the code and no link, in the language asked for', async () => {
+  for (const [lang, words] of [['en', /It works for 2 hours/], ['el', /Ισχύει για 2 ώρες/]]) {
+    const l = await ask(`words-${lang}@example.org`, lang);
+    assert.ok(l.mail.text.includes(l.code)); assert.match(l.mail.text, words);
+    assert.doesNotMatch(l.mail.text, /https?:|auth\/email|[{}]/);
+  }
+  const old = await call('/auth/email?t=abc');
+  assert.equal(old.cookie, null, 'an older email\'s link signs nobody in');
 });
 
 test('signing out ends that session only', async () => {

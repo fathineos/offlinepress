@@ -36,7 +36,6 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith(BASE + 'api/')) return; // always network
-  if (url.pathname.startsWith(BASE + 'auth/')) return; // the sign-in link's page, from the server, never the app shell
 
   if (url.pathname.startsWith(BASE + 'media/')) {
     if (url.search) return; // a download asking for a given quality: straight to the network

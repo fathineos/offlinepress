@@ -577,7 +577,7 @@ function route() {
   let m;
   if ((m = hash.match(/^\/a\/([\w-]+)(?:\/[\w-]*)?$/))) return { name: 'article', id: m[1] };
   if ((m = hash.match(/^\/e\/([\w-]+)$/))) return { name: 'episode', id: m[1] };
-  if ((m = hash.match(/^\/sites(?:\?login=([\w-]+))?$/))) return { name: 'sites', login: m[1] || null }; // ?login: back from the email's link
+  if (hash === '/sites') return { name: 'sites' };
   if (hash === '/stats') return { name: 'admin', tab: 'overview' }; // stats are the admin area's first tab now
   if ((m = hash.match(/^\/admin(?:\/(requests|sources|ideas|backup))?$/))) return { name: 'admin', tab: m[1] === 'requests' ? 'sources' : m[1] || 'overview' }; // requests: older links
   if (hash === '/search') return { name: 'search' };
@@ -2343,7 +2343,7 @@ const PERSON = 'M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 
 /** The letter that stands for them in the bar (their address's first). */
 const initial = (u) => (u.email || '').trim().charAt(0).toLocaleUpperCase(OPI18N.locale);
 
-/** Ask the server who is signed in (on start, coming online, after the email's link). */
+/** Ask the server who is signed in (on start, coming online). */
 async function refreshAccount() {
   if (!navigator.onLine) return;
   try {
@@ -2351,8 +2351,7 @@ async function refreshAccount() {
     if (!r.ok) return;
     const me = await r.json();
     const was = JSON.stringify(account), whoWas = account?.user?.id;
-    const email = me.user && account?.user?.id === me.user.id ? account.user.email : me.user ? linkedEmail : null; // kept here only
-    linkedEmail = null;
+    const email = me.user && account?.user?.id === me.user.id ? account.user.email : null; // kept here only
     account = { signIn: me.signIn !== false, user: me.user ? { id: me.user.id, email, since: me.user.since, admin: !!me.user.admin } : null,
       requests: me.requests || [], sourceMax: me.sourceMax || null, ideas: !!me.ideas };
     if (!IN_APP) { await takeAnsweredRequests(); await warnOfBackup(me.backup); }
@@ -2412,24 +2411,12 @@ async function tellAnswered() {
 }
 
 /**
- * A sign-in under way, waiting for the code: { id, email, at }. On the device, not
- * just this tab: the email's link usually opens in a new one, which then knows the
- * address (the server doesn't keep it).
+ * A sign-in under way, waiting for the code: { id, email, at }. On the device, for when
+ * the app is closed to read the email (the server doesn't keep the address).
  */
 const LOGIN_KEY = 'op-login' + self.OP_NS;
 const pendingLogin = () => { try { const p = JSON.parse(localStorage.getItem(LOGIN_KEY) || 'null'); return p && Date.now() - p.at < 2 * 3600e3 ? p : null; /* as long as a code works: CODE_MIN on the server */ } catch { return null; } };
 const setPendingLogin = (p) => { try { if (p) localStorage.setItem(LOGIN_KEY, JSON.stringify(p)); else localStorage.removeItem(LOGIN_KEY); } catch { /* private mode */ } };
-/** Signed in by the email's link (#/sites?login=<its id>): the address it was for, if this device asked for it. */
-let linkedEmail = null;
-{
-  const r = route();
-  if (r.name === 'sites' && r.login) {
-    const p = pendingLogin();
-    if (p?.id === r.login) { linkedEmail = p.email; setPendingLogin(null); }
-    history.replaceState(history.state, '', '#/sites');
-  }
-}
-
 const LOGIN_ERROR_LABEL = {
   email: 'That does not look like an email address.',
   off: 'Signing in is not set up on this server.',
@@ -2705,7 +2692,7 @@ function drawAccount() {
     say(r);
     code.select();
   } },
-    h('p', {}, t.parts('We emailed a code to {email}. Type it here, or open the link in the email on this device.', { email: h('strong', {}, pending.email) })),
+    h('p', {}, t.parts('We emailed a code to {email}. Type it here.', { email: h('strong', {}, pending.email) })),
     h('label', { class: 'field' }, h('span', {}, t('Code from the email')), h('span', { class: 'inline-send' }, code, go)), msg,
     h('p', { class: 'hint small' }, t.parts('No email? Look in spam, wait a minute and {resend}, or {other}.', { resend: again, other })));
   accountBox.replaceChildren(head, form, privacy);

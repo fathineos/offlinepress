@@ -426,7 +426,7 @@
     'A new code is on its way.': 'Ένας νέος κωδικός έρχεται.',
     'send a new code': 'ζητήστε νέο κωδικό',
     'use another address': 'χρησιμοποιήστε άλλη διεύθυνση',
-    'We emailed a code to {email}. Type it here, or open the link in the email on this device.': 'Στείλαμε κωδικό στο {email}. Γράψτε τον εδώ ή ανοίξτε τον σύνδεσμο του email σε αυτή τη συσκευή.',
+    'We emailed a code to {email}. Type it here.': 'Στείλαμε έναν κωδικό στο {email}. Γράψτε τον εδώ.',
     'No email? Look in spam, wait a minute and {resend}, or {other}.': 'Δεν ήρθε; Δείτε στα ανεπιθύμητα, περιμένετε ένα λεπτό και {resend} ή {other}.',
     'That code is not right. {n} try left.': 'Ο κωδικός δεν είναι σωστός. Απομένει {n} προσπάθεια.',
     'That code is not right. {n} tries left.': 'Ο κωδικός δεν είναι σωστός. Απομένουν {n} προσπάθειες.',

@@ -100,7 +100,7 @@ export const config = {
   // refresh, on days some did; -1: none.
   reportHour: num(process.env.REPORT_HOUR, 8),
   // The address people open the app at, without the sub-path (https://example.org),
-  // for the link in sign-in emails. Unset: taken from the request (Host and
+  // for the links in the admin's emails. Unset: taken from the request (Host and
   // X-Forwarded-Proto/Host).
   publicUrl: (process.env.PUBLIC_URL || '').replace(/\/+$/, ''),
 };

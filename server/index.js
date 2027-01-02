@@ -22,7 +22,7 @@ import { mailIdeas, startNotices } from './notices.js';
 import { TOPICS, withNames } from './topics.js';
 import { addIdea, dropIdea, listIdeas, setIdeaDone, takesIdeas } from './ideas.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
-import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
+import { startLogin, verifyLogin, me, logout, userOf, isAdmin } from './auth.js';
 import { dropLogo, logoOf, readLogo, saveLogo } from './logos.js';
 import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, editSource, addDefault, addForAdmin, importDefaults, setTopics, sourceMoves, haveFeed, findIcons } from './sources.js';
 import { askBackup, backupSaid, backupState, backupWarning, nextBackupJob } from './backups.js';
@@ -914,7 +914,6 @@ const server = http.createServer(async (req, res) => {
       const [status, body, headers] = verifyLogin(req, prefix, await readJson(req, 4096));
       return send(req, res, status, body, { 'cache-control': 'no-store', ...headers });
     }
-    if (url.pathname === '/auth/email') return await emailLink(req, res, url, prefix);
     if (url.pathname === '/api/sources' && req.method === 'POST') {
       const user = userOf(req);
       if (!user) return send(req, res, 401, { error: 'signin' }, { 'cache-control': 'no-store' });

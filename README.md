@@ -232,7 +232,7 @@ Screen*), and turn on some sources. A new server has none: see [*Adding a site*]
 | `NO_EXTERNAL` | unset | `1`: never contact another server (staging): no scheduled runs, no yt-dlp, `fetch()` only to this machine, `POST /api/fetch` refused |
 | `SMTP_URL` | unset | the mail server for sign-in emails (see *Accounts*): `smtps://user:password@host:465` or `smtp://…:587`; `log`: to the server log. Unset: no signing in |
 | `MAIL_FROM` | unset | the sender of sign-in emails, e.g. `OfflinePress <news@example.org>` |
-| `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the links in emails |
+| `PUBLIC_URL` | from the request | the address people open the app at, without the sub-path (`https://example.org`), for the links in the admin's emails |
 | `REPORT_HOUR` | `8` | the hour (Greek time) of the daily email to `ADMIN_EMAILS`; `-1`: none |
 | `ADMIN_EMAILS` | unset | sign-in addresses (comma-separated) that may open the admin area; compared as HMACs, like every address |
 | `ADMIN_TOKEN` | unset | if set, `POST /api/fetch` (start a fetch now) requires `Authorization: Bearer <token>`; it also reads `GET /api/stats` and `GET /api/admin/activity` (else admin only) |
@@ -252,11 +252,9 @@ Without an account the app works as before: anyone reads every source the server
 *Account*, at the top of Settings, is where people sign in with their email address; once
 signed in, it shows the address and its first letter (also offline).
 
-- No passwords. The server emails a 6-digit code and a link (`/auth/email?t=…`); either
-  signs in. The code is for the installed app (the email may open in another browser); the
-  link opens a page with a *Sign in* button rather than signing in at once, since mail
-  scanners open links. Both work for 2 hours and once; 5 wrong codes and it stops working.
-  At most one email a minute and 10 an hour to an address, 10 an hour from one IP.
+- No passwords. The server emails a 6-digit code to type in the app. It works for 2 hours and
+  once; 5 wrong codes and it stops working. At most one email a minute and 10 an hour to an
+  address, 10 an hour from one IP.
 - The server doesn't keep the address: it sends the email at once, and `users` and `logins`
   have only an HMAC of it (and of the IP, for the limits). The key is `account-key` in the
   data folder, apart from the database; losing it means nobody finds their account again.
@@ -822,7 +820,7 @@ Phones update on their own time, so the API must keep serving older apps: add to
 - `POST /api/episodes/prepare` `{ids}`: episodes a device wants: the ready ones, and how far the others are
 - `POST /api/sync` `{op}`: a device's place in line (`join`, `beat`, `done`, `leave`; `x-op-device` header)
 - `POST /api/downloads` `{ids}`: what a device saved (`x-op-device` header)
-- `POST /api/login {email, lang}` → `{id}` (an email with a code and a link is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie; `GET`/`POST /auth/email?t=` (the email's link)
+- `POST /api/login {email, lang}` → `{id}` (an email with a code is on its way) or `{error}`; `POST /api/login/verify {id, code}` → `{ok, id}` and the session cookie
 - `POST /api/ideas` `{id, text, app}` (`x-op-device` header; the app makes the id): a suggestion. 400 when empty or over 500 characters, 429 over the day's limit.
   The admin's: `GET /api/admin/ideas`, `POST /api/admin/ideas/<id>` `{done}`, `DELETE /api/admin/ideas/<id>`
 - `GET /api/me`: `{signIn, ideas, user: {id, since, admin?} or null, requests?}`; `POST /api/logout`
