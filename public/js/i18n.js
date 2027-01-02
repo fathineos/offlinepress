@@ -684,7 +684,6 @@
     '{source} isn’t one of your sources. Add it to read this article, and get its new articles each time you sync?': 'Η πηγή {source} δεν είναι στις πηγές σας. Να προστεθεί, για να διαβάσετε αυτό το άρθρο και να παίρνετε τα νέα της άρθρα σε κάθε συγχρονισμό;',
     '{time} left': 'απομένουν {time}',
     '{what} saved for offline': 'Αποθηκεύτηκαν για χρήση χωρίς σύνδεση: {what}',
-    '✓ Added': '✓ Προστέθηκε',
     '✓ On device': '✓ Στη συσκευή',
     '✓ Saved on this device ({size}) — plays without internet': '✓ Αποθηκευμένο στη συσκευή ({size}) — παίζει χωρίς σύνδεση',
   };

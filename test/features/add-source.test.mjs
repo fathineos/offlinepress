@@ -1,7 +1,8 @@
 import { feature, assert, until } from '../lib.mjs';
 
 const add = async (page, name) => {
-  await page.locator('.search-sources .row', { hasText: name }).locator('.btn').click();
+  await page.locator('.search-sources .row', { hasText: name }).getByRole('button', { name: /^Add: / }).click();
+  await page.locator('.search-sources .row', { hasText: name }).getByRole('button', { name: /^Added: / }).waitFor();
 };
 const sitesOf = (list) => [...new Set(list.map((a) => a.site))].sort();
 
@@ -10,6 +11,7 @@ feature('adding a source downloads it, and only it', { sources: ['morning'] }, a
   await go('#/search');
   await add(page, 'Εσπερινά Νέα');
   await note().waitFor();
+  await shot('search-added');
   assert.match(await note().innerText(), /Εσπερινά Νέα is synced/);
   await shot('note-synced');
   assert.deepEqual(sitesOf(await articles()), ['evening']); // not the other one's

@@ -1528,14 +1528,14 @@ async function renderSearch() {
     const row = (s) => {
       if (added(s.id)) return h('div', { class: 'row' }, opener(s));
       const name = h('span', { class: 'source-open' }, ...face(s));
-      const btn = h('button', { class: 'btn', type: 'button', 'aria-label': `${t('Add')}: ${s.name}` }, t('Add'));
+      const btn = h('button', { class: 'icon-btn add-btn', type: 'button', 'aria-label': `${t('Add')}: ${s.name}`, title: t('Add') }, svg(PLUS));
       btn.addEventListener('click', async () => {
         await addSite(s.id);
         navigator.storage?.persist?.();
         const open = opener(s);
         name.replaceWith(open);
         if (document.activeElement === btn) open.focus({ preventScroll: true }); // the button goes off
-        btn.textContent = t('✓ Added'); btn.disabled = true; btn.classList.add('secondary');
+        btn.replaceChildren(svg(TICK)); btn.disabled = true; btn.title = t('Added'); btn.setAttribute('aria-label', `${t('Added')}: ${s.name}`);
         toast(addedText(s.name));
         syncSources([s.id]);
       });

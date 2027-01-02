@@ -52,7 +52,7 @@ import kotlinx.coroutines.delay
                     Row(Modifier.fillMaxWidth().clickable(on) { app.chip = "unread"; app.source = s.id; app.back() }.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Box(Modifier.size(40.dp).clip(CircleShape)) { Face(app, s.id) }
                         Column(Modifier.weight(1f)) { Text(s.flagged, fontWeight = FontWeight.SemiBold); s.description?.let { Hint(it, size = 13.sp) } }
-                        if (on) Icon(Icons.next, null, tint = c.muted) else Btn(t("Add"), { app.turn(listOf(s.id), true); app.say(t("Added {name} · downloading its latest", "name" to s.name)) })
+                        if (on) Icon(Icons.next, null, tint = c.muted) else IconBtn(Icons.plus, t("Add")) { app.turn(listOf(s.id), true); app.say(t("Added {name} · downloading its latest", "name" to s.name)) }
                     }
                 }
             }

@@ -211,7 +211,7 @@ class FlowsTest {
         // On the server only, in Latin letters: it opens from there, and its source can be added.
         type("limnes"); until("from the server") { seen("On the server") && seen("Οι λίμνες του βορρά") }; shot("45-search-server"); press("Οι λίμνες του βορρά")
         until("opened") { seen("Add Εσπερινά Νέα") || seen("γρήγορη αλεπού") }; assertTrue(app.items.none { it.article.siteId == "evening" })
-        app.back(); draw(); type("εσπερινα"); until("the source") { button("Add") != null }; press("Add"); assertTrue("evening" in app.settings.sites)
+        app.back(); draw(); type("εσπερινα"); until("the source") { button("Add") != null }; shot("46-search-add"); press("Add"); assertTrue("evening" in app.settings.sites)
         until("its articles") { of("evening").isNotEmpty() && app.progress == null }; app.note = null
         // Chosen, a source that's on is shown by itself.
         type("morning"); until("listed") { button("Morning Paper") != null }; press("Morning Paper"); assertEquals("morning", app.source); assertEquals<Screen>(Screen.Home, app.stack.last())

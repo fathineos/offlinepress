@@ -7,6 +7,8 @@ feature('search: Ctrl+K opens it, with every source', { sources: ['morning'] }, 
   await page.waitForSelector('.search-input:focus');
   assert.equal(await page.locator('.search-sources .row').count(), 5);
   await shot('search');
+  const size = await page.getByRole('button', { name: /^Add: / }).first().boundingBox();
+  assert.ok(size.width <= 44 && size.height <= 44, 'a small one, to leave the names room');
   await page.keyboard.type('morn');
   await page.waitForTimeout(150);
   assert.match((await names(page)).join(), /^[^,]*Morning Paper$/);

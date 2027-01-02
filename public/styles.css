@@ -734,3 +734,7 @@ button.row.install-ui { width: 100%; background: none; border: 0; font: inherit;
 .admin .idea-row { display: block; }
 .admin .idea-row p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin .idea-row small { color: var(--muted); }
+
+/* Add a source, in search: + until it's added, then a tick */
+.add-btn { flex: none; color: var(--ink); margin-right: -10px; }
+.add-btn:disabled { color: var(--ok); cursor: default; background: none; }
