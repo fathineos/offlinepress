@@ -94,8 +94,8 @@ There is also an **Android app**: its APK is on the [releases page](https://gith
 - **In an article,** swipe left (or ›) marks it read and opens the next unread one; swipe right stars it. An animated
   arrow shows the swipe once. A line under the top bar fills as you read, up to the end of the text (not when it all fits on
   the screen, nor for episodes). The row of buttons (back, text size, star, share, …) is at the top and again at the end.
-- **Sources** (`#/sources`) lists every source, to search by name or description (accents and either alphabet don't matter) and narrow by type
-  and country; a switch turns one on, and *Enabled* lists only those that are on. Signed in, *Yours* has the link box for adding one of your own, those you added, and the links waiting for approval. It opens by itself the first time there is nothing to read, and from *Edit sources* in *Settings*.
+- **Sources** (`#/sources`) lists every source, to search by name or description (accents and either alphabet don't matter) and narrow by type,
+  country and topic; a switch turns one on, and *Enabled* lists only those that are on. Signed in, *Yours* has the link box for adding one of your own, those you added, and the links waiting for approval. It opens by itself the first time there is nothing to read, and from *Edit sources* in *Settings*.
   *Settings* lists no sources: its *Sources* part says how many sync, when a sync last succeeded (every source answered), how many articles,
   podcast episodes and videos are on the device (episodes with their file), and the space they take. On the sources page, each shows how many articles, episodes or videos it has on the device and the space they take, or, off, about how much storage it needs with the current settings
   (`POST /api/storage`: what its first sync brings, articles with their pictures or the newest episodes). Turning one on downloads it at once. The ⟳ above its switch syncs only that source. Each sync pulls only what's new for each site
@@ -298,7 +298,7 @@ else gets 403 from `/api/admin/*`. Four tabs:
   added (`site_status.added_total`, counted per run, started from what's on record), and
   people who downloaded from it in 7 and 30 days (the server doesn't know which sources a
   phone has on); for sources people added, the accounts that have it. A source being worked on
-  says what and at which step. The pencil on each changes its name, short name, description and icon. *Add a source*, at the top, takes any link people may
+  says what and at which step. The pencil on each changes its name, short name, description, topics and icon; a line says how many sources have no topic. *Add a source*, at the top, takes any link people may
   add (the same checks, robots.txt's *Add anyway* too) and asks who it's for. *For me*: one of your own, within the usual
   limits, turned on (in the Android app, turn it on under its Edit sources). *For everyone*: a default, with no
   limits. Neither makes a request when it fails; a link someone already added becomes the default. A picture chosen
@@ -463,6 +463,10 @@ docker exec -w /app offlinepress node server/admin-cli.js defaults > sources.jso
 docker cp sources.json offlinepress:/data/ && docker restart offlinepress           # read it in
 docker exec -w /app offlinepress node server/admin-cli.js remove-default <id>       # with all its data
 ```
+
+`topics` is what it's about, up to three ids from the fixed list in `server/topics.js` (`["science", "long_reads"]`), usually
+ticked in the admin area. They are a menu in *Edit sources* and hashtags in *Search*, where `#science` or `#επιστήμη` lists those
+sources and their latest articles. The apps get the names from the server, so a topic added to that file needs no new app.
 
 `description` is a one-line summary written in the source's own language (`lang`), as its
 articles are. `country` (an ISO code such as `"GB"`) sets its flag; without it the flag follows
@@ -797,6 +801,7 @@ Phones update on their own time, so the API must keep serving older apps: add to
   request (at most 600 articles in all; a site cut short says `more`; signed in, `read` lists those read on another device)
 - `POST /api/sync/plan` `{"sites": {...}, "quality", "inlineImageDays", "keep": {"<show>": n}}`:
   what a sync from those cursors would download (counts and bytes)
+- `GET /api/search?topic=`: the sources about a topic, and their latest 50 articles.
 - `GET /api/search?q=`: matching source ids, articles (by title, newest first, at most 50) and
   listed podcast episodes the server hasn't downloaded (`episodes`, at most 30)
 - `POST /api/votes` `{votes: [{id, vote}]}` (vote 1, -1, or 0 to take it back; `x-op-device` header) and

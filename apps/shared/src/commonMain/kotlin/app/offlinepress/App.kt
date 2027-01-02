@@ -20,7 +20,7 @@ sealed interface Screen {
 }
 
 /** [kind]: one of KINDS, [ON] or [OWN]; none: all. */
-data class Picking(val text: String = "", val kind: String = "", val land: String = "") { companion object { const val ON = "on"; const val OWN = "own" } }
+data class Picking(val text: String = "", val kind: String = "", val land: String = "", val topic: String = "") { companion object { const val ON = "on"; const val OWN = "own" } }
 
 /** The pop-up bar at the bottom. One that [stays] waits for its ×. */
 data class Note(val text: String, val action: String? = null, val stays: Boolean = false, val closed: () -> Unit = {}, /** Only on this page: it goes when the page is left. */ val page: Screen? = null, val run: () -> Unit = {})

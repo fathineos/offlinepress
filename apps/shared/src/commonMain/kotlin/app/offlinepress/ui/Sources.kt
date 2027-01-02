@@ -57,27 +57,30 @@ import kotlinx.coroutines.launch
 /** With all the words of [text]: in its name or address first, then in what it's about. Accents and alphabet don't matter. */
 fun pick(list: List<Site>, text: String): List<Site> {
     val words = Regex("[\\p{L}\\p{N}]+").findAll(latin(text)).map { it.value }.toList(); if (words.isEmpty()) return list
+    val about = aboutIt(text, list)
+    if (text.trim().startsWith("#")) return list.filter { it.id in about }
     fun has(vararg parts: String?) = latin(parts.filterNotNull().joinToString(" ")).let { all -> words.all { it in all } }
     val (named, others) = list.partition { has(it.name, it.short, it.host) }
-    return named.sortedBy { x -> if (latin(x.name).startsWith(words[0]) || x.short?.let { latin(it).startsWith(words[0]) } == true) 0 else 1 } + others.filter { has(it.name, it.short, it.host, it.description) }
+    return named.sortedBy { x -> if (latin(x.name).startsWith(words[0]) || x.short?.let { latin(it).startsWith(words[0]) } == true) 0 else 1 } + others.filter { it.id in about || has(it.name, it.short, it.host, it.description) }
 }
 
 /** Every source there is, each with its switch: by words, kind and country. Signed in, their own ones have a chip too. */
 @Composable fun Sources(app: App) {
     KeepSizes(app, true)
-    val (text, wanted, land) = app.picking; val kind = if (wanted == Picking.OWN && app.user == null) "" else wanted; val own = kind == Picking.OWN
+    val (text, wanted, land, about) = app.picking; val kind = if (wanted == Picking.OWN && app.user == null) "" else wanted; val own = kind == Picking.OWN
     val on = app.settings.sites; val focus = LocalFocusManager.current
     val all = app.catalog.filter(app::offered)
     val lands = all.mapNotNull { it.land }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
     val from = land.takeIf { l -> lands.any { it.key == l } } ?: ""
-    val found = remember(all, text, from) { pick(all, text).filter { from.isEmpty() || it.land == from } }
+    val topics = remember(all) { topicsOf(all) }; val topic = about.takeIf { a -> topics.any { it.first.id == a } } ?: ""
+    val found = remember(all, text, from, topic) { pick(all, text).filter { s -> (from.isEmpty() || s.land == from) && (topic.isEmpty() || s.topics.any { it.id == topic }) } }
     // Turned off while only those that are on show: it stays until the list is another, to turn on again.
-    val kept = remember(text, kind, from) { HashSet<String>() }.apply { addAll(on) }
+    val kept = remember(text, kind, from, topic) { HashSet<String>() }.apply { addAll(on) }
     val groups = KINDS.filter { kind.isEmpty() || kind == Picking.ON || it.first == kind }.map { (k, label) -> label to found.filter { it.kind == k && (kind != Picking.ON || it.id in kept) } }.filter { it.second.isNotEmpty() }
     val mine = remember(app.items, app.files) { app.items.filter { app.here(it.article) }.groupingBy { it.article.siteId }.eachCount() }
     val place = rememberLazyListState()
-    var shown by rememberSaveable { mutableStateOf("$text $kind $from") } // the same after a page over it
-    LaunchedEffect(text, kind, from) { if (shown != "$text $kind $from") { shown = "$text $kind $from"; place.requestScrollToItem(0) } }
+    var shown by rememberSaveable { mutableStateOf("$text $kind $from $topic") } // the same after a page over it
+    LaunchedEffect(text, kind, from, topic) { if (shown != "$text $kind $from $topic") { shown = "$text $kind $from $topic"; place.requestScrollToItem(0) } }
     Column(Modifier.fillMaxSize()) {
         TopBar(app, t("Edit sources"))
         LazyColumn(Modifier.fillMaxSize().imePadding(), place, contentPadding = PaddingValues(start = 16.dp + sides(), end = 16.dp + sides(), bottom = 96.dp)) {
@@ -94,6 +97,14 @@ fun pick(list: List<Site>, text: String): List<Site> {
                         DropdownMenu(open, { open = false }, containerColor = c.card) {
                             DropdownMenuItem({ Text(t("All countries"), fontWeight = if (from.isEmpty()) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(land = "") })
                             lands.forEach { (l, n) -> DropdownMenuItem({ Text("${flag(l)} ${countryName(l, language)} ($n)", fontWeight = if (from == l) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(land = l) }) }
+                        }
+                    }
+                    if (topics.isNotEmpty() && !own) Box {
+                        var open by remember { mutableStateOf(false) }
+                        Chip((topics.find { it.first.id == topic }?.first?.tag(language) ?: t("Topic")) + " ▾", false) { open = true }
+                        DropdownMenu(open, { open = false }, containerColor = c.card) {
+                            DropdownMenuItem({ Text(t("All topics"), fontWeight = if (topic.isEmpty()) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(topic = "") })
+                            topics.forEach { (x, n) -> DropdownMenuItem({ Text("${x.tag(language)} ($n)", fontWeight = if (topic == x.id) FontWeight.Bold else null) }, { open = false; app.picking = app.picking.copy(topic = x.id) }) }
                         }
                     }
                 }
@@ -118,7 +129,7 @@ fun pick(list: List<Site>, text: String): List<Site> {
     }
 }
 
-@Composable private fun Chip(label: String, on: Boolean, press: () -> Unit) = Text(label, Modifier.clip(CircleShape).background(if (on) c.ink else c.card).border(1.dp, if (on) c.ink else c.faint, CircleShape)
+@Composable fun Chip(label: String, on: Boolean, press: () -> Unit) = Text(label, Modifier.clip(CircleShape).background(if (on) c.ink else c.card).border(1.dp, if (on) c.ink else c.faint, CircleShape)
     .clickable(role = Role.Button, onClick = press).semantics { selected = on }.padding(horizontal = 14.dp, vertical = 7.dp), color = if (on) c.paper else c.ink, fontSize = 14.sp, lineHeight = 20.sp)
 
 /** Syncs only this source; turns while it does, or waits to. */

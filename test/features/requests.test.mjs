@@ -39,10 +39,12 @@ feature('requests: answered with a source already here, and a message', { source
   await ask.getByRole('button', { name: 'For everyone' }).click();
   assert.deepEqual((({ action, everyone: all, url }) => [action, all, url])((await sent).postDataJSON()), ['add', true, 'https://www.paper.example/podcasts/test-talks/']);
   await card.locator('.err', { hasText: 'Not added' }).waitFor();
+  await card.locator('.topic-btn').click(); await card.getByLabel('#culture').check(); await page.keyboard.press('Escape');
   const sent2 = page.waitForRequest((r) => r.url().includes('api/admin/requests/') && r.method() === 'POST');
   await add.click();
   await ask.getByRole('button', { name: 'For the requester' }).click();
   assert.equal((await sent2).postDataJSON().everyone, false);
+  assert.deepEqual((await sent2).postDataJSON().topics, ['culture']);
   await card.locator('.err', { hasText: 'Not added' }).waitFor();
   await have.selectOption({ label: 'Test Talks' });
   assert.ok(await link.isDisabled(), 'a source here needs no link');

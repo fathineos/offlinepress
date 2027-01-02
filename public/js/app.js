@@ -607,7 +607,7 @@ async function render(was = scrollY) {
   if (['sites', 'sources'].includes(lastRoute) && r.name === 'show') showFrom = was;
   // A search is kept while its results are read, and cleared on going to another page.
   if (!['search', 'article', 'episode'].includes(r.name)) sessionStorage.removeItem('search');
-  if (!['sources', 'show'].includes(r.name)) picking = { text: '', kind: '', country: '' };
+  if (!['sources', 'show'].includes(r.name)) picking = { text: '', kind: '', country: '', topic: '' };
   // The gear is lit on the settings pages; tapping it there goes back to the list.
   const inSettings = r.name === 'sites' || r.name === 'sources' || r.name === 'whatsnew' || r.name === 'admin';
   const gear = document.getElementById('sites-btn');
@@ -1432,20 +1432,21 @@ const addSite = async (id) => {
 };
 
 /** The articles and episodes a search finds: { found: { articles, episodes }, offline }. Offline, only what this device has. */
-async function searchAll(text) {
+async function searchAll(text, topic) {
   let found, offline = !navigator.onLine;
   if (!offline) {
     try {
-      const r = await fetch('api/search?q=' + encodeURIComponent(text));
+      const r = await fetch(topic ? 'api/search?topic=' + encodeURIComponent(topic.id) : 'api/search?q=' + encodeURIComponent(text));
       if (!r.ok) throw new Error('HTTP ' + r.status);
       found = await r.json();
     } catch { offline = true; }
   }
   if (offline) { // this device's articles
+    const ofTopic = topic && new Set(catalog.filter((s) => s.topics?.some((x) => x.id === topic.id)).map((s) => s.id));
     const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
     const has = (hay) => words.every((w) => hay.includes(w));
     found = {
-      articles: (await OPDB.listArticles()).filter((a) => has(fold(a.title) + ' ' + (a.slug || '').replaceAll('-', ' '))).slice(0, 50),
+      articles: (await OPDB.listArticles()).filter((a) => (ofTopic ? ofTopic.has(a.siteId) : has(fold(a.title) + ' ' + (a.slug || '').replaceAll('-', ' ')))).slice(0, 50),
     };
   }
   return { found, offline };
@@ -1497,7 +1498,9 @@ async function renderSearch() {
     sessionStorage.setItem('search', input.value);
     const mine = ++seq;
     if (fold(text).replace(/[^\p{L}\p{N}]/gu, '').length < SEARCH_MIN) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least three letters. Greek works with or without accents, and in Latin letters too. Podcast episodes are searched too, downloaded or not.'))); return; }
-    const { found, offline } = await searchAll(text);
+    const topic = topicTyped(text);
+    if (text.startsWith('#') && !topic) { results.replaceChildren(); return; } // one of those above, once it's pressed or typed whole
+    const { found, offline } = await searchAll(text, topic);
     if (mine !== seq) return; // a newer search is on its way
     showResults(found, offline);
   };
@@ -1523,6 +1526,8 @@ async function renderSearch() {
   /** The sources that match, or all of them: yours open on the home page, the others can be added. */
   function showSources() {
     const text = input.value.trim(), found = matchSources(text);
+    const topics = topicTyped(text) ? [] : !text ? topicsOf(catalog.filter(available)) : topicsLike(text);
+    const chip = (x) => h('button', { class: 'chip', type: 'button', onclick: () => { input.value = hashtag(x); clearTimeout(timer); showSources(); run(); scrollTo(0, 0); } }, hashtag(x), h('small', {}, x.n));
     const opener = (s) => h('button', { class: 'source-open', type: 'button', onclick: () => goToSource(s.id) }, ...face(s));
     const face = (s) => [sourceFace(s.id), h('span', { class: 'label' }, h('span', {}, flag(s), h('span', { lang: s.lang }, s.name)), about(s) ? h('small', { lang: s.lang }, about(s)) : null)];
     const row = (s) => {
@@ -1543,6 +1548,7 @@ async function renderSearch() {
     };
     const group = (label, l) => (l.length ? [h('h2', { class: 'section-title' }, label), h('div', { class: 'panel' }, l.map(row))] : []);
     sources.replaceChildren(...(text ? [] : [HINT()]),
+      ...(topics.length ? [h('h2', { class: 'section-title' }, t('Topics')), h('div', { class: 'chips topics' }, topics.map(chip))] : []),
       ...group(t('Your sources'), found.filter((s) => added(s.id))), ...group(t('More sources'), found.filter((s) => !added(s.id))));
   }
 
@@ -1706,17 +1712,33 @@ addEventListener('keydown', (e) => {
 const LATIN = { α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', π: 'p', ρ: 'r', σ: 's', τ: 't', υ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o' };
 const latin = (text) => fold(text).replace(/[α-ω]/g, (c) => LATIN[c] || c);
 
-/** The sources whose name, id or site has all the words typed, best first: yours, then those starting with them. `wide`: also in what they are about, after those; yours not first. */
+/** What sources are about, by the one most are: [{ id, en, el, n }]. */
+const topicsOf = (list) => {
+  const all = new Map();
+  for (const s of list) for (const x of s.topics || []) all.set(x.id, { ...x, n: (all.get(x.id)?.n || 0) + 1 });
+  return [...all.values()].sort((x, y) => y.n - x.n || hashtag(x).localeCompare(hashtag(y)));
+};
+const hashtag = (x) => '#' + (x[OPI18N.lang] || x.en);
+const topicNames = (x) => [x.en, x.el].filter(Boolean).map(latin);
+/** The topic that is what was typed, '#science'; null when it's something else. */
+const topicTyped = (text) => { const w = /^\s*#(.+?)\s*$/.exec(text)?.[1]; return w ? topicsOf(catalog.filter(available)).find((x) => topicNames(x).includes(latin(w))) || null : null; };
+/** Those that start with what was typed, with or without its #. */
+const topicsLike = (text) => { const w = latin(text.trim().replace(/^#/, '')); return w.length < (text.trim().startsWith('#') ? 1 : 3) ? [] : topicsOf(catalog.filter(available)).filter((x) => topicNames(x).some((n) => n.startsWith(w))); };
+
+/** The sources whose name, id or site has all the words typed, or whose topic starts with them, best first: yours, then those starting with them. `wide`: also in what they are about, after those; yours not first. */
 function matchSources(text, wide = false) {
+  const typed = topicTyped(text), tag = text.trim().startsWith('#');
+  const like = typed ? [typed.id] : topicsLike(text).map((x) => x.id);
+  const about = (s) => (s.topics || []).some((x) => like.includes(x.id));
   const words = latin(text).match(/[\p{L}\p{N}]+/gu) || [];
   const on = (s) => wide || settings.sites.includes(s.id);
   const has = (s, more) => { const all = latin([s.name, s.short, s.custom ? '' : s.id, host(s), more].join(' ')); return words.every((w) => all.includes(w)); };
   const rank = (s) => {
     const names = [s.name, s.short, s.custom ? '' : s.id].map(latin), first = words[0] || '';
-    return (on(s) ? 0 : 4) + (wide && !has(s) ? 8 : 0) + (names.some((n) => n.startsWith(first)) ? 0 : names.some((n) => n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(first))) ? 1 : 2);
+    return (on(s) ? 0 : 4) + (!tag && !has(s) ? 8 : 0) + (names.some((n) => n.startsWith(first)) ? 0 : names.some((n) => n.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(first))) ? 1 : 2);
   };
   const host = (s) => { try { const x = new URL(s.url).hostname.replace(/^www\./, ''); return /youtube/.test(x) ? '' : x; } catch { return ''; } };
-  return catalog.filter((s) => available(s) && has(s, wide ? s.description : ''))
+  return catalog.filter((s) => available(s) && (tag && words.length ? about(s) : has(s, wide ? s.description : '') || about(s)))
     .map((s, i) => [s, rank(s), i]).sort((x, y) => x[1] - y[1] || x[2] - y[2]).map(([s]) => s);
 }
 
@@ -2043,7 +2065,7 @@ const TRASH = 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13';
 const ON = 'on'; // the chip with those that are on
 const OWN = 'own'; // the chip with their own sources and the links they asked for
 /** What the sources page is narrowed to, kept while a show's episodes are looked at. */
-let picking = { text: '', kind: '', country: '' };
+let picking = { text: '', kind: '', country: '', topic: '' };
 
 /** Every source there is, each with its switch: by words, kind and country. Opens by itself the first time (see boot). */
 async function renderSources() {
@@ -2063,6 +2085,7 @@ async function renderSources() {
   const country = h('select', { class: 'country', 'aria-label': t('Country'), onchange: () => { picking.country = country.value; draw(); } });
   const list = h('div', {});
 
+  const topic = h('select', { class: 'topic', 'aria-label': t('Topic'), onchange: () => { picking.topic = topic.value; draw(); } });
   let few = false; // from one country only: nothing to choose
   const countryOf = (s) => String(s.country || '').toUpperCase();
   /** Those there are sources from, the ones with most first; none to choose when it's only one. */
@@ -2074,17 +2097,23 @@ async function renderSources() {
     country.replaceChildren(h('option', { value: '' }), ...all.map((c) => h('option', { value: c }, `${flag({ country: c }).textContent} ${regionNames?.of(c) || c} (${n[c]})`)));
     country.value = picking.country;
     few = all.length < 2;
+    const about = topicsOf(catalog.filter(available));
+    if (!about.some((x) => x.id === picking.topic)) picking.topic = '';
+    topic.replaceChildren(h('option', { value: '' }), ...about.map((x) => h('option', { value: x.id }, `${hashtag(x)} (${x.n})`)));
+    topic.value = picking.topic;
   }
   function draw() {
     kinds.forEach((b, i) => b.setAttribute('aria-pressed', String(choices[i][0] === picking.kind)));
     const own = picking.kind === OWN;
     country.hidden = few || own;
     country.options[0].textContent = picking.country ? t('All countries') : t('Country'); // what it is, or the way back
+    topic.hidden = own || topic.options.length < 2;
+    topic.options[0].textContent = picking.topic ? t('All topics') : t('Topic');
     list.hidden = own;
     if (ownBox) ownBox.hidden = !own;
     if (own) return;
     const onOnly = picking.kind === ON; // one turned off stays until the list is drawn again, to turn on again
-    const found = matchSources(picking.text, true).filter((s) => (!onOnly || settings.sites.includes(s.id)) && (!picking.country || countryOf(s) === picking.country));
+    const found = matchSources(picking.text, true).filter((s) => (!onOnly || settings.sites.includes(s.id)) && (!picking.country || countryOf(s) === picking.country) && (!picking.topic || s.topics?.some((x) => x.id === picking.topic)));
     const groups = KINDS.filter(([k]) => !picking.kind || onOnly || k === picking.kind).map(([k, label]) => [label, found.filter((s) => (s.kind || 'news') === k)]).filter(([, l]) => l.length);
     list.replaceChildren(...(groups.length ? groups.flatMap(([label, l]) => {
       // None of these on yet: one tap adds them all.
@@ -2105,7 +2134,7 @@ async function renderSources() {
   draw();
   loadNeeds();
   $view.replaceChildren(h('div', { class: 'stats-head' }, back, h('h2', { class: 'section-title' }, t('Edit sources'))), input,
-    h('div', { class: 'source-filters' }, kinds, country), ownBox || '', list);
+    h('div', { class: 'source-filters' }, kinds, country, topic), ownBox || '', list);
 }
 
 async function renderSites() {

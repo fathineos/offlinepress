@@ -11,6 +11,7 @@
  * Every try is logged in source_imports, failed ones with the reason.
  */
 import { mailRequests } from './notices.js';
+import { cleanTopics } from './topics.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -625,7 +626,15 @@ export function makeDefault(id) {
   return [200, { ok: true, name }];
 }
 
-/** The admin's {name, short, description} for a source; an empty short or description goes. */
+/** What a source is about, as the admin chose. */
+export function setTopics(id, topics) {
+  const row = q.byId.get(id);
+  if (!row) return;
+  const { topics: was, ...site } = JSON.parse(row.site), now = cleanTopics(topics);
+  q.setSite.run(JSON.stringify({ ...site, ...(now.length ? { topics: now } : {}) }), id);
+}
+
+/** The admin's {name, short, description, topics} for a source; an empty short or description goes. */
 export function editSource(id, body) {
   const row = q.byId.get(id);
   if (!row) return [404, { error: 'notfound' }];
@@ -633,6 +642,7 @@ export function editSource(id, body) {
   if (!name) return [400, { error: 'name' }];
   const { short: a, description: b, ...site } = JSON.parse(row.site);
   q.setSite.run(JSON.stringify({ ...site, name, ...(short ? { short } : {}), ...(description ? { description } : {}) }), id);
+  if (Array.isArray(body.topics)) setTopics(id, body.topics);
   log(`sources: ${id} edited by the admin`);
   return [200, { ok: true }];
 }

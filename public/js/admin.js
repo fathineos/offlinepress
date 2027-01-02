@@ -68,6 +68,33 @@ function ideasTab(box, list) {
     ...part(t('Done'), list.filter((x) => x.done)));
 }
 
+/** What a source is about: a line with those chosen, and a list to tick up to three in. `all`: the server's topics, { id: { en, el } }. */
+const TOPIC_MAX = 3;
+const hashtag = (x) => '#' + (x[OPI18N.lang] || x.en);
+function topicPicker(all, chosen = []) {
+  let now = chosen.filter((id) => all[id]), list = null;
+  const text = h('span', {}), name = h('small', { id: `topics-${++topicPicker.n}` }, t('Topics (up to {n})', { n: TOPIC_MAX }));
+  const btn = h('button', { class: 'topic-btn', type: 'button', 'aria-expanded': 'false', 'aria-describedby': name.id, onclick: () => (list ? close() : open()) }, text, svg('M6 9l6 6 6-6'));
+  const el = h('div', { class: 'topic-pick' }, name, btn);
+  const paint = () => {
+    text.textContent = now.length ? now.map((id) => hashtag(all[id])).join(', ') : t('Choose topics');
+    btn.classList.toggle('none', !now.length);
+    for (const i of list?.querySelectorAll('input') || []) { i.checked = now.includes(i.value); i.disabled = !i.checked && now.length >= TOPIC_MAX; }
+  };
+  const outside = (e) => { if (!el.contains(e.target)) close(); };
+  function open() {
+    const ids = Object.keys(all).sort((x, y) => now.includes(y) - now.includes(x) || hashtag(all[x]).localeCompare(hashtag(all[y]))); // those chosen first
+    list = h('div', { class: 'topic-list', role: 'group', 'aria-labelledby': name.id, onkeydown: (e) => { if (e.key === 'Escape') { close(); btn.focus(); } } }, ids.map((id) =>
+      h('label', {}, h('input', { type: 'checkbox', value: id, onchange: (e) => { now = e.target.checked ? [...now, id] : now.filter((x) => x !== id); paint(); } }), hashtag(all[id]))));
+    el.append(list); btn.setAttribute('aria-expanded', 'true'); paint();
+    document.addEventListener('pointerdown', outside);
+  }
+  function close() { list?.remove(); list = null; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside); }
+  paint();
+  return { el, get value() { return now; } };
+}
+topicPicker.n = 0;
+
 /** Who gets the source: 'all', 'one' (`one`: who that is, on its button), or null when it's closed. */
 function askWho(one) {
   return new Promise((resolve) => {
@@ -216,7 +243,7 @@ function choose(title, text, pick, go) {
  * Links people asked for, each only its address until it's opened: the reason it failed, their last tries,
  * and add (that link or another) or decline. {waiting, past}: the parts for the top and the end of Sources.
  */
-function requestParts({ requests: list, failures = [], helper }) {
+function requestParts({ requests: list, failures = [], helper, topics = {} }) {
   const pending = list.filter((r) => r.status === 'pending'), done = list.filter((r) => r.status !== 'pending');
   const STATUS = { added: t('Added'), declined: t('Declined'), dismissed: t('Declined'), cancelled: t('Cancelled by them') };
   const card = (r) => {
@@ -227,8 +254,9 @@ function requestParts({ requests: list, failures = [], helper }) {
     if (talk) talk.use = (feed, has) => { have.value = has || ''; have.dispatchEvent(new Event('change')); if (!has) link.value = feed; icon.check(); const at = has ? have : link; at.focus(); at.scrollIntoView({ block: 'center' }); };
     // One added already (perhaps from another link than theirs), or a link to add now.
     const offered = app.catalog.filter((s) => !s.custom).sort((x, y) => x.name.localeCompare(y.name));
-    const have = h('select', { onchange: () => { link.disabled = !!have.value; icon.check(); } }, h('option', { value: '' }, t('None: add the link below')),
+    const have = h('select', { onchange: () => { link.disabled = about.el.inert = !!have.value; icon.check(); } }, h('option', { value: '' }, t('None: add the link below')),
       offered.map((s) => h('option', { value: s.id }, s.name)));
+    const about = topicPicker(topics);
     const icon = iconPicker(() => (have.value ? { source: have.value } : /\S+\.\S+/.test(link.value.trim()) ? { url: link.value.trim() } : null));
     icon.check();
     link.addEventListener('input', icon.check);
@@ -253,7 +281,7 @@ function requestParts({ requests: list, failures = [], helper }) {
     const add = h('button', { class: 'btn', type: 'button', onclick: async () => {
       if (have.value) return act({ action: 'add', source: have.value, note: note.value }, add); // everyone has it already
       const who = await askWho(t('For the requester'));
-      if (who) act({ action: 'add', everyone: who === 'all', url: link.value.trim(), note: note.value }, add);
+      if (who) act({ action: 'add', everyone: who === 'all', url: link.value.trim(), ...(about.value.length ? { topics: about.value } : {}), note: note.value }, add);
     } }, t('Add'));
     const decline = h('button', { class: 'btn secondary', type: 'button', onclick: () => act({ action: 'decline', note: note.value }, decline) }, t('Decline'));
     // A suggested feed, from Apple's directory. It only fills in the form, as Claude's does.
@@ -276,7 +304,7 @@ function requestParts({ requests: list, failures = [], helper }) {
       talk?.el, // only where its helper runs (scripts/claude-helper.mjs)
       h('label', { class: 'field' }, h('span', {}, t('A source already here')), have),
       h('label', { class: 'field' }, h('span', {}, t('Link or feed to add')), link),
-      icon.el,
+      about.el, icon.el,
       h('label', { class: 'field' }, h('span', {}, t('Message to them (optional)')), note),
       h('div', { class: 'actions' }, add, decline), msg);
   };
@@ -347,7 +375,7 @@ async function adminSourcesTab(box, load) {
       const open = el.querySelector('.source-edit');
       edit.setAttribute('aria-expanded', String(!open));
       if (open) open.remove();
-      else { el.append(editSource(s, () => edit.click())); el.querySelector('.source-edit input').focus({ preventScroll: true }); }
+      else { el.append(editSource(s, data.topics, () => edit.click())); el.querySelector('.source-edit input').focus({ preventScroll: true }); }
     };
     return el;
   };
@@ -356,6 +384,7 @@ async function adminSourcesTab(box, load) {
         s.limited ? h('small', { class: 'tag limited' }, s.browser ? t('Browser permitted') : t('Limited access')) : null,
         ...(s.resting || []).map((r) => h('small', { class: 'tag limited', title: r.key },
           t('{site} resting until {time}', { site: r.key, time: new Date(r.until).toLocaleString(OPI18N.locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })))),
+      h('small', { class: 'topics-of' + (s.topics.length ? '' : ' none') }, s.topics.length ? s.topics.map((id) => hashtag(data.topics[id])).join(' ') : t('No topic')),
       busy(s),
       s.lastError ? h('small', { class: 'err' }, `${t('Failed')} ${ago(s.lastRun)}: ${s.lastError}${s.lastOk ? ` · ${t('last worked {when}', { when: ago(s.lastOk) })}` : ''}`) : null,
       h('small', {}, [`${t('Last sync')}: ${s.lastOk ? ago(s.lastOk) : '–'}`,
@@ -366,13 +395,14 @@ async function adminSourcesTab(box, load) {
   box.replaceChildren(...[
     ...links.waiting,
     adminTitle(t('Add a source')),
-    addDefaultSource(talk),
+    addDefaultSource(talk, data.topics),
     talk?.el,
     adminTitle(t('Sync status')),
     h('p', { class: 'hint' }, [
       failing ? t.n(failing, '{n} source failed its last sync.', '{n} sources failed their last sync.') : t('Every source synced fine last time.'),
       data.fetching ? null : t('This server does not sync on its own (staging).'),
     ].filter(Boolean).join(' ')),
+    ...((n) => (n ? [h('p', { class: 'hint' }, t.n(n, '{n} source has no topic.', '{n} sources have no topic.'))] : []))(data.sources.filter((s) => !s.topics.length).length),
     ...['news', 'podcast', 'video'].flatMap((k) => {
       const list = data.sources.filter((s) => s.kind === k).sort(order);
       return list.length ? [h('h3', { class: 'section-title stats-sub' }, KIND_LABEL[k]),
@@ -381,7 +411,7 @@ async function adminSourcesTab(box, load) {
   // While the server works on something, follow it (every 10 seconds, as Overview does).
   if (work.now.length || work.importing.length) {
     // Not while something is open or written there.
-    const inUse = () => box.querySelector('.source-edit, details[open], .chat-panel:not([hidden])') || box.querySelector('input[name=default-source]').value;
+    const inUse = () => box.querySelector('.source-edit, details[open], .topic-list, .chat-panel:not([hidden])') || box.querySelector('input[name=default-source]').value;
     clearInterval(statsTimer);
     statsTimer = setInterval(async () => {
       const r = route();
@@ -485,7 +515,8 @@ function chatBox(id) {
 }
 
 /** A source's name, description and icon, changed by the admin. Phones have them with their next look at the list. */
-function editSource(s, close) {
+function editSource(s, topics, close) {
+  const themes = topicPicker(topics, s.topics);
   const icon = iconPicker(() => ({ source: s.id }), s.logo);
   icon.check();
   const input = (label, value, max, more = {}) => { const i = h('input', { type: 'text', value: value || '', maxlength: String(max), autocomplete: 'off', ...more }); return { i, el: h('label', {}, h('small', {}, label), i) }; };
@@ -498,7 +529,7 @@ function editSource(s, close) {
     if (!name.i.value.trim()) { msg.textContent = t('It needs a name.'); name.i.focus(); return; }
     save.disabled = true; msg.textContent = '';
     try {
-      const r = await fetch(at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.i.value, short: short.i.value, description: about.i.value }) });
+      const r = await fetch(at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.i.value, short: short.i.value, description: about.i.value, topics: themes.value }) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       if (icon.picked() ? !await saveIcon(s.id, icon.picked()) : icon.removed() && !(await fetch(`${at}/logo`, { method: 'DELETE' })).ok) throw new Error('icon');
     } catch (e) { save.disabled = false; msg.textContent = e.message === 'icon' ? t('Its icon could not be saved. Please try again.') : t('Could not do it. Please try again.'); return; }
@@ -508,7 +539,7 @@ function editSource(s, close) {
     await render();
     scrollTo(0, y);
   };
-  return h('form', { class: 'signin source-edit', onsubmit: (e) => { e.preventDefault(); send(); } }, name.el, short.el, about.el, icon.el, msg,
+  return h('form', { class: 'signin source-edit', onsubmit: (e) => { e.preventDefault(); send(); } }, name.el, short.el, about.el, themes.el, icon.el, msg,
     h('div', { class: 'actions' }, save, h('button', { class: 'btn secondary', type: 'button', onclick: close }, t('Cancel'))));
 }
 
@@ -516,7 +547,8 @@ function editSource(s, close) {
  * The admin adds a source, any link people may add: for everyone (a default: not in anyone's
  * own list, no limits; one people added already becomes the default) or as one of their own.
  */
-function addDefaultSource(talk) {
+function addDefaultSource(talk, topics) {
+  const themes = topicPicker(topics);
   if (talk) talk.use = (feed) => { link.value = feed; link.dispatchEvent(new Event('input')); link.focus(); link.scrollIntoView({ block: 'center' }); };
   const icon = iconPicker(() => (ok() ? { url: link.value.trim() } : null));
   const msg = h('p', { class: 'err', role: 'alert' });
@@ -535,7 +567,7 @@ function addDefaultSource(talk) {
     msg.className = 'hint'; msg.textContent = t('Looking for its feed…');
     let r;
     try {
-      const res = await fetch('api/admin/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link.value.trim(), ...(who === 'one' ? { mine: true } : {}), ...(ignoreRobots ? { ignoreRobots } : {}) }) });
+      const res = await fetch('api/admin/sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: link.value.trim(), ...(themes.value.length ? { topics: themes.value } : {}), ...(who === 'one' ? { mine: true } : {}), ...(ignoreRobots ? { ignoreRobots } : {}) }) });
       r = await res.json();
     } catch { r = { error: navigator.onLine ? 'failed' : 'offline' }; }
     link.disabled = false; go.disabled = !ok();
@@ -564,7 +596,7 @@ function addDefaultSource(talk) {
   };
   return h('form', { class: 'signin admin-add', onsubmit: (e) => { e.preventDefault(); send(); } },
     h('span', { class: 'inline-send' }, link, go),
-    icon.el, msg);
+    themes.el, icon.el, msg);
 }
 
 /** Send a picked icon to the server, for a default source. */

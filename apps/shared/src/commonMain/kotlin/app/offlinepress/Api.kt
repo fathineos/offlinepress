@@ -65,6 +65,8 @@ class Api(engine: io.ktor.client.engine.HttpClientEngineFactory<*>, private val 
 
     suspend fun search(q: String): SearchAnswer = json.decodeFromString(get("api/search?q=" + q.encodeURLParameter(), device = false))
 
+    /** The sources about it, and their latest. */
+    suspend fun about(topic: String): SearchAnswer = json.decodeFromString(get("api/search?topic=" + topic.encodeURLParameter(), device = false))
     suspend fun article(id: String): Article = json.decodeFromString<ArticleAnswer>(get("api/article?id=$id", device = false)).article
     suspend fun episode(id: String): Article = json.decodeFromString<ArticleAnswer>(get("api/episode?id=$id", device = false)).article
 

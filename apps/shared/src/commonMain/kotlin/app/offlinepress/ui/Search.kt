@@ -27,15 +27,19 @@ import kotlinx.coroutines.delay
     var failed by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (q.isEmpty()) focus.requestFocus() }
+    val offered = app.catalog.filter(app::offered); val topic = topicTyped(q, offered); val tag = q.trim().startsWith("#")
     LaunchedEffect(q) {
         found = null; failed = false
-        if (q.trim().length < 3) return@LaunchedEffect
+        if (topic != null) { try { found = app.api.about(topic.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }; return@LaunchedEffect }
+        if (tag || q.trim().length < 3) return@LaunchedEffect
         delay(400)
         try { found = app.api.search(q.trim()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
     }
     val f = fold(q.trim()); val l = latin(q.trim())
-    val sources = remember(f, app.catalog, found) { if (f.isEmpty()) emptyList() else app.catalog.filter { s -> fold(s.name).contains(f) || latin(s.name).contains(l) || s.id in (found?.sites ?: emptyList()) } }
-    val mine = remember(f, app.items) { if (f.length < 3) emptyList() else app.items.filter { fold(it.article.title).contains(f) }.take(50) }
+    val topics = if (topic != null) emptyList() else if (q.isBlank()) topicsOf(offered) else topicsLike(q, offered)
+    val about = aboutIt(q, offered)
+    val sources = remember(f, app.catalog, found) { if (f.isEmpty()) emptyList() else if (tag) offered.filter { it.id in about } else app.catalog.filter { s -> s.id in about || fold(s.name).contains(f) || latin(s.name).contains(l) || s.id in (found?.sites ?: emptyList()) } }
+    val mine = remember(f, app.items) { if (topic != null) app.items.filter { it.article.siteId in about }.sortedByDescending { it.article.publishedAt ?: 0 }.take(50) else if (tag || f.length < 3) emptyList() else app.items.filter { fold(it.article.title).contains(f) }.take(50) }
     val others = found?.let { r -> val ids = app.items.mapTo(HashSet()) { it.id }; (r.articles + r.episodes).filter { it.id !in ids } } ?: emptyList()
 
     Column(Modifier.fillMaxSize()) {
@@ -45,6 +49,10 @@ import kotlinx.coroutines.delay
                 trailingIcon = if (q.isEmpty()) null else ({ IconBtn(Icons.close, t("Clear"), c.muted) { q = "" } }))
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp + sides(), end = 16.dp + sides(), bottom = 80.dp)) {
+            if (topics.isNotEmpty()) {
+                item { Title(t("Topics")) }
+                item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((x, n) in topics) Chip("${x.tag(language)} $n", false) { q = x.tag(language) } } }
+            }
             if (sources.isNotEmpty()) {
                 item { Title(t("Sources")) }
                 items(sources, { "s" + it.id }) { s ->
@@ -61,7 +69,8 @@ import kotlinx.coroutines.delay
             item {
                 Hint(when {
                     q.isBlank() -> ""
-                    q.trim().length < 3 -> t("Type at least 3 letters to search articles.")
+                    tag && topic == null -> if (topics.isEmpty()) t("Nothing found.") else ""
+                    topic == null && q.trim().length < 3 -> t("Type at least 3 letters to search articles.")
                     failed -> t("Only this device was searched: the server can't be reached.")
                     found == null -> t("Searching…")
                     sources.isEmpty() && mine.isEmpty() && others.isEmpty() -> t("Nothing found.")

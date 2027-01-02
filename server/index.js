@@ -19,11 +19,12 @@ import { mediaBreaker, mediaHeld } from './throttle.js';
 import { count, trafficStats } from './traffic.js';
 import { mediaDue, parseHours } from './night.js';
 import { mailIdeas, startNotices } from './notices.js';
+import { TOPICS, withNames } from './topics.js';
 import { addIdea, dropIdea, listIdeas, setIdeaDone, takesIdeas } from './ideas.js';
 const episodePreview = (site, e) => site.type === 'youtube' ? videoPreview(site, e) : podcastPreview(site, e);
 import { startLogin, verifyLogin, emailLink, me, logout, userOf, isAdmin } from './auth.js';
 import { dropLogo, logoOf, readLogo, saveLogo } from './logos.js';
-import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, editSource, addDefault, addForAdmin, importDefaults, sourceMoves, haveFeed, findIcons } from './sources.js';
+import { addSource, removeSource, mySourceIds, requestsOf, cancelRequest, listRequests, listFailures, answerRequest, SOURCE_MAX, importingIds, makeDefault, editSource, addDefault, addForAdmin, importDefaults, setTopics, sourceMoves, haveFeed, findIcons } from './sources.js';
 import { askBackup, backupSaid, backupState, backupWarning, nextBackupJob } from './backups.js';
 import { CHAT_ID, chatAnswer, endChat, helperThere, nextForHelper, noteTry, readChat, say } from './chat.js';
 import { askAppleForWaiting } from './suggest.js';
@@ -79,6 +80,7 @@ function apiSites(req, res) {
   const sites = visibleSites(req).map((s) => ({
     id: s.id, name: s.name, custom: s.custom || undefined, limited: s.limited ? true : undefined, importing: importing.has(s.id) || undefined, short: s.short || null, logo: logoOf(s.id) || undefined,
     description: s.description || null,
+    topics: withNames(s.topics),
     // Where it's from (ISO 3166 code, for its flag): set in its entry, or by its language.
     country: s.country || ({ el: 'GR', en: 'GB' })[s.lang] || null,
     url: s.url, lang: s.lang, keepDays: s.keepDays || null, kind: siteKind(s),
@@ -164,7 +166,19 @@ function sharedPage(req, res, { id, words, old }, prefix) {
  * GET ?q=: sources whose name or description has the words, and articles
  * whose title has them (newest first). The app marks the sources it hasn't added.
  */
+const latestOf = db.prepare(`SELECT id, slug, site_id, title, excerpt, image, published_at, media_type, duration FROM articles
+  WHERE site_id IN (SELECT value FROM json_each(?)) ORDER BY published_at DESC LIMIT 50`);
+const asFound = (r) => ({
+  id: r.id, slug: r.slug, siteId: r.site_id, title: r.title, excerpt: r.excerpt,
+  image: r.image && r.image.replace(/^\/img\//, 'img/'), publishedAt: r.published_at,
+  media: r.media_type ? { type: r.media_type, duration: r.duration } : null,
+});
 function apiSearch(req, res, url) {
+  const topic = url.searchParams.get('topic');
+  if (topic) { // the sources about it, and their latest
+    const sites = visibleSites(req).filter((s) => s.topics?.includes(topic)).map((s) => s.id);
+    return send(req, res, 200, { sites, articles: latestOf.all(JSON.stringify(sites)).map(asFound), episodes: [] }, { ...CORS, 'cache-control': 'no-store' });
+  }
   const text = (url.searchParams.get('q') || '').slice(0, 200);
   const words = fold(text).match(/[\p{L}\p{N}]+/gu) || [];
   const visible = visibleSites(req), seeIds = new Set(visible.map((s) => s.id));
@@ -172,11 +186,7 @@ function apiSearch(req, res, url) {
     const hay = fold([s.id, s.name, s.short, s.url].join(' ')); // not its description
     return words.every((w) => hay.includes(w));
   }).map((s) => s.id) : [];
-  const articles = searchArticles(text).filter((r) => seeIds.has(r.site_id)).map((r) => ({
-    id: r.id, slug: r.slug, siteId: r.site_id, title: r.title, excerpt: r.excerpt,
-    image: r.image && r.image.replace(/^\/img\//, 'img/'), publishedAt: r.published_at,
-    media: r.media_type ? { type: r.media_type, duration: r.duration } : null,
-  }));
+  const articles = searchArticles(text).filter((r) => seeIds.has(r.site_id)).map(asFound);
   // Podcast episodes the show lists but the server hasn't downloaded: a device asks for them.
   const episodes = searchEpisodes(text).filter((e) => seeIds.has(e.site_id)).map((e) => ({
     id: e.id, siteId: e.site_id, title: e.title, publishedAt: e.published_at, bytes: e.bytes,
@@ -740,10 +750,11 @@ function adminSources() {
   return {
     serverTime: now,
     fetching: !config.noExternal && config.fetchIntervalMin > 0,
+    topics: TOPICS,
     sources: loadSites().map((s) => {
       const st = status.get(s.id), d = people.get(s.id);
       return {
-        id: s.id, name: s.name, short: s.short || null, description: s.description || null, logo: logoOf(s.id), kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
+        id: s.id, name: s.name, short: s.short || null, description: s.description || null, topics: withNames(s.topics).map((x) => x.id), logo: logoOf(s.id), kind: siteKind(s), custom: !!s.custom, shared: !!s.shared, limited: !!s.limited, feed: s.feed, url: s.url,
         browser: s.limited ? browserPermitted(s.url || s.feed) : undefined,
         // Sites resting after refusing us (the circuit breakers): downloads, the crawl.
         resting: [...mediaBreaker.restingFor(s.id), ...crawlBreaker.restingFor(s.id)],
@@ -949,7 +960,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(userOf(req))) return send(req, res, 403, { error: 'admin' }, { 'cache-control': 'no-store' });
       if (url.pathname === '/api/admin/requests' && req.method === 'GET') {
-        return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures(), helper: helperThere() }, { 'cache-control': 'no-store' });
+        return send(req, res, 200, { requests: listRequests(url.searchParams.has('all')), failures: listFailures(), helper: helperThere(), topics: TOPICS }, { 'cache-control': 'no-store' });
       }
       if (url.pathname === '/api/admin/ideas' && req.method === 'GET') return send(req, res, 200, { ideas: listIdeas() }, { 'cache-control': 'no-store' });
       const id = url.pathname.match(/^\/api\/admin\/ideas\/([A-Za-z0-9-]{16,64})$/);
@@ -970,6 +981,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/admin/sources' && req.method === 'POST') {
         const asked = await readJson(req, 4096), since = Date.now();
         const [status, body] = await (asked?.mine === true ? addForAdmin : addDefault)(userOf(req), asked);
+        if (body.source && asked?.topics?.length) setTopics(body.source, asked.topics);
         if (body.error) noteTry('main', String(asked?.url || '').slice(0, 2000), body.error, since);
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }
@@ -1017,6 +1029,7 @@ const server = http.createServer(async (req, res) => {
       if (ar && req.method === 'POST') {
         const asked = await readJson(req, 4096), since = Date.now();
         const [status, body] = await answerRequest(ar[1], asked);
+        if (body.source && !asked.source && asked.topics?.length) setTopics(body.source, asked.topics);
         if (body.error && asked?.url) noteTry(ar[1], String(asked.url).slice(0, 2000), body.error, since);
         return send(req, res, status, body, { 'cache-control': 'no-store' });
       }

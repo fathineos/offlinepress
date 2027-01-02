@@ -351,6 +351,20 @@ class FlowsTest {
         }
     }
 
+    /** By what they're about: a menu on the sources page, hashtags in search. */
+    @Test fun topics() = test("morning") {
+        val names = { app.catalog.map { it.name }.filter { n -> words().any { it.endsWith(n) } }.toSet() }
+        app.go(Screen.Sources); until("the menu") { button("Topic ▾") != null }; assertFalse(words().any { it.startsWith("#") }, "not on the cards")
+        press("Topic ▾"); assertTrue(seen("#news (2)") && seen("#long_reads (1)") && seen("All topics")); shot("77-topics-menu"); press("#news (2)")
+        until("both") { names() == setOf("Morning Paper", "Εσπερινά Νέα") }; press("Country"); press("Greece"); until("one") { names() == setOf("Εσπερινά Νέα") }
+        press("#news ▾"); press("All topics"); press("Greece"); press("All countries"); type("μεγαλα"); until("by its Greek name") { names() == setOf("Morning Paper") }
+        app.home(); draw(); press("Search"); until("all of them") { seen("#news 2") && seen("#long_reads 1") }; shot("78-topics-search")
+        type("ειδ"); until("it") { seen("#news 2") && !seen("#long_reads") && seen("Εσπερινά Νέα") }; press("#news 2")
+        until("its latest") { seen("On this device") && seen("On the server") && seen("Harbour bridge reopens") }; assertTrue(seen("Morning Paper") && seen("Εσπερινά Νέα")); shot("79-topics-one")
+        type("#zzz"); until("nothing") { seen("Nothing found.") }
+        // No connection: this device's articles, and it says so.
+        desk.net = Connection.OFFLINE; app.api.base = "http://127.0.0.1:1/"; type("#news"); until("here only") { seen("Only this device was searched") && seen("On this device") && seen("Harbour bridge reopens") }; assertFalse(seen("On the server"))
+    }
     /** Every source on a page of its own, each with its switch; found by words, kind and country, or those that are on. */
     @Test fun choosingSources() = test {
         val names = { app.catalog.map { it.name }.filter { n -> words().any { it.endsWith(n) } }.toSet() }; val all = app.catalog.filter(app::offered).map { it.name }.toSet()

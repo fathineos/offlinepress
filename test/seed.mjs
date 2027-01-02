@@ -13,8 +13,8 @@ const sharp = createRequire('/app/package.json')('sharp');
 const id = (n) => n.toString(16).padStart(24, '0'), now = Date.now(), HOUR = 3600e3;
 const source = (s) => ({ lang: 'en', url: `https://${s.id}.example`, feed: `https://${s.id}.example/feed`, ...s });
 fs.writeFileSync('/data/sources.json', JSON.stringify([
-  source({ id: 'morning', name: 'Morning Paper', description: 'A made-up newspaper' }),
-  source({ id: 'evening', name: 'Εσπερινά Νέα', short: 'Εσπερινά', lang: 'el', description: 'Μια φανταστική εφημερίδα' }),
+  source({ id: 'morning', name: 'Morning Paper', topics: ['news', 'long_reads'], description: 'A made-up newspaper' }),
+  source({ id: 'evening', name: 'Εσπερινά Νέα', short: 'Εσπερινά', lang: 'el', topics: ['news'], description: 'Μια φανταστική εφημερίδα' }),
   source({ id: 'talks', name: 'Test Talks', type: 'podcast' }),
   source({ id: 'clips', name: 'Test Clips', type: 'youtube', media: 'video' }),
   source({ id: 'soon', name: 'Coming Soon', type: 'podcast', description: 'Lists episodes, has none stored' }),

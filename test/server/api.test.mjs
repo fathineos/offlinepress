@@ -277,6 +277,28 @@ test('adding and removing sources takes an account; the admin\'s and the helpers
   assert.equal((await post('/api/fetch', {})).status, 403);
 });
 
+test('topics: the admin\'s, from the list and three at most; with their names, and their sources\' latest', async () => {
+  const admin = await signIn('admin@example.org'), set = (id, body) => post(`/api/admin/sources/${id}`, { name: `Source ${id}`, ...body }, admin);
+  const of = async (id) => (await json(get('/api/sites'))).sites.find((s) => s.id === id).topics;
+  assert.deepEqual(await of('small'), []);
+  await set('small', { topics: ['science', 'nonsense', 'science', 'toString', 7, 'music', 'books', 'sports'] });
+  assert.deepEqual((await of('small')).map((x) => x.id), ['science', 'music', 'books']);
+  assert.deepEqual((await of('small'))[0], { id: 'science', en: 'science', el: 'επιστήμη' });
+  await set('small', {}); assert.equal((await of('small')).length, 3, 'an older page says nothing of them: they stay');
+  await set('show', { topics: ['science'] });
+  const found = await json(get('/api/search?topic=science'));
+  assert.deepEqual(found.sites.sort(), ['show', 'small']);
+  assert.deepEqual(new Set(found.articles.map((a) => a.siteId)), new Set(['show', 'small']));
+  assert.deepEqual(found.articles.map((a) => a.publishedAt), found.articles.map((a) => a.publishedAt).sort((x, y) => y - x), 'newest first');
+  // Someone's own source: theirs only.
+  db.prepare("UPDATE custom_sources SET site = json_set(site, '$.topics', json('[\"science\"]')) WHERE id = 'c00000001'").run();
+  assert.ok(!(await json(get('/api/search?topic=science'))).sites.includes('c00000001'));
+  assert.deepEqual(await json(get("/api/search?topic=no'pe")), { sites: [], articles: [], episodes: [] });
+  const list = await json(get('/api/admin/sources', admin));
+  assert.equal(Object.keys(list.topics).length, 15); assert.deepEqual(list.sources.find((s) => s.id === 'show').topics, ['science']);
+  for (const id of ['small', 'show']) { await set(id, { topics: [] }); assert.deepEqual(await of(id), []); }
+});
+
 test('stars: the account\'s, the latest wins, and kept past the archive\'s end', async () => {
   const me = await signIn('stars@example.org'), someone = await signIn('stars2@example.org');
   const send = (since, stars, who = me) => json(post('/api/stars', { since, stars }, who));

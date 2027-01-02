@@ -10,12 +10,35 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputVa
 fun flag(land: String) = land.map { l -> "\uD83C" + ('\uDDE6' + (l - 'A')) }.joinToString("")
 
 /** A source, as GET /api/sites lists it. */
+/** A topic, with its names from the server: a new one needs no new app. */
+@Serializable data class Topic(val id: String, val en: String = "", val el: String = "") {
+    fun tag(language: String) = "#" + ((if (language == "el") el else en).ifEmpty { en }.ifEmpty { id })
+    private val names get() = listOf(en, el).filter { it.isNotEmpty() }.map(::latin)
+    fun starts(typed: String) = names.any { it.startsWith(typed) }
+    fun isNamed(typed: String) = typed in names
+}
+/** What these are about, by the one most are, each with how many. */
+fun topicsOf(sites: List<Site>): List<Pair<Topic, Int>> = sites.flatMap { it.topics }.groupBy { it.id }.values.map { it.first() to it.size }.sortedByDescending { it.second }
+/** The topic that is what was typed, "#science"; null when it's something else. */
+fun topicTyped(text: String, sites: List<Site>): Topic? = text.trim().takeIf { it.length > 1 && it[0] == '#' }?.let { w -> topicsOf(sites).firstOrNull { it.first.isNamed(latin(w.drop(1))) }?.first }
+/** Those that start with what was typed, with or without its #. */
+fun topicsLike(text: String, sites: List<Site>): List<Pair<Topic, Int>> {
+    val tag = text.trim().startsWith("#"); val w = latin(text.trim().removePrefix("#"))
+    return if (w.length < (if (tag) 1 else 3)) emptyList() else topicsOf(sites).filter { it.first.starts(w) }
+}
+/** The sources about what was typed, a topic or the start of some. */
+fun aboutIt(text: String, sites: List<Site>): Set<String> {
+    val ids = (topicTyped(text, sites)?.let { listOf(it.id) } ?: topicsLike(text, sites).map { it.first.id }).toSet()
+    return sites.filter { s -> s.topics.any { it.id in ids } }.mapTo(HashSet()) { it.id }
+}
+
 @Serializable
 data class Site(
     val id: String, val name: String, val short: String? = null, val description: String? = null,
     val country: String? = null, val url: String = "", val lang: String? = null, val keepDays: Int? = null,
     val kind: String = "news", val articles: Int = 0, val listed: Int = 0, val logo: String? = null,
     val custom: Boolean = false, val limited: Boolean = false, val importing: Boolean = false, val lastError: String? = null,
+    /** What it's about, as the admin chose. */ val topics: List<Topic> = emptyList(),
 ) {
     val isShow get() = kind == "podcast" || kind == "video"
     val label get() = short ?: name
